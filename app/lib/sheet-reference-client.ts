@@ -2,24 +2,34 @@
 
 // Runs the AI over every sheet of the open project (lib/sheet-reference-ai), a few sheets per request, and saves
 // what it found for each bid package in the project's "drawing-references-ai" draft, so every package's "On the
-// drawings" list and its highlights come from it. One run per tab; the estimator starts it, since it reads the
-// whole drawing set (a few dollars of AI for a large set), or the run after an upload does, when reading the whole
-// upload costs under $2 (lib/auto-scopes).
+// drawings" list and its highlights come from it. Every upload runs it over the whole drawing set (lib/auto-scopes;
+// Danial, 27 Nov: "It's supposed to read each and every single thing. There's no limit."), and the estimator can run
+// it again. Each sheet is read laid out in blocks, headings with their notes (lib/sheet-blocks): laid out in this
+// browser the first time and kept in Project files for everyone. A note the AI gives to several trades waits once for a
+// person to choose (lib/multiple-trades). What is found is saved as the sheets are read, so Drawing Flip shows it while
+// the rest is still being read.
 
 import { useSyncExternalStore } from "react";
 import type { DrawingReference, SheetText } from "./drawing-references";
 import type { TradePackage } from "./procurement";
 import { referenceBatches, type SheetReferenceAnswer } from "./sheet-reference-ai";
 import { inAiPool, timed } from "./ai-pool";
-import { drawingRegister, SCANNED_PAGE_TEXT, type StoredDocument } from "./project-files";
-import { readStoredText } from "./project-files-client";
+import { drawingRegister, SCANNED_PAGE_TEXT, type PageText, type StoredDocument } from "./project-files";
+import { loadIndex, readPageLayout, readStoredBlocks, readStoredText, saveStoredBlocks, storedDocuments } from "./project-files-client";
 import { readDraft, writeDraft } from "./use-local-draft";
 import { memoryForScan } from "./memory-client";
 import { planMemory } from "./memory";
+import { sheetBlocks } from "./sheet-blocks";
+import { renameDemoNames } from "./demo-names";
+import { chooseTrades, matchKey, splitMultiple, type MultiMatch, type TradeChoices } from "./multiple-trades";
 
 export const AI_REFERENCES_KEY = "drawing-references-ai";
-/** One AI pass over a project's sheets. `key` names the sheets it read; `packages` the packages it looked for. */
-export type AiReferences = { key: string; model: string; at: string; packages: string[]; refs: Record<string, DrawingReference[]>; read: number; failed: string[]; cost?: number };
+/**
+ * One AI pass over a project's sheets. `key` names the sheets it read; `packages` the packages it looked for.
+ * `multiple`: notes it gave to several trades, waiting for a person; `chosen`: what people chose for such notes, kept
+ * from pass to pass. `partial`: the pass is still reading, or was stopped; sheets it hasn't read keep the last pass's lines.
+ */
+export type AiReferences = { key: string; model: string; at: string; packages: string[]; refs: Record<string, DrawingReference[]>; read: number; failed: string[]; cost?: number; multiple?: MultiMatch[]; chosen?: TradeChoices; partial?: boolean };
 
 /** `cost`: dollars the run's Claude requests have cost so far (lib/ai-cost), 0 on DeepSeek. */
 export type ReferenceRun = { running: boolean; projectId: string; done: number; total: number; failed: string[]; cost: number };
@@ -30,6 +40,8 @@ const subscribe = (listener: () => void) => { listeners.add(listener); return ()
 let controller: AbortController | null = null;
 /** Drawing-search requests sent at once. */
 export const PARALLEL_REFERENCES = 6;
+/** What is found so far is saved this often while the pass reads (each save reaches everyone through the shared drafts). */
+const SAVE_EVERY_MS = 15_000;
 
 type Pkg = Pick<TradePackage, "id" | "name" | "code"> & { sections: string[] };
 
@@ -52,6 +64,41 @@ export async function loadSheetTexts(documents: StoredDocument[]): Promise<{ key
   };
 }
 
+const letters = (s: string) => s.replace(/[^A-Za-z0-9]/g, "").length;
+
+/**
+ * Each sheet's text laid out in blocks (lib/sheet-blocks): from Project files when it was laid out before, else laid out
+ * here from the page and kept, to be saved for everyone when the pass ends. A sheet that can't be laid out (no text layer,
+ * a page that won't open, words the layout would lose) is read as its page text, as before.
+ */
+function sheetLayout(docs: StoredDocument[]) {
+  const stored = new Map<string, Promise<Map<number, string>>>();
+  const made = new Map<string, PageText[]>();
+  const docOf = (id: string) => docs.find(d => d.id === id);
+  async function one(sheet: SheetText): Promise<SheetText> {
+    const doc = docOf(sheet.docId);
+    if (!doc || sheet.text.trim().length < SCANNED_PAGE_TEXT) return sheet;
+    if (!stored.has(doc.id)) stored.set(doc.id, readStoredBlocks(doc).catch(() => new Map<number, string>()));
+    const kept = (await stored.get(doc.id)!).get(sheet.page);
+    if (kept !== undefined) return kept.trim() ? { ...sheet, text: kept } : sheet;
+    try {
+      const { boxes, aspect } = await readPageLayout(doc, sheet.page);
+      const text = renameDemoNames(sheetBlocks(boxes, aspect));
+      // Kept only when it holds the page's words: a scanned sheet's OCR text stays, and an empty entry says so for next time.
+      const ok = letters(text) >= 0.6 * letters(sheet.text);
+      made.set(doc.id, [...(made.get(doc.id) ?? []), { page: sheet.page, text: ok ? text : "" }]);
+      return ok ? { ...sheet, text } : sheet;
+    } catch {
+      return sheet;
+    }
+  }
+  return {
+    sheets: (batch: SheetText[]) => Promise.all(batch.map(one)),
+    /** Saves the pages laid out here; one that fails to save is only laid out again next time. */
+    keep: () => Promise.all([...made].map(([id, pages]) => { const doc = docOf(id); return doc ? saveStoredBlocks(doc, pages).catch(() => {}) : null; })),
+  };
+}
+
 /** Reads every sheet with printed text and saves what the AI found; `key` names this set of sheets. */
 export async function findReferencesWithAi(projectId: string, key: string, sheets: SheetText[], packages: Pkg[]): Promise<void> {
   if (snapshot.running || !packages.length) return;
@@ -61,39 +108,84 @@ export async function findReferencesWithAi(projectId: string, key: string, sheet
   const queue = referenceBatches(readable);
   set({ running: true, projectId, done: 0, total: queue.length, failed: [], cost: 0 });
   const found = new Map<string, DrawingReference[]>(packages.map(p => [p.id, []]));
+  const multiple: MultiMatch[] = [];
+  const read = new Set<string>();
   const failed: string[] = [];
-  let model = "", unreadSheets = 0, inARow = 0;
+  let model = "", inARow = 0, lastSave = Date.now();
+  const previous = readDraft<AiReferences | null>(projectId, AI_REFERENCES_KEY, null);
+  const chosen: TradeChoices = { ...previous?.chosen };
+  const layout = sheetLayout(storedDocuments(projectId) ?? await loadIndex(projectId).then(i => i.documents).catch(() => [] as StoredDocument[]));
   // The contractor's own trade split guides which trade each note goes to (lib/memory planMemory); read without it if
   // the memory can't be reached, as before it existed.
   const split = await memoryForScan(projectId).then(m => m.error ? "" : planMemory(m.entries, projectId)).catch(() => "");
   const input = { packages: packages.map(p => ({ id: p.id, name: p.name, code: p.code, sections: p.sections })), ...(split ? { split } : {}) };
+  const order = new Map(sheets.map((s, i) => [`${s.docId}:${s.page}`, i]));
+  const byOrder = (a: { docId: string; page: number }, b: { docId: string; page: number }) => (order.get(`${a.docId}:${a.page}`) ?? 0) - (order.get(`${b.docId}:${b.page}`) ?? 0);
+  /** Trades people chose for waiting notes while this pass read (Scopes & bid forms): followed, never saved over. */
+  const adoptChoices = (latest: AiReferences | null) => {
+    for (const [k, ids] of Object.entries(latest?.chosen ?? {})) {
+      if (chosen[k]) continue;
+      chosen[k] = ids;
+      for (const m of multiple.filter(m => matchKey(m) === k)) {
+        multiple.splice(multiple.indexOf(m), 1);
+        for (const id of ids) {
+          const list = found.get(id), there = list?.find(r => r.docId === m.docId && r.page === m.page);
+          if (there) there.lines = [...there.lines, m.line];
+          else list?.push({ docId: m.docId, page: m.page, sheet: m.sheet, title: m.title, discipline: m.discipline, lines: [m.line] });
+        }
+      }
+    }
+  };
+  /**
+   * The pass as saved: while it reads, the sheets it hasn't read yet keep what the saved copy has for them (the last
+   * pass's lines, with any trade chosen since), so Drawing Flip shows the new lines as they come and loses nothing.
+   */
+  const result = (partial: boolean): AiReferences => {
+    const latest = readDraft<AiReferences | null>(projectId, AI_REFERENCES_KEY, null);
+    adoptChoices(latest);
+    const last = partial && latest?.key === key ? latest : null;
+    const unread = (r: { docId: string; page: number }) => !read.has(`${r.docId}:${r.page}`);
+    const refs = Object.fromEntries(packages.map(p => [p.id, [...(found.get(p.id) ?? []), ...(last?.refs[p.id] ?? []).filter(unread)].sort(byOrder)]));
+    const waiting = [...multiple, ...(last?.multiple ?? []).filter(m => unread(m) && !chosen[matchKey(m)])].sort(byOrder);
+    return { key, model, at: new Date().toISOString(), packages: packages.map(p => p.id), refs, multiple: waiting, chosen, read: read.size, failed: [...failed], cost: snapshot.cost, ...(partial ? { partial: true } : {}) };
+  };
+  const save = (partial: boolean): boolean => {
+    try { writeDraft<AiReferences>(projectId, AI_REFERENCES_KEY, result(partial)); lastSave = Date.now(); return true; } catch { return false; }
+  };
   await Promise.all(Array.from({ length: Math.min(PARALLEL_REFERENCES, queue.length) }, async () => {
     for (let batch = queue.shift(); batch && !signal.aborted; batch = queue.shift()) {
       try {
-        // In a slot of the tab's pool (lib/ai-pool): after an upload this runs alongside the trades' readings.
-        const answer = await inAiPool(() => post({ ...input, sheets: batch.map(s => ({ sheet: s.sheet, title: s.title, discipline: s.discipline, text: s.text })) }, signal));
-        model = answer.model; inARow = 0;
-        set({ cost: snapshot.cost + (answer.cost ?? 0) });
-        for (const s of answer.sheets) {
-          const sheet = batch.find(b => b.sheet === s.sheet);
-          if (sheet) for (const p of s.packages) found.get(p.id)?.push({ docId: sheet.docId, page: sheet.page, sheet: sheet.sheet, title: sheet.title, discipline: sheet.discipline, lines: p.lines });
+        // Laid out, a sheet can run a little longer than its page text: a batch that grew past a request's size goes in two.
+        for (const part of referenceBatches(await layout.sheets(batch))) {
+          if (signal.aborted) break;
+          // In a slot of the tab's pool (lib/ai-pool): after an upload this runs alongside the trades' readings.
+          const answer = await inAiPool(() => post({ ...input, sheets: part.map(s => ({ sheet: s.sheet, title: s.title, discipline: s.discipline, text: s.text })) }, signal));
+          model = answer.model; inARow = 0;
+          set({ cost: snapshot.cost + (answer.cost ?? 0) });
+          for (const s of answer.sheets) {
+            const sheet = part.find(b => b.sheet === s.sheet);
+            if (!sheet) continue;
+            const at = { docId: sheet.docId, page: sheet.page, sheet: sheet.sheet, title: sheet.title, discipline: sheet.discipline };
+            const sorted = splitMultiple(at, s.packages, chosen);
+            for (const p of sorted.packages) found.get(p.id)?.push({ ...at, lines: p.lines });
+            multiple.push(...sorted.multiple);
+          }
+          for (const s of part) read.add(`${s.docId}:${s.page}`);
         }
       } catch (error) {
         if (signal.aborted) break;
-        unreadSheets += batch.length; inARow++;
+        inARow++;
         failed.push(`${batch.map(s => s.sheet).join(", ")}: ${error instanceof Error ? error.message : "could not be read"}`);
         // A missing key or a service that keeps failing stops the run instead of failing every sheet.
-        if (inARow >= 3 || /isn't set up|API key|401|402/i.test(failed.at(-1)!)) { unreadSheets += queue.flat().length; queue.length = 0; }
+        if (inARow >= 3 || /isn't set up|API key|401|402/i.test(failed.at(-1)!)) queue.length = 0;
       }
       set({ done: snapshot.done + 1, failed: [...failed] });
+      if (model && !signal.aborted && Date.now() - lastSave > SAVE_EVERY_MS) save(true);
     }
   }));
-  const order = new Map(sheets.map((s, i) => [`${s.docId}:${s.page}`, i]));
-  const refs = Object.fromEntries([...found].map(([id, list]) => [id, list.sort((a, b) => (order.get(`${a.docId}:${a.page}`) ?? 0) - (order.get(`${b.docId}:${b.page}`) ?? 0))]));
-  if (!signal.aborted && model) {
-    try { writeDraft<AiReferences>(projectId, AI_REFERENCES_KEY, { key, model, at: new Date().toISOString(), packages: packages.map(p => p.id), refs, read: readable.length - unreadSheets, failed, cost: snapshot.cost }); }
-    catch { failed.push("The results could not be saved in this browser (storage is full)."); }
-  }
+  await layout.keep();
+  // A stopped pass keeps what it read, marked partial; the sheets it didn't reach keep the last pass's lines.
+  if (model && !save(signal.aborted)) failed.push("The results could not be saved in this browser (storage is full).");
   controller = null;
   set({ running: false, failed: [...failed] });
 }
@@ -101,6 +193,7 @@ export async function findReferencesWithAi(projectId: string, key: string, sheet
 /**
  * After one trade is combined into another (lib/scope-review combineTrades), the saved sheets of the trade removed join
  * the other's, one entry per sheet with both trades' lines. A package the AI pass didn't look for keeps the CSI rules.
+ * A waiting note that could be either trade now has one trade left, and goes to it.
  */
 export function combineReferences(saved: AiReferences, fromId: string, toId: string): AiReferences {
   if (!saved.packages.includes(fromId)) return saved;
@@ -114,7 +207,9 @@ export function combineReferences(saved: AiReferences, fromId: string, toId: str
   }
   const docs = [...new Set([...bySheet.values()].map(r => r.docId))];
   const sheets = [...bySheet.values()].sort((a, b) => docs.indexOf(a.docId) - docs.indexOf(b.docId) || a.page - b.page);
-  return { ...saved, packages, refs: { ...refs, [toId]: sheets } };
+  let next: AiReferences = { ...saved, packages, refs: { ...refs, [toId]: sheets }, multiple: (saved.multiple ?? []).map(m => m.ids.includes(fromId) ? { ...m, ids: [...new Set(m.ids.map(id => id === fromId ? toId : id))] } : m) };
+  for (const m of (next.multiple ?? []).filter(m => m.ids.length < 2)) next = chooseTrades(next, matchKey(m), m.ids);
+  return next;
 }
 
 export function combineAiReferences(projectId: string, fromId: string, toId: string): void {
@@ -123,7 +218,7 @@ export function combineAiReferences(projectId: string, fromId: string, toId: str
   try { writeDraft<AiReferences>(projectId, AI_REFERENCES_KEY, combineReferences(saved, fromId, toId)); } catch { /* storage full: the references stay as they were */ }
 }
 
-/** Stops the run; nothing is saved for a stopped run. */
+/** Stops the run: what it read so far stays, marked partial. */
 export const stopReferences = () => controller?.abort();
 
 export const useReferenceRun = (): ReferenceRun => useSyncExternalStore(subscribe, () => snapshot, () => snapshot);

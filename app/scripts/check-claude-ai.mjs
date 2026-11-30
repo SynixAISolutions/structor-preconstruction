@@ -198,24 +198,21 @@ assert.equal(K.estimateCost("deepseek-flash", { requests: 3, chars: 100 }), null
 assert.deepEqual([K.dollars(0.004), K.dollars(0.426), K.dollars(3.456), K.dollars(23.6)], ["under $0.01", "$0.43", "$3.46", "$24"]);
 
 
-// ── An upload under $2 is read in full by itself ──
+// ── What a reading costs: every upload is read in full (Danial, 27 Nov: no limit), and the estimate is kept ──
 const fourFiles = [
   { sections: [{ first: 1, last: 8 }], sheets: [{}] },            // Tile: 8 manual pages, 1 sheet
   { sections: [{ first: 9, last: 14 }, { first: 15, last: 16 }], sheets: [{}] }, // Drywall: 8 pages in two sections, 1 sheet
 ];
 assert.deepEqual(A.readingWork(fourFiles), { requests: 6, chars: 16 * 3_500 + 2 * 4_000, images: 2 }, "A request per five pages of each trade, one per sheet");
 const small = K.estimateCost("claude-opus-5-5", A.readingWork(fourFiles)) + K.estimateCost("claude-opus-5-5", H.referenceWork([{ text: "x".repeat(8_000) }, { text: "y".repeat(9_000) }], [{ name: "Tile", sections: ["09 30 13 Tiling"] }]));
-assert.ok(small < K.AUTO_READ_UNDER, `Two drawings and two sections read by themselves (${small})`);
+assert.ok(small < 2, `Two drawings and two sections cost a little (${small})`);
 const big = K.estimateCost("claude-opus-5-5", A.readingWork([{ sections: [{ first: 1, last: 1084 }], sheets: Array(120).fill({}) }]));
-assert.ok(big > 20, `Project 1's manual and drawings wait for the estimator (${big})`);
+assert.ok(big > 20, `Project 1's manual and drawings cost more, and are read all the same (${big})`);
 assert.deepEqual(H.referenceWork([{ text: "  " }, { text: "A".repeat(50) }], [{ name: "Tile", sections: [] }]), { requests: 1, chars: 50 + 24 }, "Sheets without text aren't counted");
 assert.equal(A.runSummary({ trades: [], added: 0, duplicates: 0, newTrades: ["Tile"], scopesLater: true, fullCost: 31.2 }), "Bid packages set; reading every trade would cost about $31, so it waits for you: choose Read every trade in Project files, or pick trades in Write scopes with AI · 1 new bid package");
-// Read every trade (19 Nov): Whittier's drawings and two manuals were estimated at $3.69, so the run set the packages only;
-// the estimator's go-ahead reads them all, also when the run picks up again after a closed tab.
-assert.equal(A.waitsForGoAhead(3.69), true, "$2 or more waits for the estimator");
-assert.equal(A.waitsForGoAhead(1.99), false);
-assert.equal(A.waitsForGoAhead(undefined), false, "DeepSeek, or Claude with CLAUDE_AUTO_SCOPES on: no estimate, no wait");
-assert.equal(A.waitsForGoAhead(3.69, true), false, "Read every trade reads them all");
+// Read every trade (19 Nov): a run saved while the old under-$2 rule held set the packages only; the estimator's go-ahead
+// still reads them all. No new run waits (27 Nov).
+assert.equal("waitsForGoAhead" in A, false, "the under-$2 rule is gone");
 assert.equal(A.canReadEveryTrade({ status: "done", scopesLater: true }), true);
 assert.equal(A.canReadEveryTrade({ status: "running", scopesLater: true }), false, "Not while it runs");
 assert.equal(A.canReadEveryTrade({ status: "done", scopesLater: false }), false, "A run that read its trades has nothing waiting");

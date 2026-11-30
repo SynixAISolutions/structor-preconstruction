@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
+import { useEffect, useMemo, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import { companiesToOffer, newDirectoryCompany } from "../../lib/directory";
 import { rankBidders } from "../../lib/bidder-suggestions";
 import type { Project } from "../../lib/projects";
@@ -10,6 +10,8 @@ import { AskAboutTrade } from "./ask-entry-points";
 import "./project-setup.css";
 import { LinkedProjectContent } from "./project-content-links";
 import { RepeatedLines } from "./repeated-lines";
+import { MatchedMultipleTrades } from "./matched-multiple-trades";
+import { AI_REFERENCES_KEY, type AiReferences } from "../../lib/sheet-reference-client";
 import { StandardScopePanel } from "./standard-scope";
 import {
   ArrowRight,
@@ -166,8 +168,13 @@ export function ProcurementScopesView({ projectName, notify, navigate }: ViewPro
 
   const [specSections] = useLocalDraft("specification-sections", initialSpecSections);
   const [generalOpen, setGeneralOpen] = useState(false);
+  // Notes the read of every sheet matched to several trades wait in their own section (Danial, 27 Nov), under General.
+  const [multipleOpen, setMultipleOpen] = useState(false);
+  const [sheetRead] = useLocalDraft<AiReferences | null>(AI_REFERENCES_KEY, null);
+  const multipleWaiting = sheetRead?.multiple?.length ?? 0;
   const [sourceKind, setSourceKind] = useState<"drawings" | "spec" | null>(null);
   const [packageId, setPackageId] = useState("demolition");
+  useEffect(() => { setMultipleOpen(false); }, [packageId, generalOpen, scopeTab]);
   const [selectedId, setSelectedId] = useState("");
   const [query, setQuery] = useState("");
   const [editor, setEditor] = useState<ScopeDraft | null>(null);
@@ -222,8 +229,8 @@ export function ProcurementScopesView({ projectName, notify, navigate }: ViewPro
     <ScopeViewTabs value={scopeTab} onChange={setScopeTab}/>
     <div className="proc-view" role="tabpanel" id="scope-tab-panel" aria-labelledby={`scope-tab-${SCOPE_TABS.indexOf(scopeTab)}`}>{scopeTab === "Scope matrix" ? <ScopeMatrixView review={review} actor={CURRENT_USER} notify={notify} onOpen={(id, itemId) => { setScopeTab("Bid forms"); setGeneralOpen(id === null); if (id) setPackageId(id); setSelectedId(itemId); setQuery(""); }}/> : scopeTab === "Dashboard" ? <ScopeDashboardView state={state} run={run} proposed={proposedFor} notify={notify} onOpen={id => { setScopeTab("Bid forms"); setGeneralOpen(false); setPackageId(id); setSelectedId(""); }}/> : scopeTab === "Section coverage" ? coverage : <><Stats items={[{ label: "Trade packages", value: state.packages.length, detail: "One bid form per trade" }, { label: "Scope items", value: state.scopes.length, detail: "Project requirements" }, { label: "Approved", value: state.scopes.filter(item => item.status === "approved").length, detail: "Reviewed by an estimator", tone: "green" }, { label: "Published", value: state.packages.filter(pkg => packageStatus(state, pkg.id) === "published").length, detail: "Current with bidders" }]}/>
     <div className="proc-scope-layout">
-      <aside className="ui-panel proc-trades"><button className={generalOpen ? "active" : ""} onClick={() => setGeneralOpen(true)}><span className="proc-division">01</span><span><strong>General</strong><small>Applies to every trade</small></span></button><div className="proc-aside-title">TRADE PACKAGES</div>{trades.map(pkg => { const items = bidForm(state, pkg.id); const status = packageStatus(state, pkg.id); const pending = review.extraction.drafts.filter(d => d.packageId === pkg.id && d.status === "pending-review").length; return <button className={!generalOpen && pkg.id === activePackage.id ? "active" : ""} key={pkg.id} onClick={() => { setGeneralOpen(false); setPackageId(pkg.id); setSelectedId(""); }}><span className="proc-division">{pkg.division}</span><span><strong>{pkg.name}</strong><small>{items.filter(item => item.status === "approved").length}/{items.length} approved{pending > 0 && ` · ${pending} proposed`}</small></span><Badge tone={statusTone(status)}>{statusLabels[status]}</Badge></button>; })}<button className="proc-aside-link" onClick={() => navigate("packages")}>Manage bidders<ArrowRight size={14}/></button></aside>
-      {generalOpen ? <GeneralScopes review={review} by={CURRENT_USER} notify={notify} onEdit={item => setEditor({...item})} onAdd={() => setEditor({packageId:activePackage.id,title:"",detail:"",source:"",origin:"estimator"})}/> : <>
+      <aside className="ui-panel proc-trades"><button className={generalOpen && !multipleOpen ? "active" : ""} onClick={() => { setGeneralOpen(true); setMultipleOpen(false); }}><span className="proc-division">01</span><span><strong>General</strong><small>Applies to every trade</small></span></button>{sheetRead && <button className={multipleOpen ? "active" : ""} onClick={() => setMultipleOpen(true)}><span className="proc-division">··</span><span><strong>Matched multiple trades</strong><small>{multipleWaiting ? `${multipleWaiting} note${multipleWaiting === 1 ? "" : "s"} to place` : "Nothing to choose"}</small></span>{multipleWaiting > 0 && <Badge tone="amber">{multipleWaiting}</Badge>}</button>}<div className="proc-aside-title">TRADE PACKAGES</div>{trades.map(pkg => { const items = bidForm(state, pkg.id); const status = packageStatus(state, pkg.id); const pending = review.extraction.drafts.filter(d => d.packageId === pkg.id && d.status === "pending-review").length; return <button className={!generalOpen && !multipleOpen && pkg.id === activePackage.id ? "active" : ""} key={pkg.id} onClick={() => { setGeneralOpen(false); setMultipleOpen(false); setPackageId(pkg.id); setSelectedId(""); }}><span className="proc-division">{pkg.division}</span><span><strong>{pkg.name}</strong><small>{items.filter(item => item.status === "approved").length}/{items.length} approved{pending > 0 && ` · ${pending} proposed`}</small></span><Badge tone={statusTone(status)}>{statusLabels[status]}</Badge></button>; })}<button className="proc-aside-link" onClick={() => navigate("packages")}>Manage bidders<ArrowRight size={14}/></button></aside>
+      {multipleOpen ? <MatchedMultipleTrades packages={state.packages} addLines={review.addFoundLines} notify={notify}/> : generalOpen ? <GeneralScopes review={review} by={CURRENT_USER} notify={notify} onEdit={item => setEditor({...item})} onAdd={() => setEditor({packageId:activePackage.id,title:"",detail:"",source:"",origin:"estimator"})}/> : <>
       <Panel title={activePackage.name} subtitle={`${activePackage.code} · ${activePackage.owner ? `Owner: ${activePackage.owner}` : "No owner yet"} · Due ${displayDate(activePackage.due)}`} action={<Badge tone={statusTone(packageState)}>{statusLabels[packageState]}{activePackage.published ? ` · v${activePackage.published.version}` : ""}</Badge>} className="proc-scope-panel">
         <div className="general-scope-tabs trade-ask-toolbar">
           <Tabs tabs={["General scope", "Detailed scope", "Standard scope"]} value={packageView} onChange={setPackageView}/>

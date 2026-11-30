@@ -34,7 +34,7 @@ import { readDraft, writeDraft } from "./use-local-draft";
 import { writeGeneralScope } from "./general-scope-client";
 import { DRAFT_CHANGED, sharedMode, sharedReady, syncProject, useSharedStatus } from "./shared-sync";
 import { acquireClaim, CLAIM_KEY, claimMine, NO_CLAIM, type ReadingClaim } from "./reading-claim";
-import { addedSince, biggestFirst, canReadEveryTrade, changedSince, filesToCompare, heldElsewhere, MAX_SAVED_RUNS, NO_RUNS, onlyChanged, readingWork, runTarget, runToUpdate, stillToRead, tradesToRead, waitsForGoAhead, type AutoRun, type AutoTrade, type SavedRuns, type TradeToRead } from "./auto-scope-plan";
+import { addedSince, biggestFirst, canReadEveryTrade, changedSince, filesToCompare, heldElsewhere, MAX_SAVED_RUNS, NO_RUNS, onlyChanged, readingWork, runTarget, runToUpdate, stillToRead, tradesToRead, type AutoRun, type AutoTrade, type SavedRuns, type TradeToRead } from "./auto-scope-plan";
 import { sampleProcurement } from "./data/procurement";
 import { sampleExtraction } from "./data/extraction";
 import { sampleDrawingFlip } from "./data/drawing-flip";
@@ -299,10 +299,9 @@ async function start(projectId: string, documents: StoredDocument[], target: { k
   // (lib/sheet-text-ocr, free, about a minute a sheet), while the trades are read (Danial, 28 Oct: "Make it automatic").
   const ocr = ocrScannedSheets(storedDocuments(projectId) ?? documents).catch(() => {});
 
-  // 2. Every trade with sections or sheets, skipping those a stopped run already finished. With Claude, the upload is
-  // read in full only when that costs under $2 (Danial, 28 Oct: "be smart with how we use this limited credits";
-  // "Yes, under $2"), like Wyre reading a small set: two drawings and two specification sections. A larger set waits
-  // for the estimator to pick trades in Write scopes.
+  // 2. Every trade with sections or sheets, skipping those a stopped run already finished. Every upload is read in full,
+  // whatever it costs (Danial, 27 Nov: "Remove that rule. It's supposed to read each and every single thing. There's no
+  // limit."; until then only an upload estimated under $2 was). The estimate stays in the run's record.
   const reader = await aiReader().catch(() => null);
   const split = rememberedSections(memory.entries, procurement.packages, projectId, specificationSections(documents).map(s => s.section));
   // A trade's approved exclusions can hand its drawing sheets to the trade that carries the work (site demolition to Earthwork).
@@ -321,8 +320,8 @@ async function start(projectId: string, documents: StoredDocument[], target: { k
     sheetTexts = await loadSheetTexts(documents).catch(() => null);
     fullCost = (estimateCost(reader.model, readingWork(candidates)) ?? 0) + (sheetTexts && search ? estimateCost(reader.model, referenceWork(sheetTexts.sheets, refPackages)) ?? 0 : 0);
   }
-  const scopesLater = waitsForGoAhead(fullCost, previous?.readAll);
-  const readable = scopesLater ? [] : candidates;
+  const scopesLater = false;
+  const readable = candidates;
   // Tags the memory borrows from other projects' bid forms, checked against every tag family this project's drawings
   // print (lib/finish-schedule). Unreadable drawings: no line is dropped.
   const printedTexts = borrowed.size && readable.length ? sheetTexts ?? await loadSheetTexts(documents).catch(() => null) : null;
@@ -415,6 +414,8 @@ async function start(projectId: string, documents: StoredDocument[], target: { k
     save(run);
     if (!searchable) void ocr.then(() => { if (run.status === "running") { run = { ...run, stage: "Finding every package on the drawings" }; save(run); } });
     await references;
+    // Notes that fit more than one trade wait for a person in Scopes & bid forms (lib/multiple-trades): the run says how many.
+    run = { ...run, multiple: readDraft<AiReferences | null>(projectId, AI_REFERENCES_KEY, null)?.multiple?.length ?? 0 };
   }
 
   clearInterval(ticking);
