@@ -12,16 +12,16 @@
 import { useSyncExternalStore } from "react";
 import type { DrawingReference, SheetText } from "./drawing-references";
 import type { TradePackage } from "./procurement";
-import { referenceBatches, type SheetReferenceAnswer } from "./sheet-reference-ai";
+import { referenceBatches, SHEET_REFERENCE_LIMITS, type SheetReferenceAnswer } from "./sheet-reference-ai";
 import { inAiPool, timed } from "./ai-pool";
 import { drawingRegister, SCANNED_PAGE_TEXT, type PageText, type StoredDocument } from "./project-files";
 import { loadIndex, readPageLayout, readStoredBlocks, readStoredText, saveStoredBlocks, storedDocuments } from "./project-files-client";
 import { readDraft, writeDraft } from "./use-local-draft";
 import { memoryForScan } from "./memory-client";
-import { planMemory } from "./memory";
+import { planMemory, sortingLessons } from "./memory";
 import { sheetBlocks } from "./sheet-blocks";
 import { renameDemoNames } from "./demo-names";
-import { chooseTrades, matchKey, splitMultiple, type MultiMatch, type TradeChoices } from "./multiple-trades";
+import { chooseTrades, matchKey, splitMultiple, type Choice, type MultiMatch, type TradeChoices } from "./multiple-trades";
 
 export const AI_REFERENCES_KEY = "drawing-references-ai";
 /**
@@ -29,7 +29,7 @@ export const AI_REFERENCES_KEY = "drawing-references-ai";
  * `multiple`: notes it gave to several trades, waiting for a person; `chosen`: what people chose for such notes, kept
  * from pass to pass. `partial`: the pass is still reading, or was stopped; sheets it hasn't read keep the last pass's lines.
  */
-export type AiReferences = { key: string; model: string; at: string; packages: string[]; refs: Record<string, DrawingReference[]>; read: number; failed: string[]; cost?: number; multiple?: MultiMatch[]; chosen?: TradeChoices; partial?: boolean };
+export type AiReferences = { key: string; model: string; at: string; packages: string[]; refs: Record<string, DrawingReference[]>; read: number; failed: string[]; cost?: number; multiple?: MultiMatch[]; chosen?: TradeChoices; choices?: Choice[]; partial?: boolean };
 
 /** `cost`: dollars the run's Claude requests have cost so far (lib/ai-cost), 0 on DeepSeek. */
 export type ReferenceRun = { running: boolean; projectId: string; done: number; total: number; failed: string[]; cost: number };
@@ -39,7 +39,7 @@ const set = (change: Partial<ReferenceRun>) => { snapshot = { ...snapshot, ...ch
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 let controller: AbortController | null = null;
 /** Drawing-search requests sent at once. */
-export const PARALLEL_REFERENCES = 6;
+export const PARALLEL_REFERENCES = 10;
 /** What is found so far is saved this often while the pass reads (each save reaches everyone through the shared drafts). */
 const SAVE_EVERY_MS = 15_000;
 
@@ -117,8 +117,11 @@ export async function findReferencesWithAi(projectId: string, key: string, sheet
   const layout = sheetLayout(storedDocuments(projectId) ?? await loadIndex(projectId).then(i => i.documents).catch(() => [] as StoredDocument[]));
   // The contractor's own trade split guides which trade each note goes to (lib/memory planMemory); read without it if
   // the memory can't be reached, as before it existed.
-  const split = await memoryForScan(projectId).then(m => m.error ? "" : planMemory(m.entries, projectId)).catch(() => "");
-  const input = { packages: packages.map(p => ({ id: p.id, name: p.name, code: p.code, sections: p.sections })), ...(split ? { split } : {}) };
+  // And the AI's lessons from its earlier runs (lib/lessons), most repeated first.
+  const memory = await memoryForScan(projectId).catch(() => null);
+  const split = memory && !memory.error ? planMemory(memory.entries, projectId) : "";
+  const lessons = memory && !memory.error ? sortingLessons(memory.entries, projectId, SHEET_REFERENCE_LIMITS.lessons) : "";
+  const input = { packages: packages.map(p => ({ id: p.id, name: p.name, code: p.code, sections: p.sections })), ...(split ? { split } : {}), ...(lessons ? { lessons } : {}) };
   const order = new Map(sheets.map((s, i) => [`${s.docId}:${s.page}`, i]));
   const byOrder = (a: { docId: string; page: number }, b: { docId: string; page: number }) => (order.get(`${a.docId}:${a.page}`) ?? 0) - (order.get(`${b.docId}:${b.page}`) ?? 0);
   /** Trades people chose for waiting notes while this pass read (Scopes & bid forms): followed, never saved over. */
@@ -147,7 +150,8 @@ export async function findReferencesWithAi(projectId: string, key: string, sheet
     const unread = (r: { docId: string; page: number }) => !read.has(`${r.docId}:${r.page}`);
     const refs = Object.fromEntries(packages.map(p => [p.id, [...(found.get(p.id) ?? []), ...(last?.refs[p.id] ?? []).filter(unread)].sort(byOrder)]));
     const waiting = [...multiple, ...(last?.multiple ?? []).filter(m => unread(m) && !chosen[matchKey(m)])].sort(byOrder);
-    return { key, model, at: new Date().toISOString(), packages: packages.map(p => p.id), refs, multiple: waiting, chosen, read: read.size, failed: [...failed], cost: snapshot.cost, ...(partial ? { partial: true } : {}) };
+    const choices = latest?.choices ?? previous?.choices;
+    return { key, model, at: new Date().toISOString(), packages: packages.map(p => p.id), refs, multiple: waiting, chosen, ...(choices ? { choices } : {}), read: read.size, failed: [...failed], cost: snapshot.cost, ...(partial ? { partial: true } : {}) };
   };
   const save = (partial: boolean): boolean => {
     try { writeDraft<AiReferences>(projectId, AI_REFERENCES_KEY, result(partial)); lastSave = Date.now(); return true; } catch { return false; }

@@ -8,15 +8,18 @@
 //   assignment  a specification section a trade carries, the contractor's trade split ("Drywall carries 06 16 00
 //            Sheathing"): read when each trade gets its sections (rememberedSections, lib/project-scopes) and when the
 //            AI sets the bid packages (planMemory), not only as words in a scan
+//   lesson    a mistake the AI made in a reading and how to avoid it, written by the AI itself after the run from what
+//            went wrong (lib/lessons; Danial, 30 Nov: "after every run ... leave notes on its errors and on how to avoid
+//            it"); read first by every scan, most-repeated first, and seen again rather than added twice
 //
 // An estimator's own entry is approved at once. One learned from a correction (lib/memory-learn) is only proposed,
 // and the AI never reads a proposed or retired entry: one bad correction can't teach it something wrong. Each entry is
 // tagged with the trades it concerns (code and name, none for every trade) and its project (none for the whole
 // company), which is what the database indexes and what contextPack picks by. Pure: shared by the server and browser.
 
-export const MEMORY_KINDS = ["rule", "example", "decision", "assignment"] as const;
+export const MEMORY_KINDS = ["rule", "example", "decision", "assignment", "lesson"] as const;
 export const MEMORY_STATUSES = ["proposed", "approved", "retired"] as const;
-export const MEMORY_ORIGINS = ["estimator", "correction", "import"] as const;
+export const MEMORY_ORIGINS = ["estimator", "correction", "import", "review"] as const;
 export type MemoryKind = typeof MEMORY_KINDS[number];
 export type MemoryStatus = typeof MEMORY_STATUSES[number];
 export type MemoryOrigin = typeof MEMORY_ORIGINS[number];
@@ -81,8 +84,10 @@ export function cleanMemoryInput(raw: MemoryInput): Required<MemoryInput> & { st
   const origin = raw.origin && (MEMORY_ORIGINS as readonly string[]).includes(raw.origin) ? raw.origin : "estimator";
   const source = Object.fromEntries(Object.entries(raw.source ?? {}).filter(([k, v]) => /^[a-zA-Z]{1,30}$/.test(k) && typeof v === "string").slice(0, 12).map(([k, v]) => [k, clean(v, MEMORY_LIMITS.sourceValue)]));
   const events = [...new Set((raw.events ?? []).filter(e => typeof e === "string" && e.length <= 200))].slice(0, MEMORY_LIMITS.events);
-  // An estimator writing it is the review; anything learned or imported waits for one.
-  return { kind, text, detail: clean(raw.detail, MEMORY_LIMITS.detail), projectId, trades, section, origin, source, events, status: origin === "estimator" ? "approved" : "proposed" };
+  // An estimator writing it is the review; anything learned or imported waits for one. The AI's own lessons from a run
+  // (origin review) are read at once (Danial, 30 Nov: "the model after every run just adds very brief line ... makes sure it
+  // is followed"); they are shown apart in the memory, where an estimator can retire one.
+  return { kind, text, detail: clean(raw.detail, MEMORY_LIMITS.detail), projectId, trades, section, origin, source, events, status: origin === "estimator" || origin === "review" ? "approved" : "proposed" };
 }
 
 /** Two entries are the same when their kind, project, trades and words match, whatever the case and punctuation. */
@@ -168,6 +173,8 @@ export function contextPack(entries: MemoryEntry[], target: { projectId: string;
   const apply = projectMemory(entries, target.projectId).filter(e => entryApplies(e, target));
   const bidForms = apply.filter(e => !fromChecklist(e)), checklist = apply.filter(fromChecklist);
   const groups: [string, MemoryEntry[]][] = [
+    // First: the AI's own lessons from earlier runs, the ones it got wrong most often at the top (lib/lessons).
+    [`Lessons from your earlier readings (mistakes you made before; follow every one, most repeated first)`, bidForms.filter(e => e.kind === "lesson").sort(byWeight)],
     ["Decisions on this project", bidForms.filter(e => e.kind === "decision").sort(byWeight)],
     [`Specification sections ${target.name} carries on this contractor's bid forms`, bidForms.filter(e => e.kind === "assignment").sort((a, b) => (a.section ?? "").localeCompare(b.section ?? ""))],
     [`Rules for ${target.name}`, bidForms.filter(e => e.kind === "rule" && e.trades.length).sort(byWeight)],
@@ -184,7 +191,8 @@ export function contextPack(entries: MemoryEntry[], target: { projectId: string;
     if (!list.length) continue;
     const block: string[] = [];
     for (const e of list) {
-      const line = `- ${e.text}${e.detail ? ` (${e.detail.slice(0, 240)})` : ""}${e.section ? ` [${e.section}]` : ""}`;
+      const line = e.kind === "lesson" ? `- ${e.text}${e.seen > 1 ? ` (learned ${e.seen} times)` : ""}`
+        : `- ${e.text}${e.detail ? ` (${e.detail.slice(0, 240)})` : ""}${e.section ? ` [${e.section}]` : ""}`;
       if (used + title.length + line.length + 2 > maxChars) { left++; continue; }
       if (!block.length) { block.push(`${title}:`); used += title.length + 2; }
       block.push(line); used += line.length + 1;
@@ -193,6 +201,24 @@ export function contextPack(entries: MemoryEntry[], target: { projectId: string;
   }
   if (lines.length === 1) return "";
   if (left) lines.push(`(${left} more not shown: over the memory's length limit.)`);
+  return lines.join("\n");
+}
+
+/**
+ * The AI's lessons from its runs (kind "lesson", lib/lessons) as the read of every sheet takes them when it sorts notes to
+ * trades: every lesson for this project's contractor, labelled with its trade, the most repeated first, within `maxChars`.
+ * Empty when there is none.
+ */
+export function sortingLessons(entries: MemoryEntry[], projectId: string, maxChars = 2_500): string {
+  const lessons = projectMemory(entries, projectId).filter(e => e.kind === "lesson").sort(byWeight);
+  const lines: string[] = [];
+  let used = 0;
+  for (const e of lessons) {
+    const trade = e.source.trade || e.trades.find(t => !/^\d/.test(t)) || "";
+    const line = `- ${trade ? `${trade}: ` : ""}${e.text}${e.seen > 1 ? ` (learned ${e.seen} times)` : ""}`;
+    if (used + line.length + 1 > maxChars) break;
+    lines.push(line); used += line.length + 1;
+  }
   return lines.join("\n");
 }
 

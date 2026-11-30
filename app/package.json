@@ -119,7 +119,8 @@
     "node --experimental-strip-types --no-warnings scripts/check-possible-repeats.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-green-sections.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-plan-symbols.mjs",
-    "node --experimental-strip-types --no-warnings scripts/check-tag-search.mjs"
+    "node --experimental-strip-types --no-warnings scripts/check-tag-search.mjs",
+    "node --experimental-strip-types --no-warnings scripts/check-lessons.mjs"
   ],
   "dependencies": {
     "@anthropic-ai/sdk": "^1.3.0",

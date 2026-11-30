@@ -12,6 +12,10 @@ import type { DraftInput, RunInput } from "./extraction";
 export type MultiMatch = { docId: string; page: number; sheet: string; title: string; discipline: string; line: string; ids: string[] };
 /** What a person chose, by matchKey: the trades the note belongs to; none means it is nobody's work. */
 export type TradeChoices = Record<string, string[]>;
+/** A choice as it happened, newest last: what the AI's reviews of its next runs learn from (lib/lessons). */
+export type Choice = { line: string; ids: string[]; chosen: string[]; at: string };
+/** The choices kept for the reviews: the newest. */
+export const CHOICES_KEPT = 500;
 type Sheet = Omit<DrawingReference, "lines">;
 
 const squeeze = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -43,7 +47,7 @@ export function splitMultiple(sheet: Sheet, packages: { id: string; lines: strin
 }
 
 /** The saved read after a person places a waiting note: it leaves the waiting list and joins each chosen trade's lines on its sheet. */
-export function chooseTrades<R extends { refs: Record<string, DrawingReference[]>; multiple?: MultiMatch[]; chosen?: TradeChoices }>(saved: R, key: string, ids: string[]): R {
+export function chooseTrades<R extends { refs: Record<string, DrawingReference[]>; multiple?: MultiMatch[]; chosen?: TradeChoices; choices?: Choice[] }>(saved: R, key: string, ids: string[], at = new Date().toISOString()): R {
   const match = saved.multiple?.find(m => matchKey(m) === key);
   if (!match) return saved;
   const refs = { ...saved.refs };
@@ -58,7 +62,8 @@ export function chooseTrades<R extends { refs: Record<string, DrawingReference[]
     }
     refs[id] = list;
   }
-  return { ...saved, refs, multiple: saved.multiple!.filter(m => m !== match), chosen: { ...saved.chosen, [key]: [...new Set(ids)] } };
+  const choice: Choice = { line: match.line, ids: match.ids, chosen: [...new Set(ids)], at };
+  return { ...saved, refs, multiple: saved.multiple!.filter(m => m !== match), chosen: { ...saved.chosen, [key]: [...new Set(ids)] }, choices: [...(saved.choices ?? []), choice].slice(-CHOICES_KEPT) };
 }
 
 /**

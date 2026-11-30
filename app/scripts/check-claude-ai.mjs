@@ -152,8 +152,10 @@ assert.deepEqual(P.sheetsForTrade(sheetList, { code: "08 11 13" }).map(r => r.sh
 
 // ── The AI finds each package on the drawings ──
 const batches = H.referenceBatches([{ text: "a".repeat(30_000) }, { text: "b".repeat(30_000) }, { text: "c" }, { text: "d" }, { text: "e" }, { text: "f" }, { text: "g".repeat(50_000) }]);
-assert.deepEqual(batches.map(b => b.length), [1, 4, 2], "At most four sheets and 48,000 characters a request");
-assert.equal(batches[2][1].text.length, 40_000, "A very long sheet is cut");
+// One sheet a request since 30 Nov (Danial: "focus completely on that one sheet"); the four-sheet batching still holds when asked for.
+assert.deepEqual(batches.map(b => b.length), [1, 1, 1, 1, 1, 1, 1], "One sheet a request");
+assert.equal(batches[6][0].text.length, 40_000, "A very long sheet is cut");
+assert.deepEqual(H.referenceBatches([{ text: "a".repeat(30_000) }, { text: "b".repeat(30_000) }, { text: "c" }, { text: "d" }, { text: "e" }, { text: "f" }, { text: "g".repeat(50_000) }], { ...H.SHEET_REFERENCE_LIMITS, sheets: 4 }).map(b => b.length), [1, 4, 2], "At most four sheets and 48,000 characters when asked for four");
 const sheetJob = H.parseSheetReferenceJob({
   packages: [{ id: "drywall", name: "Drywall", code: "09 29 00", sections: ["09 21 16 Gypsum Board Assemblies"] }, { id: "doors", name: "Doors", code: "08 11 13", sections: [] }],
   sheets: [{ sheet: "A8.1", title: "PARTITION TYPES", discipline: "Architectural", text: "PARTITION TYPES\n5/8\" TYPE X GYPSUM BOARD EACH SIDE OF 3-5/8\" METAL STUDS TO DECK\nPROVIDE ACOUSTICAL SEALANT AT HEAD AND SILL\nDOOR TYPE A: HOLLOW METAL" }, { sheet: "A9.1", title: "BLANK", discipline: "", text: "  " }],

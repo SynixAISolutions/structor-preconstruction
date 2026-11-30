@@ -2,6 +2,7 @@
 // runs by name. Inputs are validated here, prompts are fixed, and outputs are screened before any
 // screen sees them — never free-form prompts from the browser.
 
+import { lessonsMessages, parseLessonsJob, screenLessons, type LessonsJob } from "./lessons";
 import { AiJobError, quoteOnPage, type ChatMessage } from "./ai-jobs";
 import { CHECK_LIMITS, type LineFound } from "./memory-check";
 import { DRAWING_NOTES_LIMITS, screenDrawingNotes, type DrawingNotesJob } from "./drawing-notes";
@@ -956,4 +957,13 @@ const memoryCheck = job({
   },
 });
 
-export const EXTRA_JOBS: Record<string, Job<any, any>> = { "memory-check": memoryCheck, "drawing-notes": drawingNotes, "repeated-lines": repeatedLines, "title-block": titleBlock, "scope-consolidate": consolidate, "general-scope": generalScope, "revision-diff": revisionDiff, "submittal-requirements": submittalRequirements, assistant, "schedule-suggest": scheduleSuggest, "rfp-facts": rfpFacts, "rfp-requirements": rfpRequirements, "budget-lines": budgetLines, "estimate-draft": estimateDraft, "template-from-form": templateFromForm, "concept-comparables": conceptComparables, "plan-outline": planOutline, "plan-tags": planTags, "partition-types": partitionTypes, "wall-layers": wallLayers, "assembly-detail": assemblyDetail, "drawing-scale": drawingScale, "level-heights": levelHeightsJob, "referenced-documents": referencedDocuments, "scope-locate": scopeLocate, "contract-changes": contractChanges };
+// ── Lessons: the AI reviews its own run of a trade (lib/lessons) ───────────
+
+const runLessons = job({
+  model: "deepseek-flash", maxTokens: 1500,
+  parse: (raw: unknown): LessonsJob => parseLessonsJob(raw, fail),
+  messages: lessonsMessages,
+  screen: screenLessons,
+});
+
+export const EXTRA_JOBS: Record<string, Job<any, any>> = { "run-lessons": runLessons, "memory-check": memoryCheck, "drawing-notes": drawingNotes, "repeated-lines": repeatedLines, "title-block": titleBlock, "scope-consolidate": consolidate, "general-scope": generalScope, "revision-diff": revisionDiff, "submittal-requirements": submittalRequirements, assistant, "schedule-suggest": scheduleSuggest, "rfp-facts": rfpFacts, "rfp-requirements": rfpRequirements, "budget-lines": budgetLines, "estimate-draft": estimateDraft, "template-from-form": templateFromForm, "concept-comparables": conceptComparables, "plan-outline": planOutline, "plan-tags": planTags, "partition-types": partitionTypes, "wall-layers": wallLayers, "assembly-detail": assemblyDetail, "drawing-scale": drawingScale, "level-heights": levelHeightsJob, "referenced-documents": referencedDocuments, "scope-locate": scopeLocate, "contract-changes": contractChanges };

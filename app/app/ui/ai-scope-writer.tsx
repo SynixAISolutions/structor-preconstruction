@@ -20,6 +20,7 @@ import { useLocalDraft } from "../../lib/use-local-draft";
 import { memoryForScan, useScanMemory } from "../../lib/memory-client";
 import { tradeLines } from "../../lib/memory-check";
 import { readTradeScope } from "../../lib/scope-reading";
+import { learnFromRun } from "../../lib/lessons-client";
 import { agentCostCap } from "../../lib/scope-agent";
 import { readTradeWithTools } from "../../lib/scope-agent-client";
 import { greenSections, greenWork } from "../../lib/green-sections";
@@ -146,6 +147,8 @@ export function AiScopeWriter({ review, notify, onOpenFiles, onReview }: { revie
         addFlipPages: pages => { const errors = latest.current.runFlip(current => pages.reduce((state, page) => state.pages.some(x => x.sheet === page.sheet) ? state : addPage(state, page), current)); return errors ? Object.values(errors)[0] ?? "A sheet could not be added to Drawing Flip." : null; },
       });
     const message = record(outcome);
+    // The reading reviews its own mistakes and keeps what it learns for the next readings (lib/lessons; Danial, 30 Nov).
+    void learnFromRun({ projectId, pkg, outcome, notes: notesFor(id), signal });
     if (message) throw new Error(message);
     const held = outcome.input.drafts.filter(d => d.kind === "scope" && notOnSheet(d)).length;
     const notes = [outcome.failures.length ? `${outcome.failures.length} request(s) failed; the run notes list the pages.` : "", held ? `${held} flagged: the words they quote aren't printed on the sheet.` : ""].filter(Boolean).join(" ");

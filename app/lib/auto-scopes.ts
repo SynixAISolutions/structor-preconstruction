@@ -33,6 +33,7 @@ import { tradeLines } from "./memory-check";
 import { readDraft, writeDraft } from "./use-local-draft";
 import { writeGeneralScope } from "./general-scope-client";
 import { addRunRepeats, flagPossibleRepeats } from "./possible-repeats-client";
+import { learnFromRun } from "./lessons-client";
 import { DRAFT_CHANGED, sharedMode, sharedReady, syncProject, useSharedStatus } from "./shared-sync";
 import { acquireClaim, CLAIM_KEY, claimMine, NO_CLAIM, type ReadingClaim } from "./reading-claim";
 import { addedSince, biggestFirst, canReadEveryTrade, changedSince, filesToCompare, heldElsewhere, MAX_SAVED_RUNS, NO_RUNS, onlyChanged, readingWork, runTarget, runToUpdate, stillToRead, tradesToRead, type AutoRun, type AutoTrade, type SavedRuns, type TradeToRead } from "./auto-scope-plan";
@@ -406,6 +407,8 @@ async function start(projectId: string, documents: StoredDocument[], target: { k
         if (added.added) await writeGeneralScope(projectId, pkg.id, "Structor AI", controller.signal).catch(() => null);
         // And its possible repeats (Danial, 27 Nov): lines that read like others but not exactly the same wait in its detailed scope for a person; none is merged here.
         if (added.added) { const repeats = await flagPossibleRepeats(projectId, pkg, runId, controller.signal); run = { ...run, repeats: addRunRepeats(run.repeats, repeats) }; save(run); }
+        // And what the reading learned from its mistakes, kept in the AI memory for the next ones (lib/lessons; Danial, 30 Nov).
+        await learnFromRun({ projectId, pkg, outcome, notes: sheetNotes, signal: controller.signal });
       } catch (error) {
         setTrade(pkg.id, { status: "failed", note: error instanceof Error ? error.message : "The reading failed." });
       }

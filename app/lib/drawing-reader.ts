@@ -16,7 +16,7 @@
 //   OPENAI_REASONING_EFFORT  default "low"; empty to leave it to the model
 
 import type { ChatMessage } from "./ai-jobs";
-import { claudeEffort, ClaudeError, claudeJson, claudeModel } from "./claude";
+import { claudeEffort, ClaudeError, claudeJson, claudeModel, type ClaudeEffort } from "./claude";
 import { costOf } from "./ai-cost";
 import { deepseekJson, DeepSeekError } from "./deepseek";
 import { OpenAiError, openaiJson } from "./openai";
@@ -47,12 +47,13 @@ export const usesClaude = (env: Env = process.env) => !!env.ANTHROPIC_API_KEY?.t
  * the job sends an image. `model` is the job's own DeepSeek model, used without Claude and as its fallback.
  * `reader` overrides the server's setting (the scoring script compares readers this way).
  */
-export async function readJson(messages: ChatMessage[], options: { deepseekKey: string; model: string; maxTokens: number; budgetMs: number; signal?: AbortSignal; fetchImpl?: typeof fetch; env?: Env; reader?: DrawingReader }): Promise<{ output: unknown; model: string; cost?: number | null }> {
+/** `effort`: how long Claude thinks for this job, over the server's CLAUDE_EFFORT (lib/claude). */
+export async function readJson(messages: ChatMessage[], options: { deepseekKey: string; model: string; maxTokens: number; budgetMs: number; signal?: AbortSignal; fetchImpl?: typeof fetch; env?: Env; reader?: DrawingReader; effort?: ClaudeEffort }): Promise<{ output: unknown; model: string; cost?: number | null }> {
   const env = options.env ?? process.env;
   if (options.reader?.provider === "claude" || !options.reader && usesClaude(env)) {
     const model = options.reader?.model ?? claudeModel(env), started = Date.now();
     try {
-      const { output, usage } = await claudeJson(env.ANTHROPIC_API_KEY?.trim() ?? "", messages, { model, maxTokens: options.maxTokens, budgetMs: options.budgetMs, effort: claudeEffort(env), signal: options.signal, fetchImpl: options.fetchImpl });
+      const { output, usage } = await claudeJson(env.ANTHROPIC_API_KEY?.trim() ?? "", messages, { model, maxTokens: options.maxTokens, budgetMs: options.budgetMs, effort: options.effort ?? claudeEffort(env), signal: options.signal, fetchImpl: options.fetchImpl });
       return { output, model, cost: costOf(model, usage) };
     } catch (error) {
       // Busy or down: DeepSeek answers in the time that is left, if it can.

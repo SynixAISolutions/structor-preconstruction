@@ -19,10 +19,11 @@ import "./memory.css";
 // AI memory (lib/memory): what the AI has learned about how this contractor splits and words its scopes. Proposals
 // learned from corrections wait here for an estimator; only approved entries are read by scans.
 
-const TABS: { label: string; status: MemoryStatus }[] = [{ label: "To review", status: "proposed" }, { label: "In use", status: "approved" }, { label: "Retired", status: "retired" }];
-export const KIND_LABEL: Record<MemoryKind, string> = { rule: "Rule", example: "Wording example", decision: "Project decision", assignment: "Trade split" };
-const KIND_TONE: Record<MemoryKind, string> = { rule: "blue", example: "green", decision: "amber", assignment: "orange" };
-const ORIGIN_LABEL: Record<MemoryOrigin, string> = { estimator: "Added by an estimator", correction: "Learned from a correction", import: "Imported" };
+// The AI's lessons from its own runs have their own tab (lib/lessons; Danial, 30 Nov: "make sure there is a section in memory for it").
+const TABS: { label: string; status: MemoryStatus; kind?: MemoryKind }[] = [{ label: "To review", status: "proposed" }, { label: "In use", status: "approved" }, { label: "Lessons from runs", status: "approved", kind: "lesson" }, { label: "Retired", status: "retired" }];
+export const KIND_LABEL: Record<MemoryKind, string> = { rule: "Rule", example: "Wording example", decision: "Project decision", assignment: "Trade split", lesson: "Lesson from a run" };
+const KIND_TONE: Record<MemoryKind, string> = { rule: "blue", example: "green", decision: "amber", assignment: "orange", lesson: "violet" };
+const ORIGIN_LABEL: Record<MemoryOrigin, string> = { estimator: "Added by an estimator", correction: "Learned from a correction", import: "Imported", review: "Written by the AI after a run" };
 
 export function MemoryView({ projects, notify }: ViewProps & { projects: Project[] }) {
   const projectId = useActiveProject();
@@ -42,16 +43,16 @@ export function MemoryView({ projects, notify }: ViewProps & { projects: Project
   const [editing, setEditing] = useState<MemoryEntry | null>(null);
   const [adding, setAdding] = useState(false);
   const [previewing, setPreviewing] = useState(false);
-  const status = TABS.find(t => t.label === tab)!.status;
+  const status = TABS.find(t => t.label === tab)!.status, tabKind = TABS.find(t => t.label === tab)!.kind;
 
   useEffect(() => { const timer = setTimeout(() => setSearch(query), 300); return () => clearTimeout(timer); }, [query]);
   const load = useCallback(async () => {
     setState(s => ({ ...s, loading: true }));
     try {
-      const [list, totals] = await Promise.all([fetchMemory({ status: [status], kind: kind ? [kind] : undefined, origin: origin ? [origin] : undefined, q: search, limit: 500 }), memoryCounts()]);
+      const [list, totals] = await Promise.all([fetchMemory({ status: [status], kind: tabKind ? [tabKind] : kind ? [kind] : undefined, origin: origin ? [origin] : undefined, q: search, limit: 500 }), memoryCounts()]);
       setEntries(list); setCounts(totals); setState({ loading: false, error: "" });
     } catch (error) { setState({ loading: false, error: error instanceof Error ? error.message : "The AI memory couldn't be reached." }); }
-  }, [status, kind, origin, search]);
+  }, [status, tabKind, kind, origin, search]);
   useEffect(() => { void load(); }, [load]);
 
   async function change(entry: MemoryEntry, next: Partial<Pick<MemoryEntry, "status" | "text" | "detail" | "trades" | "section">>, done: string) {
