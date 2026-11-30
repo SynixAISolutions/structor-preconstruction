@@ -419,12 +419,14 @@ export async function readStoredBlocks(doc: StoredDocument): Promise<Map<number,
   return new Map(chunks.flat().map(p => [p.page, p.text]));
 }
 
-/** Pages laid out in this browser, saved for everyone, one request per chunk. */
+/** Pages laid out in this browser, saved for everyone: 25 pages a request, well under a request's size even for dense sheets. */
 export async function saveStoredBlocks(doc: StoredDocument, pages: PageText[]): Promise<void> {
   const at = textSource(doc);
   const byChunk = new Map<number, PageText[]>();
   for (const p of pages) { const n = chunkFor(p.page, doc.textChunk); byChunk.set(n, [...(byChunk.get(n) ?? []), p]); }
-  for (const [chunk, list] of byChunk) await api("/api/project-files/blocks", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: at.projectId, docId: at.docId, chunk, pages: list }) });
+  for (const [chunk, list] of byChunk) for (let i = 0; i < list.length; i += 25) {
+    await api("/api/project-files/blocks", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: at.projectId, docId: at.docId, chunk, pages: list.slice(i, i + 25) }) });
+  }
 }
 
 const renders = new Map<string, Promise<{ image: string; aspect: number }>>();
