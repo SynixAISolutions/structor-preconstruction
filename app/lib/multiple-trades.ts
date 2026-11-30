@@ -61,19 +61,48 @@ export function chooseTrades<R extends { refs: Record<string, DrawingReference[]
   return { ...saved, refs, multiple: saved.multiple!.filter(m => m !== match), chosen: { ...saved.chosen, [key]: [...new Set(ids)] } };
 }
 
-/** Short words kept small in a line's title ("Remove all ..."); other words of three letters or fewer stay as printed (GWB, FRT). */
-const SMALL = new Set(["A", "AN", "AND", "ALL", "ANY", "ARE", "AS", "AT", "BE", "BY", "FOR", "IN", "IS", "IT", "NEW", "NOT", "OF", "ON", "OR", "PER", "SEE", "THE", "TO", "USE"]);
+/**
+ * Capitals kept in a line's title: the trade's abbreviations, and words without a vowel (GWB, FRT, VCT, MTL, X). Every
+ * other word is a word ("SUMP PIT" is "Sump pit", 30 Nov: it read "Sump PIT").
+ */
+const ACRONYMS = new Set(["ACT", "ACP", "ADA", "AFF", "AHU", "AV", "CMU", "EIFS", "EPDM", "EPS", "FEC", "FRP", "GFCI", "HM", "HVAC", "IAQ", "LED", "MDF", "MEP", "MR", "NIC", "OSB", "PT", "PVC", "RCP", "RTU", "SS", "STC", "TPO", "UL", "UNO", "VAV", "VOC", "WD", "XPS"]);
+const keepCapitals = (word: string) => ACRONYMS.has(word) || !/[AEIOUY]/.test(word);
 /** A printed note as a bid-form line: its keynote number left off, capitals made readable ("D.6 REMOVE ALL GWB" → "Remove all GWB"). */
 export function noteTitle(line: string): string {
   const text = line.replace(/^\s*(\d{2} ?\d{2} ?\d{2}(\.[A-Z0-9]{1,4})*|\(?([A-Z]{1,3}[.-]?)?\d{1,3}(\.\d{1,3}){0,3}[A-Z]?[.):]?\)?)\s+(?=\S)/i, "").trim();
   if (/[a-z]/.test(text)) return text;
-  const words = text.replace(/\b[A-Z]+\b/g, w => w.length >= 4 || SMALL.has(w) ? w.toLowerCase() : w);
+  const words = text.replace(/\b[A-Z]+\b/g, w => keepCapitals(w) ? w : w.toLowerCase());
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** The bid-form lines a person's choice adds: the note in each chosen trade, citing its sheet (lib/extraction recordRun, addRunToBidForms). */
-export function choiceRun(match: MultiMatch, ids: string[], document: { name: string; pages: number }, at = new Date().toISOString()): RunInput | null {
-  if (!ids.length) return null;
-  const drafts: DraftInput[] = ids.map((id, i) => ({ kind: "scope", key: `chosen-${i + 1}`, packageId: id, title: noteTitle(match.line).slice(0, 300), detail: "", source: match.sheet, citations: [{ document: document.name, page: match.page, sheet: match.sheet, quote: match.line }] }));
-  return { packageIds: [...new Set(ids)], engine: { mode: "live", model: "Read of every sheet, trade chosen by a person" }, documents: [document], startedAt: at, finishedAt: at, drafts };
+/**
+ * The waiting notes as a person chooses them: the same words between the same trades are one choice, whatever sheets
+ * they are printed on (2626, 30 Nov: 171 waiting notes were 119 different ones; "FUTURE GAS FIREPLACE, SEE PLUMBING" was
+ * on 11 sheets). In the order they first wait.
+ */
+export function sameNotes(waiting: MultiMatch[]): MultiMatch[][] {
+  const groups = new Map<string, MultiMatch[]>();
+  for (const m of waiting) {
+    const key = `${squeeze(m.line)}|${[...m.ids].sort().join(",")}`;
+    const group = groups.get(key);
+    if (group) group.push(m); else groups.set(key, [m]);
+  }
+  return [...groups.values()];
+}
+
+/** The saved read after a person places a note printed on several sheets: each copy placed as chooseTrades places one. */
+export const chooseAll = <R extends Parameters<typeof chooseTrades>[0]>(saved: R, matches: MultiMatch[], ids: string[]): R =>
+  matches.reduce((next, m) => chooseTrades(next, matchKey(m), ids), saved);
+
+/**
+ * The bid-form lines a person's choice adds: the note in each chosen trade, citing every sheet it is printed on (lib/extraction
+ * recordRun; addRunToBidForms joins the copies of one trade into one line with each sheet as its source). `documentOf`: the
+ * file a sheet is in; a note whose file is gone adds nothing.
+ */
+export function choiceRun(matches: MultiMatch[], ids: string[], documentOf: (docId: string) => { name: string; pages: number } | undefined, at = new Date().toISOString()): RunInput | null {
+  const placed = matches.flatMap(m => { const document = documentOf(m.docId); return document ? [{ m, document }] : []; });
+  if (!ids.length || !placed.length) return null;
+  const drafts: DraftInput[] = ids.flatMap(id => placed.map(({ m, document }): DraftInput => ({ kind: "scope", key: `chosen-${id}-${m.docId}-${m.page}`, packageId: id, title: noteTitle(m.line).slice(0, 300), detail: "", source: m.sheet, citations: [{ document: document.name, page: m.page, sheet: m.sheet, quote: m.line }] })));
+  const documents = [...new Map(placed.map(p => [p.document.name, p.document])).values()];
+  return { packageIds: [...new Set(ids)], engine: { mode: "live", model: "Read of every sheet, trade chosen by a person" }, documents, startedAt: at, finishedAt: at, drafts };
 }

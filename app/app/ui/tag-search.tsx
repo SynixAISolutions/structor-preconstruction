@@ -54,6 +54,8 @@ function SheetHits({ sheet: s, reviews, review, show }: { sheet: TagSheetHits; r
 
 function CodeRow({ row, open, onToggle, reviews, review, show }: { row: TagRow; open: boolean; onToggle: () => void; reviews: Record<string, TagReview>; review: Review; show: Show }) {
   const best = level(row.best);
+  // Every sheet's likely hits of this code at once (2626, 30 Nov: Type 1 alone had 354 hits on 36 sheets to check).
+  const likely = row.sheets.flatMap(s => s.hits.filter(h => !reviews[h.id] && h.confidence >= LIKELY).map(h => h.id));
   return <>
     <tr className={open ? "tags-row-open" : ""}>
       <th scope="row">
@@ -65,7 +67,7 @@ function CodeRow({ row, open, onToggle, reviews, review, show }: { row: TagRow; 
         ? <span className="tags-sheets">{row.sheets.slice(0, 6).map(s => <button type="button" key={s.sheet} className={s.counted ? "" : "muted"} title={`${s.title} · ${VIEW_NAMES[s.view]}${s.counted ? "" : " · not counted"}`} onClick={() => show(s.sheet, printed(s))}>{s.sheet}</button>)}{row.sheets.length > 6 && <small>+{row.sheets.length - 6}</small>}</span>
         : <span className="tags-muted">Not found on any sheet</span>}</td>
       <td className="tags-count">{row.basis === "sheets" ? <strong>{plural(row.found, "sheet")}</strong> : <><strong>{row.found}</strong> on {row.basis}</>}{row.confirmed > 0 && <small>{row.confirmed} confirmed</small>}</td>
-      <td>{row.sheets.length > 0 && <Badge tone={best.tone}>{best.label}</Badge>}{row.open > 0 && <small>{row.open} to check</small>}</td>
+      <td>{row.sheets.length > 0 && <Badge tone={best.tone}>{best.label}</Badge>}{row.open > 0 && <small>{row.open} to check</small>}{likely.length > 0 && <button type="button" className="tags-confirm-code" onClick={() => review(likely, "confirmed", `${plural(likely.length, "hit")} of ${row.code} confirmed on ${plural(row.sheets.length, "sheet")}.`)}><Check size={12}/>Confirm likely ({likely.length})</button>}</td>
     </tr>
     {open && <tr className="tags-detail"><td colSpan={4}>{row.sheets.map(s => <SheetHits key={s.sheet} sheet={s} reviews={reviews} review={review} show={show}/>)}</td></tr>}
   </>;

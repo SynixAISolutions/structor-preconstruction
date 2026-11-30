@@ -184,7 +184,9 @@ const TITLE_BLOCK = 0.9;
  * partition legend, or a street address or phone number.
  */
 const notAType = (family: TagFamily, what: string) => (family === "wall" && /^\d+\s*(HOURS?|HR\.?)\b/.test(clean(what).trim()))
-  || /\b\d+\s+[A-Z .]+\b(STREET|ST|AVENUE|AVE|ROAD|RD|BOULEVARD|BLVD|SUITE|PHONE)\b/.test(clean(what)) || /\b(PHONE|FAX|TEL)\b/.test(clean(what));
+  || /\b\d+\s+[A-Z .]+\b(STREET|ST|AVENUE|AVE|ROAD|RD|BOULEVARD|BLVD|SUITE|PHONE)\b/.test(clean(what)) || /\b(PHONE|FAX|TEL)\b/.test(clean(what))
+  // A drafting symbol's key in a legend ("C L  CENTER LINE" on 2626's ID-001, 30 Nov), not a type.
+  || /\bCENTER ?LINE\b|\bMATCH ?LINE\b|\bGRID ?LINE\b|\bPROPERTY ?LINE\b/.test(clean(what));
 /** A word, not a code: three letters or more, mostly letters ("OFFICE", "CORR."). */
 const wordLike = (s: string) => { const t = clean(s).trim(), letters = t.replace(/[^A-Z]/g, "").length; return letters >= 3 && letters >= 0.7 * t.replace(/[\s.]/g, "").length && !isTagCode(t); };
 

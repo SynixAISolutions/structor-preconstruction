@@ -43,3 +43,5 @@
 .tags-dropped summary{cursor:pointer}
 .tags-dropped ul{margin:6px 0 0 18px;padding:0;line-height:1.6}
 @media(max-width:700px){.tags .ui-stats{grid-template-columns:1fr 1fr}.tags-sheet-hits li{grid-template-columns:1fr}.tags-hit-actions{grid-column:1;grid-row:auto}}
+.tags-confirm-code{display:inline-flex;align-items:center;gap:4px;margin-top:4px;border:1px solid #d9e3e8;background:#fff;color:#4a6b7b;border-radius:6px;padding:3px 8px;font-size:10px;cursor:pointer}
+.tags-confirm-code:hover{border-color:#e9703e}

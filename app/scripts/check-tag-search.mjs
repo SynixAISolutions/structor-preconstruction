@@ -70,6 +70,8 @@ const titleBlock = [box("WINDOW TYPES", 0.91, 0.3, 0.05), box("3340", 0.91, 0.32
 assert.deepEqual(S.readDefinitions(titleBlock, { sheet: "A-604", title: "WINDOW TYPES", discipline: "Architectural" }), [], "nothing in the title block's strip is read");
 assert.equal(S.isTagCode("098129"), false, "a specification section is no tag");
 assert.equal(S.isTagCode("1001"), true);
+const centerLine = [box("WALL TYPES", 0.3, 0.5, 0.04), box("C", 0.3, 0.52), box("L CENTER LINE", 0.32, 0.52, 0.04), box("A1", 0.3, 0.54), box("3-5/8 IN STUDS, GWB EACH SIDE", 0.32, 0.54, 0.08)];
+assert.deepEqual(S.readDefinitions(centerLine, { sheet: "ID-001", title: "LEGENDS", discipline: "Interiors" }).map(d => d.code), ["A1"], "a drafting symbol's key (2626's ID-001: C L CENTER LINE) is no type");
 const indexDefs = [{ family: "wall", code: "A-023", key: S.codeKey("A-023"), sheet: "G-001", what: "", how: "legend" }, { family: "wall", code: "A1", key: "A1", sheet: "A-012", what: "", how: "legend" }];
 assert.deepEqual(S.notSheetNumbers(indexDefs, [{ sheet: "A-023" }, { sheet: "A-100" }]).map(d => d.code), ["A1"], "one of the set's sheet numbers is a sheet, not a code");
 
