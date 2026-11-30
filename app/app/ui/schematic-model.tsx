@@ -13,28 +13,22 @@ import type { Project } from "../../lib/projects";
 import { useLocalDraft } from "../../lib/use-local-draft";
 import { floorAssemblyForSurface, floorPlanAreaAt, floorSurfaces, type FloorSurface } from "../../lib/schematic-floor-details";
 import { AssemblyLayerList, FloorLayersCard } from "./schematic-assembly-card";
-import { floorLayerGroup, alignSheetFrame, footprintValid, openOutline, printedSheetFrame, DEFAULT_DOOR_HEIGHT, wallLayerGroup, schematicColumns, schematicDoors, schematicGeometry, schematicGlazing, schematicGlazingParts, schematicPartitions, schematicRailings, schematicRoomFloors, schematicStairs, schematicWalls, sheetPoint, wallTotals, type SheetFrame } from "./schematic-geometry";
+import { addSchematicPlanGeometry, disposeSchematicGroup as disposeGroup, floorLayerGroup, alignSheetFrame, footprintValid, openOutline, printedSheetFrame, wallLayerGroup, schematicGeometry, sheetPoint, wallTotals, type SheetFrame } from "./schematic-geometry";
 import { Badge, Button, Empty, Modal, PageHeader, Panel, PreviewNote, type ViewProps } from "./shared";
 import { SchematicObjectInspector } from "./schematic-object-inspector";
 import { SchematicHeightEvidence } from "./schematic-height-evidence";
 import type { DimensionSource } from "../../lib/section-datums";
+import { detachedTraceCount, reviewSchematicPlacement } from "../../lib/schematic-plan-review";
 import { CUTAWAY_HEIGHT, isSportsFloor, schematicCameraFit, schematicObjectPick, type FloorPick, type SchematicPick, type WallPick } from "./schematic-scene";
 import { StoredDocumentViewer } from "./project-file-viewer";
 import { inside, type Room } from "../../lib/room-detection";
 import { stairPieces } from "../../lib/stair-detection";
+import { SiteContext, type SiteLocationDraft } from "./site-context";
+import { SchematicSiteRender } from "./schematic-site-render";
 import "./schematic-model.css";
 
 const colors = ["#6d9e9a", "#a193b8", "#d4a66c", "#8fa7c0", "#98ad80"];
 type CameraApi = { home: () => void; top: () => void; zoom: (factor: number) => void };
-function disposeGroup(group: THREE.Group) {
-  group.traverse(object => {
-    const drawable = object as THREE.Mesh;
-    drawable.geometry?.dispose();
-    const materials = drawable.material ? Array.isArray(drawable.material) ? drawable.material : [drawable.material] : [];
-    materials.forEach(material => { (material as THREE.MeshBasicMaterial).map?.dispose(); material.dispose(); });
-  });
-  group.clear();
-}
 function roomLabel(text: string) {
   const canvas = document.createElement("canvas"); canvas.width = 512; canvas.height = 72;
   const ctx = canvas.getContext("2d")!;
@@ -271,22 +265,7 @@ function SchematicCanvas({ model, spacesByLevel, floorsByLevel, visible, explode
       try {
         const display = cutaway ? { ...level, height: Math.min(level.height, CUTAWAY_HEIGHT) } : level;
         const spaces = spacesByLevel.get(level.id) ?? [];
-        const wallMesh = walls ? schematicWalls(display) : null;
-        if (wallMesh) { wallMesh.userData.levelId = level.id; scope.add(wallMesh); }
-        const doorMesh = walls ? schematicDoors(display, Math.min(display.height, DEFAULT_DOOR_HEIGHT)) : null;
-        const glazingLimit = cutaway ? CUTAWAY_HEIGHT : undefined;
-        for (const mesh of [
-          doorMesh, walls ? schematicGlazing(level, glazingLimit) : null,
-          ...(walls ? schematicGlazingParts(level, glazingLimit) : []), walls ? schematicPartitions(display) : null,
-          walls ? schematicRailings(display) : null, walls ? schematicColumns(display) : null,
-        ]) if (mesh) scope.add(mesh);
-        const stairs = walls ? schematicStairs(level, stairRise(model, level)) : null;
-        if (stairs) scope.add(stairs.mesh);
-        const floors = walls ? schematicRoomFloors(floorsByLevel.get(level.id) ?? [], stairs?.openings) : null;
-        if (floors) {
-          floors.children.forEach(floor => { floor.userData.levelId = level.id; });
-          scope.add(floors);
-        }
+        if (walls) addSchematicPlanGeometry(scope, level, floorsByLevel.get(level.id) ?? [], stairRise(model, level), cutaway ? CUTAWAY_HEIGHT : undefined);
 
         if (showOutline3D) for (const outline of levelFootprints(level)) {
           const geometry = schematicGeometry({ ...level, outline });
@@ -458,14 +437,14 @@ function PickEditor({ level, pick, types, onWall, onDoor, onGlazing, onPartition
     <Button onClick={onClose}>Close</Button>
   </div>; }
   if (column) return <div className="sm-pick" role="group" aria-label={`Column ${pick.index + 1}`}>
-    <p><strong>Column {pick.index + 1}</strong> · {Math.round(column.width * 12)}" x {Math.round(column.depth * 12)}"{column.excluded ? " · marked not a column" : ""}</p>
+    <p><strong>Column {pick.index + 1}</strong> · {Math.round(column.width * 12)}" x {Math.round(column.depth * 12)}"{column.outsidePlan ? " · Detached trace · review" : column.excluded ? " · marked not a column" : ""}</p>
     <Button onClick={() => onColumn(!column.excluded)}>{column.excluded ? "Restore this column" : "Not a column"}</Button>
     <Button onClick={onClose}>Close</Button>
   </div>;
   return <form className="sm-pick" aria-label={wall ? `Wall ${pick.index + 1}` : glass ? `Glass ${pick.index + 1}` : `Door ${door?.number ?? pick.index + 1}`} onSubmit={e => { e.preventDefault(); if (wall) onWall({ type: value }); else if (glass) onGlazing({ type: value }); else onDoor(value); }}>
     {wall ? <p><strong>Wall {pick.index + 1}</strong> · {length} ft · {Math.round(wall.thickness * 12 * 10) / 10}" thick · {wall.outsidePlan ? "Detached trace · review" : wall.excluded ? "marked not a wall" : wall.type ? `${wall.type} ${wall.edited ? "(set by you)" : wall.typeSet ? "(set for untagged walls)" : "(from the plan's tag)"}` : "no type"}</p>
       : glass ? <p><strong>Glass {pick.index + 1}</strong> · {length} ft · {glass.outsidePlan ? "Detached trace · review" : glass.excluded ? "marked not glass" : glass.type ?? "no storefront or window type"}</p>
-      : <p><strong>Door{door?.number ? ` ${door.number}` : ""}</strong> · {door?.basis === "tagged-gap" ? "tagged opening" : door?.leaves === 2 ? "pair" : "single"} · {door?.width} ft wide</p>}
+      : <p><strong>Door{door?.number ? ` ${door.number}` : ""}</strong> · {door?.basis === "tagged-gap" ? "tagged opening" : door?.leaves === 2 ? "pair" : "single"} · {door?.width} ft wide{door?.outsidePlan ? " · Detached trace · review" : ""}</p>}
     <label className="ui-field">{wall ? "Wall type" : glass ? "Storefront or window type" : "Door number"}<input autoFocus maxLength={16} value={value} onChange={e => setValue(e.target.value)} list={wall ? "sm-wall-types" : undefined}/></label>
     {wall && <datalist id="sm-wall-types">{types.map(t => <option key={t} value={t}/>)}</datalist>}
     <Button type="submit" variant="primary">{wall ? "Save wall type" : glass ? "Save glass type" : "Save door number"}</Button>
@@ -541,7 +520,7 @@ function OutlineSheet({ focus, onPickWall, level, areaIndex, spaces, doc, frameK
           {on && w.tagRead?.at && <circle cx={w.tagRead.at[0]} cy={w.tagRead.at[1]} r={frame.width / 135}
             fill="none" stroke="#2563eb" strokeWidth={frame.width / 900} pointerEvents="none" role="img" aria-label="Printed wall type tag"/>}
           <line x1={w.a[0]} y1={w.a[1]} x2={w.b[0]} y2={w.b[1]} stroke="transparent" strokeWidth={frame.width / 150}><title>Wall {i + 1}{w.type ? ` · ${w.type}` : ""}{w.excluded ? " · not a wall" : ""}</title></line></g>; })}
-        {level.doors?.map((d, i) => { if ((d.planArea ?? 0) !== areaIndex) return null; const on = pick?.kind === "door" && pick.index === i; return <g key={`d${i}`} onClick={editable && !aligning ? () => setPick({ kind: "door", index: i }) : undefined} style={{ cursor: editable ? "pointer" : undefined }}><line x1={d.a[0]} y1={d.a[1]} x2={d.b[0]} y2={d.b[1]} stroke={on ? "#7c3aed" : "#1d4ed8"} strokeWidth={frame.width / (on ? 300 : 500)}/>{d.hinges.map((h, j) => <line key={j} x1={h[0]} y1={h[1]} x2={d.openTo[j][0]} y2={d.openTo[j][1]} stroke="#15803d" strokeWidth={frame.width / 700}/>)}<line x1={d.a[0]} y1={d.a[1]} x2={d.b[0]} y2={d.b[1]} stroke="transparent" strokeWidth={frame.width / 150}><title>Door{d.number ? ` ${d.number}` : ""}</title></line>{d.number && <text x={(d.a[0] + d.b[0]) / 2} y={(d.a[1] + d.b[1]) / 2 - frame.width / 400} fontSize={frame.width / 260} fill="#1d4ed8" textAnchor="middle" fontWeight="600" pointerEvents="none">{d.number}</text>}</g>; })}
+        {level.doors?.map((d, i) => { if ((d.planArea ?? 0) !== areaIndex) return null; const on = pick?.kind === "door" && pick.index === i; return <g key={`d${i}`} onClick={editable && !aligning ? () => setPick({ kind: "door", index: i }) : undefined} style={{ cursor: editable ? "pointer" : undefined }}><line x1={d.a[0]} y1={d.a[1]} x2={d.b[0]} y2={d.b[1]} stroke={on ? "#7c3aed" : d.excluded ? "#9ca3af" : "#1d4ed8"} strokeDasharray={d.excluded ? `${frame.width / 300}` : undefined} strokeWidth={frame.width / (on ? 300 : 500)}/>{d.hinges.map((h, j) => <line key={j} x1={h[0]} y1={h[1]} x2={d.openTo[j][0]} y2={d.openTo[j][1]} stroke={d.excluded ? "#9ca3af" : "#15803d"} strokeWidth={frame.width / 700}/>)}<line x1={d.a[0]} y1={d.a[1]} x2={d.b[0]} y2={d.b[1]} stroke="transparent" strokeWidth={frame.width / 150}><title>Door{d.number ? ` ${d.number}` : ` ${i + 1}`}{d.outsidePlan ? " · Detached trace" : ""}</title></line>{d.number && <text x={(d.a[0] + d.b[0]) / 2} y={(d.a[1] + d.b[1]) / 2 - frame.width / 400} fontSize={frame.width / 260} fill="#1d4ed8" textAnchor="middle" fontWeight="600" pointerEvents="none">{d.number}</text>}</g>; })}
         {level.glazing?.map((g, i) => { if ((g.planArea ?? 0) !== areaIndex) return null; const on = pick?.kind === "glazing" && pick.index === i; return <g key={`g${i}`} onClick={editable && !aligning ? () => setPick({ kind: "glazing", index: i }) : undefined} style={{ cursor: editable ? "pointer" : undefined }}><line x1={g.a[0]} y1={g.a[1]} x2={g.b[0]} y2={g.b[1]} stroke={on ? "#7c3aed" : g.excluded ? "#9ca3af" : "#0d9488"} strokeDasharray={g.excluded ? `${frame.width / 300}` : undefined} strokeWidth={frame.width / (on ? 300 : 550)}/><line x1={g.a[0]} y1={g.a[1]} x2={g.b[0]} y2={g.b[1]} stroke="transparent" strokeWidth={frame.width / 150}><title>Glass{g.type ? ` · ${g.type}` : ""}{g.excluded ? " · not glass" : ""}</title></line>{g.type && !g.excluded && <text x={(g.a[0] + g.b[0]) / 2} y={(g.a[1] + g.b[1]) / 2 - frame.width / 400} fontSize={frame.width / 280} fill="#0f766e" textAnchor="middle" pointerEvents="none">{g.type}</text>}</g>; })}
         {level.partitions?.map((p, i) => { if ((p.planArea ?? 0) !== areaIndex) return null; const on = pick?.kind === "partition" && pick.index === i; return <g key={`p${i}`} onClick={editable && !aligning ? () => setPick({ kind: "partition", index: i }) : undefined} style={{ cursor: editable ? "pointer" : undefined }}><line x1={p.a[0]} y1={p.a[1]} x2={p.b[0]} y2={p.b[1]} stroke={on ? "#7c3aed" : p.excluded ? "#9ca3af" : p.kind === "railing" ? "#78350f" : "#a21caf"} strokeDasharray={p.excluded ? `${frame.width / 300}` : undefined} strokeWidth={frame.width / (on ? 300 : 550)}/><line x1={p.a[0]} y1={p.a[1]} x2={p.b[0]} y2={p.b[1]} stroke="transparent" strokeWidth={frame.width / 150}><title>{p.kind === "railing" ? "Guardrail" : "Operable partition"}{p.excluded ? " · not one" : ""}</title></line></g>; })}
         {level.columns?.map((c, i) => { if ((c.planArea ?? 0) !== areaIndex) return null; const on = pick?.kind === "column" && pick.index === i; return <g key={`c${i}`} transform={`translate(${c.at[0]} ${c.at[1]}) rotate(${c.angle * 180 / Math.PI})`} onClick={editable && !aligning ? () => setPick({ kind: "column", index: i }) : undefined} style={{ cursor: editable ? "pointer" : undefined }}><rect x={-c.width / 2} y={-c.depth / 2} width={c.width} height={c.depth} fill={on ? "#7c3aed" : c.excluded ? "#9ca3af" : "#1f2937"} fillOpacity={c.excluded ? .5 : .85}/><rect x={-1.2} y={-1.2} width={2.4} height={2.4} fill="transparent"><title>Column{c.excluded ? " · not a column" : ""}</title></rect></g>; })}
@@ -625,7 +604,7 @@ function WallLayersCard({ level, index, layer, schedule, sheet, reading, onLayer
 
 }
 
-export function SchematicModelStudio({ project, navigate, notify }: { project: Project } & Pick<ViewProps, "navigate" | "notify">) {
+export function SchematicModelStudio({ project, navigate, notify, site }: { project: Project; site: SiteLocationDraft } & Pick<ViewProps, "navigate" | "notify">) {
   const { model, run } = useSchematicModel(), { documents, ready } = useProjectDocuments();
   const [pending, setPending] = useState<SchematicModel | null>(null), [busy, setBusy] = useState(false), [progress, setProgress] = useState(""), [error, setError] = useState(""), [graphicsError, setGraphicsError] = useState("");
   const [selected, setSelected] = useState(""), [shown, setShown] = useState<string[] | null>(null), [explode, setExplode] = useState(false), [pins, setPins] = useState(false), [walls, setWalls] = useState(true), [showOutlineEditor, setShowOutlineEditor] = useState(false), [source, setSource] = useState<{ documentId: string; sheet: string; page: number; label: string; quote?: string } | null>(null);
@@ -634,20 +613,38 @@ export function SchematicModelStudio({ project, navigate, notify }: { project: P
   const [height, setHeight] = useState("14"), [frames, setFrames] = useLocalDraft<Record<string, SheetFrame>>("schematic-sheet-frames", {});
   const [selection, setSelection] = useState<SchematicPick | null>(null), [planFocus, setPlanFocus] = useState<PlanFocus | null>(null), [readingLayers, setReadingLayers] = useState(false);
   const abort = useRef<AbortController | null>(null), layersAbort = useRef<AbortController | null>(null), camera = useRef<CameraApi | null>(null), viewer = useRef<HTMLDivElement>(null), outlinePanel = useRef<HTMLDivElement>(null);
-  const current = pending ?? model, level = current?.levels.find(l => l.id === selected) ?? current?.levels[0];
+  const loaded = pending ?? model;
+  const current = useMemo(() => {
+    if (!loaded) return loaded;
+    const levels = reviewSchematicPlacement(loaded.levels);
+    return levels === loaded.levels ? loaded : { ...loaded, levels };
+  }, [loaded]);
   const firstLevelId = current?.levels[0]?.id;
   const stackLevels = current?.levels.filter(item => !item.alignmentUnverified).map(item => item.id) ?? [];
   const visible = useMemo(() => current?.levels.filter(l => shown ? shown.includes(l.id) : l.id === firstLevelId).map(l => l.id) ?? [], [current, shown, firstLevelId]);
+  const level = current?.levels.find(l => l.id === selected && (!visible.length || visible.includes(l.id))) ??
+    current?.levels.find(l => visible.includes(l.id)) ?? current?.levels[0];
   const spacesByLevel = useMemo(() => new Map(current?.levels.map(item => [item.id, levelSpaces(item)])), [current]);
   const floorsByLevel = useMemo(() => new Map(current?.levels.map(item => [item.id, floorSurfaces(item, spacesByLevel.get(item.id) ?? [])])), [current, spacesByLevel]);
+  const buildSiteModel = useMemo(() => current?.levels.length ? async () => {
+    const { schematicSiteGlb } = await import("./schematic-site-model");
+    return schematicSiteGlb(current, floorsByLevel);
+  } : undefined, [current, floorsByLevel]);
+  const sitePanel = useRef<HTMLDivElement>(null);
+  const [siteRender, setSiteRender] = useState(false);
   const spaces = (level && spacesByLevel.get(level.id)) ?? [];
+  const detached = level ? detachedTraceCount(level) : 0;
   const hasPlanDetails = current?.levels.some(item => visible.includes(item.id) && (
-    item.walls?.some(wall => !wall.excluded) || item.doors?.some(door => door.kind === "door") ||
+    item.walls?.some(wall => !wall.excluded) || item.doors?.some(door => door.kind === "door" && !door.excluded) ||
     [item.glazing, item.partitions, item.columns, item.stairs].some(parts => parts?.some(part => !part.excluded))
   ));
   // Older readings with just a footprint open with it visible, until the user chooses otherwise.
   const showOutline3D = outlinePreference ?? !hasPlanDetails;
-  const activePick = walls && selection && visible.includes(selection.levelId) ? selection : null;
+  const pickedLevel = selection && current?.levels.find(item => item.id === selection.levelId);
+  const heldPick = selection?.kind === "door" ? pickedLevel?.doors?.[selection.index]?.excluded :
+    selection?.kind === "glazing" ? pickedLevel?.glazing?.[selection.index]?.excluded :
+    selection?.kind === "wall" ? pickedLevel?.walls?.[selection.index]?.excluded : false;
+  const activePick = walls && selection && !heldPick && visible.includes(selection.levelId) ? selection : null;
   const wallPick = activePick?.kind === "wall" ? activePick : null;
   const [planChoice, setPlanChoice] = useState<{ levelId: string; area: number } | null>(null);
   const areaIndex = planChoice?.levelId === level?.id ? planChoice?.area ?? 0 : 0;
@@ -738,7 +735,16 @@ export function SchematicModelStudio({ project, navigate, notify }: { project: P
     {(busy || progress) && <p role="status">{progress}</p>}{error && <p role="alert">{error}</p>}
     {pending && <div className="sm-review"><Badge tone="amber">AI preview · Not saved</Badge><Button disabled={busy} variant="primary" onClick={() => { if (pending.levels.some(l => levelFootprints(l).some(outline => !footprintValid(outline)) || !Number.isFinite(l.height) || l.height < 6 || l.height > 60)) { setError("Correct crossing or collapsed outlines and heights outside 6 to 60 ft before saving."); return; } const message = run(() => pending); if (message) setError(message); else { setPending(null); setProgress(""); notify("Schematic saved. Check its source sheets and correct the outline or heights as needed."); } }}>Use this schematic model</Button><Button onClick={() => { setPending(null); setProgress(""); }}>Discard preview</Button></div>}
     {!current ? <Panel><Empty title={documents.length ? "Ready to read your floor plans" : "Upload floor plans and building sections"} description="Architectural floor-plan titles identify levels. A section or elevation sheet provides floor heights. Missing scales or heights are labelled as assumptions." action={<Button onClick={() => navigate("documents")}>Open project files</Button>}/></Panel> : <>
-      <div className="sm-workspace">
+      <div className="ms-source-switch">
+        <div role="group" aria-label="Schematic model view">
+          <button type="button" aria-pressed={!siteRender} className={!siteRender ? "active" : ""} onClick={() => setSiteRender(false)}>Drawing model</button>
+          <button type="button" aria-pressed={siteRender} className={siteRender ? "active" : ""} onClick={() => setSiteRender(true)}>Site render</button>
+        </div>
+      </div>
+      {siteRender && buildSiteModel ? <SchematicSiteRender site={site[0]} projectAddress={project.location} buildModel={buildSiteModel} onSiteAddress={() => {
+        sitePanel.current?.scrollIntoView({ block: "start" });
+        sitePanel.current?.focus({ preventScroll: true });
+      }}/> : <div className="sm-workspace">
         <div className="sm-viewer" ref={viewer}>
           <div className="sm-toolbar">
             <span className="sm-view-caption">{visible.length === 1 ? current.levels.find(item => item.id === visible[0])?.name : "Drawing model"}</span>
@@ -801,6 +807,7 @@ export function SchematicModelStudio({ project, navigate, notify }: { project: P
           <Panel title="Levels and sources" subtitle={current.levels.length + (current.levels.length === 1 ? " level" : " levels")} action={stackLevels.length > 1 && stackLevels.some(id => !visible.includes(id)) ? <Button onClick={() => setShown(stackLevels)}>{stackLevels.length === current.levels.length ? "Show all" : "Show aligned levels"}</Button> : undefined}>{current.levels.map((l, i) => <article key={l.id} className={level?.id === l.id ? "active" : ""}><div className="sm-level-heading"><input type="checkbox" aria-label={"Show " + l.name} checked={visible.includes(l.id)} onChange={e => toggleLevel(l, e.target.checked)}/><span aria-hidden="true" style={{ background: colors[i % colors.length] }}/><button type="button" onClick={() => { setSelected(l.id); setShown([l.id]); setExplode(false); setSelection(null); setPlanFocus(null); }}>{l.name}</button></div>{l.alignmentUnverified && <p>View separately · alignment needs review</p>}<p>Elevation {l.elevation} ft · Height {l.height} ft<br/>{Math.round(levelFootprints(l).reduce((area, outline) => area + polygonArea(outline), 0)).toLocaleString()} SF footprint · {l.rooms.length} rooms<br/>{(t => t ? `${t.count.toLocaleString()} walls · ${t.feet.toLocaleString()} ft of wall${t.doors === null ? "" : ` · ${t.doors} doors${t.compartments ? ` (+${t.compartments} toilet-stall doors)` : ""}`}${t.glassFeet === null ? "" : ` · ${t.glassFeet.toLocaleString()} ft of glass`}${t.partitionFeet ? ` · ${t.partitionFeet.toLocaleString()} ft of operable partition` : ""}${t.railingFeet ? ` · ${t.railingFeet.toLocaleString()} ft of guardrail` : ""}${t.columns ? ` · ${t.columns} columns` : ""}${t.stairs ? ` · ${t.stairs} ${t.stairs === 1 ? "stair" : "stairs"} up from the level below` : ""}` : "Rebuild to read walls from the plan's lines")(wallTotals(l))}</p><p>{l.sizing}</p>{(l.planAreas?.map(area => area.source) ?? [l.source]).map(plan => <button key={plan.sheet} className="sm-source-link" onClick={() => { setSelected(l.id); setSource({ ...plan, label: l.name }); }}>{plan.sheet} · PDF page {plan.page}{plan.quote && " · " + plan.quote}</button>)}{l.unplacedPlans?.map(plan => <button key={plan.sheet} className="sm-source-link" onClick={() => setSource({ ...plan, label: l.name })}>{plan.sheet} · Alignment needed</button>)}</article>)}</Panel>
       {level && <Panel title={`${level.name} corrections`}>
         <SchematicHeightEvidence level={level} onOpen={openDimension}/>
+        {detached > 0 && <p>{detached} detached {detached === 1 ? "trace stays" : "traces stay"} off the 3D model. Open the source plan to review.</p>}
         <form onSubmit={event => { event.preventDefault(); change(m => setLevelHeight(m, level.id, Number(height))); }}>
           <label className="ui-field">Floor-to-floor height · ft<input disabled={busy} type="number" min="6" max="60" step=".001" required value={height} onChange={event => setHeight(event.target.value)}/></label>
           <Button disabled={busy} type="submit">Apply height</Button>
@@ -817,10 +824,11 @@ export function SchematicModelStudio({ project, navigate, notify }: { project: P
         {!!level.glazing?.filter(g => !g.excluded).length && <p>Glass: {glazingTotals(level.glazing.filter(g => !g.excluded)).map(t => `${t.type} ${t.feet.toLocaleString()} ft`).join(" · ")}</p>}
         <p>Types come from the partition tags on the plan{current.partitionSheet ? `; what each one is, from the partition schedule on ${current.partitionSheet}` : ""}. Typical partitions are often not tagged; set them below once you have checked the general notes.</p>
         <form onSubmit={e => { e.preventDefault(); change(m => setUntaggedWallType(m, level.id, untaggedType)); }}><label className="ui-field">Set untagged walls to<input disabled={busy} maxLength={16} value={untaggedType} onChange={e => setUntaggedType(e.target.value)} placeholder="e.g. SA3.10"/></label><Button disabled={busy} type="submit">{untaggedType.trim() ? "Apply to untagged walls" : "Clear the type I set"}</Button></form>
-      </details>}<StairsDetails level={level} rise={stairRise(current, level)} onExclude={busy ? undefined : (index, excluded) => change(m => editStair(m, level.id, index, excluded))}/><RoomsDetails level={level} spaces={spaces} onOpen={busy || level.order === Math.min(...current.levels.map(l => l.order)) ? undefined : (space, open) => change(m => setOpenToBelow(m, level.id, space, open))}/></Panel>}</aside></div>
+      </details>}<StairsDetails level={level} rise={stairRise(current, level)} onExclude={busy ? undefined : (index, excluded) => change(m => editStair(m, level.id, index, excluded))}/><RoomsDetails level={level} spaces={spaces} onOpen={busy || level.order === Math.min(...current.levels.map(l => l.order)) ? undefined : (space, open) => change(m => setOpenToBelow(m, level.id, space, open))}/></Panel>}</aside></div>}
       {current.warnings.length > 0 && <Panel title="Sizing and reading warnings"><ul>{current.warnings.map((warning, i) => <li key={i}>{warning}</li>)}</ul></Panel>}
       {showOutlineEditor && level && <div ref={outlinePanel} className="sm-outline-panel"><Panel title={`${level.name} outline correction`} subtitle="Uses the original stored plan. Printed scale or your explicit alignment fixes the image-to-feet conversion.">{level.planAreas && level.planAreas.length > 1 && <label className="ui-field">Area plan<select value={areaIndex} onChange={event => { setPlanChoice({ levelId: level.id, area: Number(event.target.value) }); setPlanFocus(null); }}>{level.planAreas.map((area, index) => <option key={area.source.sheet} value={index}>{area.source.sheet}</option>)}</select></label>}{doc ? <OutlineSheet key={`${current.builtAt}:${level.id}:${areaIndex}`} areaIndex={areaIndex} focus={planFocus?.levelId === level.id ? planFocus : null} onPickWall={index => inspect({ kind: "wall", levelId: level.id, index })} level={level} spaces={spaces} doc={doc} frameKey={[current.builtAt, level.id, ...(level.planAreas?.length ? [areaIndex] : [])].join(":")} frames={frames} saveFrame={(key, frame) => setFrames(values => ({ ...values, [key]: frame }))} editable={!busy} types={[...new Set([...current.levels.flatMap(l => (l.walls ?? []).map(w => w.type).filter((t): t is string => !!t)), ...(current.partitionTypes ?? []).map(t => t.tag)])].sort()} onEditWall={(index, edit) => change(m => editWall(m, level.id, index, edit))} onEditDoor={(index, number) => change(m => editDoorNumber(m, level.id, index, number))} onEditGlazing={(index, edit) => change(m => editGlazing(m, level.id, index, edit))} onEditPartition={(index, excluded) => change(m => editPartition(m, level.id, index, excluded))} onEditColumn={(index, excluded) => change(m => editColumn(m, level.id, index, excluded))} onMove={(index, point) => change(m => { const original = m.levels.find(l => l.id === level.id)!; const outline = original.planAreas?.[areaIndex]?.outline ?? original.outline; const moved = moveOutlinePoint(m, level.id, index, point, areaIndex); return index === 0 && openOutline(outline).length !== outline.length ? moveOutlinePoint(moved, level.id, outline.length - 1, point, areaIndex) : moved; })}/> : <p role="alert">The original source document is unavailable. Restore it in Project files to correct this outline.</p>}</Panel></div>}
     </>}
+    <div ref={sitePanel} className="sm-site-panel" tabIndex={-1}><SiteContext project={project} draft={site}/></div>
     {source && <Modal wide title={`${source.sheet} source drawing`} subtitle={`${source.label} · PDF page ${source.page}`} onClose={() => setSource(null)}>{sourceDoc ? <StoredDocumentViewer doc={sourceDoc} page={source.page} onPageChange={() => {}} range={{ first: source.page, last: source.page }} highlight={source.quote}/> : <p role="alert">This source document is unavailable. Open Project files to restore it.</p>}</Modal>}
   </div>;
 }
