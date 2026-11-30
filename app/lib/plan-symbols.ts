@@ -5,7 +5,8 @@
 //
 // A legend is a SYMBOLS or LEGEND heading over rows of a drawn symbol with its name printed to its right (a Revit legend's
 // title can sit under it instead). Each row becomes a symbol type: its name as printed, what it is and the trade that
-// installs it (a table of the usual ones; a name the table doesn't know keeps its printed name and no trade), and how to
+// installs it (a table of the usual ones; a row the table can't name is left out: on Whittier, 30 Nov, such rows were
+// title-block logos, abbreviations, landscape notes and pipe fittings, and their "copies" crowded the plans), and how to
 // recognise it: its drawn shape, its strokes and paper size, and any letters printed inside it. A copy on a plan is the same
 // strokes, turned a quarter turn or mirrored, with the same letters inside. Symbols print at one paper size whatever the
 // plan's scale, so a copy is looked for at the legend's size: a little either way for a drawing with detail, very little for
@@ -63,6 +64,9 @@ const KNOWN: { re: RegExp; what: string; trade: string; furnishedBy?: string; mo
   { re: /\bEYE\s*WASH|\bEMERGENCY\s*SHOWER/, what: "An emergency eyewash or shower", trade: "plumbing", mount: "wall" },
   { re: /\bDRINKING\s*FOUNTAIN|\bWATER\s*COOLER|\bBOTTLE\s*FILL/, what: "A drinking fountain", trade: "plumbing", mount: "wall" },
   { re: /\bLAVATORY|\bWATER\s*CLOSET|\bURINAL|\bSINK\b|\bSHOWER\b|\bWATER\s*HEATER|\bHOSE\s*VALVE/, what: "A plumbing fixture", trade: "plumbing", mount: "wall" },
+  { re: /\bADA\s*(ACTUATOR|OPERATOR|PUSH)|\bPUSH\s*PLATE|\bDOOR\s*OPERATOR/, what: "A push plate that opens an automatic door", trade: "openings", mount: "wall" },
+  { re: /\bSECURITY\s*PHONE|\bEMERGENCY\s*(PHONE|CALL)|\bCALL\s*BOX|\bAIPHONE|\bVIDEO\s*(DOOR|ENTRY)\s*STATION/, what: "A security phone or door intercom", trade: "security", mount: "wall" },
+  { re: /\bNOTIFICATION\s*(LIGHT|APPLIANCE|DEVICE)|\bSPEAKER\s*STROBE/, what: "A fire alarm light or speaker", trade: "security", mount: "high" },
   { re: /\bEXIT\s*(SIGN|LIGHT)|\bILLUMINATED\s*EXIT/, what: "A lit exit sign", trade: "electrical", mount: "high" },
   { re: /\bEMERGENCY\s*(LIGHT|FIXTURE|BATTERY)|\bEGRESS\s*LIGHT/, what: "An emergency light", trade: "electrical", mount: "high" },
   // A fire alarm is electronic safety (28 31 00), not the sprinklers of Fire protection (lib/bid-sheet-import).
@@ -72,22 +76,17 @@ const KNOWN: { re: RegExp; what: string; trade: string; furnishedBy?: string; mo
   { re: /\bHORN|\bSTROBE/, what: "A fire alarm horn or strobe", trade: "security", mount: "high" },
   { re: /\bFIRE\s*ALARM/, what: "A fire alarm device", trade: "security", mount: "wall" },
   { re: /\bCARD\s*READER|\bACCESS\s*CONTROL|\bCAMERA|\bCCTV|\bINTRUSION|\bDOOR\s*CONTACT|\bPANIC\s*BUTTON/, what: "A security or access control device", trade: "security", mount: "wall" },
-  { re: /\bSPRINKLER|\bFIRE\s*DEPARTMENT\s*CONNECTION|\bF\.?D\.?C\.?(?![A-Z])|\bSTANDPIPE|\bFIRE\s*HOSE/, what: "A fire sprinkler part", trade: "fire-protection", mount: "high" },
+  { re: /\bFLOW\s*SWITCH|\bTAMPER\s*SWITCH|\bSPRINKLER|\bFIRE\s*DEPARTMENT\s*CONNECTION|\bF\.?D\.?C\.?(?![A-Z])|\bSTANDPIPE|\bFIRE\s*HOSE/, what: "A fire sprinkler part", trade: "fire-protection", mount: "high" },
   { re: /\bTHERMOSTAT|\bTEMPERATURE\s*SENSOR|\bHUMIDISTAT|\bCO2\s*SENSOR/, what: "A thermostat or sensor for the heating and cooling", trade: "mechanical", mount: "wall" },
   { re: /\bDIFFUSER|\bGRILLE|\bREGISTER\b|\bEXHAUST\s*FAN|\bUNIT\s*HEATER|\bCABINET\s*HEATER/, what: "An air device or heater", trade: "mechanical", mount: "high" },
-  { re: /\bDATA\b|\bTELEPHONE|\bVOICE\b|\bCOMMUNICATION|\bWIRELESS\s*ACCESS|\bCATV|\bCABLE\s*TV|\bSPEAKER|\bCLOCK\b|\bINTERCOM/, what: "A data, telephone or sound outlet", trade: "low-voltage", mount: "wall" },
-  { re: /\bFLOOR\s*BOX|\bPOKE\s*-?\s*THRU/, what: "A floor box for power or data", trade: "electrical", mount: "floor" },
+  { re: /\bTELEVISION|\bTV\b|\bPAGING|\bSOUND\s*SYSTEM|\bHEAD\s*-?\s*END|\bBLUETOOTH|\bASSISTIVE\s*LISTENING|\bDATA\b|\bTELEPHONE|\bVOICE\b|\bCOMMUNICATION|\bWIRELESS\s*ACCESS|\bCATV|\bCABLE\s*TV|\bSPEAKER|\bCLOCK\b|\bINTERCOM/, what: "A data, telephone or sound outlet", trade: "low-voltage", mount: "wall" },
+  { re: /\bFLOOR\s*BOX|\bPOKE\s*-?\s*THRU|\bPOWER\s*POLE/, what: "A floor box for power or data", trade: "electrical", mount: "floor" },
   { re: /\bRECEPTACLE|\bOUTLET|\bDUPLEX|\bQUADRUPLEX|\bGFCI|\bSWITCH|\bDIMMER|\bOCCUPANCY\s*SENSOR|\bPANEL\s*BOARD|\bPANELBOARD|\bDISCONNECT|\bJUNCTION\s*BOX/, what: "An electrical device", trade: "electrical", mount: "wall" },
-  { re: /\bLIGHT(ING)?\b|\bLUMINAIRE|\bDOWNLIGHT/, what: "A light fixture", trade: "electrical", mount: "high" },
+  { re: /\bLIGHT(ING)?\b|\bLUMINAIRE|\bDOWNLIGHT|\bLED\b.*\b(FIXTURE|PENDANT|STRIP)/, what: "A light fixture", trade: "electrical", mount: "high" },
   { re: /\bDOWNSPOUT|\bGUTTER|\bSCUPPER/, what: "A downspout or scupper", trade: "thermal", mount: "wall" },
   { re: /\bBOLLARD/, what: "A bollard", trade: "steel", mount: "floor" },
   { re: /\bSIGN(AGE)?\b/, what: "A sign", trade: "signage", mount: "wall" },
 ];
-/**
- * Rows that aren't installed things: tags (the tag reader's), references, grid and section marks, line types, hatches,
- * life-safety notes and title-block fields. Asked only of names the table doesn't know, so an "ACCESS DOOR" stays.
- */
-const NOT_INSTALLED = /\b(TAGS?|MARKS?|MARKERS?|KEY\s*NOTES?|SECTIONS?|ELEVATIONS?|DETAILS?|CALLOUTS?|GRIDS?|NORTH|REVISIONS?|REVISED|MATCH\s*LINES?|DATUMS?|SPOT|REFERENCES?|CENTER\s*LINES?|BREAKS?|DIMENSIONS?|PROPERTY|CLOUDS?|VIEWS?|LEADERS?|WALLS?|PARTITIONS?|LINES?|HATCH\w*|MATERIALS?|NUMBERS?|TYPES?|DOORS?|WINDOWS?|ROOMS?|SHEETS?|DRAWINGS?|LEVELS?|TITLES?|PATH|TRAVEL|DISTANCE|BARRIERS?|RATED|RATINGS?|OCCUPAN\w*|LOAD|CAPACITY|BOUNDARY|LIMITS?|AREAS?|SCALE|ARROW|DRAWN|CHECKED|APPROVED|DATES?|ISSUED?|PROJECT|JOB|SEAL|STAMP|CONSULTANTS?|ARCHITECTS?|ENGINEERS?|OWNER|CLIENT|PHASE|COPYRIGHT)\b/;
 const LEGEND = /\b(SYMBOLS?|LEGENDS?)\b/;
 /**
  * Legends of other things: hatches, line types, finishes, wall, door and window types, and keynotes (a keynote's tag beside
@@ -295,7 +294,7 @@ function described(name: string): { what: string; trade: string; furnishedBy?: s
   if (NOTE.test(upper) || upper.split(/\s+/).length > 10) return null;
   const known = KNOWN.find(k => k.re.test(upper));
   if (known) return { what: known.what, trade: known.trade, ...(known.furnishedBy ? { furnishedBy: known.furnishedBy } : {}) };
-  return NOT_INSTALLED.test(upper) ? null : { what: "", trade: "" };
+  return null;
 }
 
 /** Where the 3D model puts a symbol of this type (from the table; a name it doesn't know goes on the wall). */
