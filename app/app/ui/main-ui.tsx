@@ -5,8 +5,8 @@
 // comes from lib/screens.ts unchanged, and every number comes from the same hooks the Overview and to-do screens use.
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowRight, ArrowUp, CalendarDays, ChevronDown, Flag, Inbox, ListChecks, MapPin, Plus, Ruler, Search, Sparkles, Trash2, Users, Wallet } from "lucide-react";
-import { SCREEN_GROUPS, SETTINGS_SCREEN, type Screen, type ScreenDef } from "../../lib/screens";
+import { ArrowDown, ArrowRight, ArrowUp, CalendarDays, ChevronDown, Flag, Inbox, ListChecks, PanelLeftClose, PanelLeftOpen, Plus, Search, Sparkles, Trash2, Users, Wallet } from "lucide-react";
+import { SCREEN_GROUPS, SETTINGS_SCREEN, screenOffered, type Screen, type ScreenDef } from "../../lib/screens";
 import { PROJECT_TABS, filterProjects, type Project } from "../../lib/projects";
 import { projectOverview } from "../../lib/project-overview";
 import { useSubmissions } from "../../lib/use-submissions";
@@ -17,6 +17,7 @@ import { useCommitments } from "../../lib/use-commitments";
 import { useTodoSummary } from "../../lib/use-todo-summary";
 import { displayDate } from "../../lib/format";
 import { openAsk } from "./open-ask";
+import { DrawingSetUpload } from "./project-setup";
 import "./main-ui.css";
 
 type IconRenderer = (props: { name: string; size: number; id?: Screen }) => ReactNode;
@@ -27,11 +28,11 @@ const daysUntil = (iso: string) => { if (!iso) return null; const d = new Date(`
 const whenLabel = (iso: string) => { const n = daysUntil(iso); return n === null ? "No date yet" : n === 0 ? "Today" : n > 0 ? `In ${n} day${n === 1 ? "" : "s"}` : `${-n} day${n === -1 ? "" : "s"} ago`; };
 
 // ---------- Ask: "Hey, need help?" + a real text box that opens Ask Structor with the question ----------
-export function AskHero({ variant, placeholder = "Just ask me anything", label }: { variant: "centred" | "pill"; placeholder?: string; label: string }) {
+export function AskHero({ variant, placeholder = "Just ask me anything", label, hello = true }: { variant: "centred" | "pill"; placeholder?: string; label: string; hello?: boolean }) {
   const [q, setQ] = useState("");
   function submit(e: FormEvent) { e.preventDefault(); openAsk(q.trim()); setQ(""); }
   return <form className={`mu-ask mu-ask-${variant}`} onSubmit={submit} role="search">
-    <p className="mu-ask-hello">Hey, need help? <span className="mu-orb" aria-hidden="true"/></p>
+    {hello && <p className="mu-ask-hello">Hey, need help? <span className="mu-orb" aria-hidden="true"/></p>}
     <div className="mu-ask-row">
       <label className="mu-sr" htmlFor={`mu-ask-${variant}`}>{label}</label>
       <input id={`mu-ask-${variant}`} value={q} onChange={e => setQ(e.target.value)} placeholder={placeholder} autoComplete="off"/>
@@ -40,42 +41,34 @@ export function AskHero({ variant, placeholder = "Just ask me anything", label }
   </form>;
 }
 
-// ---------- Readiness gauge (tick arc, as in both mockups) ----------
-export function Gauge({ percent, label }: { percent: number; label?: string }) {
-  const n = 48, cx = 100, cy = 98, r1 = 86, r2 = 72, ticks = [];
-  for (let i = 0; i < n; i++) {
-    const a = Math.PI * (1.12 - i * 1.24 / (n - 1)), long = i % 6 === 0, rr = long ? r2 - 6 : r2, on = i / (n - 1) <= percent / 100;
-    ticks.push(<line key={i} x1={cx + r1 * Math.cos(a)} y1={cy - r1 * Math.sin(a)} x2={cx + rr * Math.cos(a)} y2={cy - rr * Math.sin(a)} className={on ? "on" : ""} strokeWidth={long ? 2.4 : 1.6} strokeLinecap="round"/>);
-  }
-  return <div className="mu-gauge" role="img" aria-label={`${label ?? "Readiness"}: ${percent}%`}>
-    <svg viewBox="0 0 200 134" aria-hidden="true">{ticks}<path d="M100 2 l5 12 h-10 z" className="needle"/></svg>
-    <strong>{percent}%</strong>
-  </div>;
-}
-
 // ---------- Navigation. Groups, labels and order all come from lib/screens.ts ----------
-// Main page and the other workspace screens: A's icon rail with the workspace tools only. No project menus there
-// (Danial, 26 Nov: "what are the project buttons and navs doing here on main screen?"); you pick a project first.
+// Main page and the other workspace screens: the workspace tools only. No project menus there (Danial, 26 Nov: "what are
+// the project buttons and navs doing here on main screen?"); you pick a project first. Each tool shows its name on wide
+// screens (portal review, Fix 5: bare icons hid the subcontractor directory), and the rail folds to icons on request.
+// A screen the workspace doesn't offer yet (Subcontractor ratings, which opens the directory) has no button (Fix 10).
 // Inside a project: B2's pill bar, one pill per group with a frosted dropdown.
 const GROUP_ICON: Record<string, string> = { WORKSPACE: "LayoutDashboard", PRECONSTRUCTION: "ClipboardCheck", "CONTRACTS & PROCUREMENT": "FileCheck2", OPERATIONS: "CalendarDays" };
-// lib/screens.ts gives two pairs of tools the same icon ("Users", "Gauge"); on a rail of bare icons they need to differ.
+// lib/screens.ts gives two pairs of tools the same icon ("Users", "Gauge"); on a rail of icons they need to differ.
 const RAIL_ICON: Partial<Record<Screen, string>> = { workload: "CalendarDays", "unit-costs": "Wallet" };
 const groupTitle = (label: string) => label.charAt(0) + label.slice(1).toLowerCase();
 
-type NavProps = { screen: Screen; navigate: (s: Screen) => void; icon: IconRenderer; projectName: string };
+type NavProps = { screen: Screen; navigate: (s: Screen) => void; icon: IconRenderer; projectName: string; sample?: boolean; railFolded?: boolean; onRailFold?: (folded: boolean) => void };
 
 export function GroupNav({ variant, ...props }: NavProps & { variant: "rail" | "pills" }) {
   return variant === "rail" ? <WorkspaceRail {...props}/> : <ProjectPills {...props}/>;
 }
 
-function WorkspaceRail({ screen, navigate, icon: Icon }: NavProps) {
-  const tools = SCREEN_GROUPS.filter(g => g.scope === "global").flatMap(g => g.items);
-  const item = (id: Screen, label: string, icon: string) => <button key={id} className={`mu-circle${id === screen ? " is-active" : ""}`}
-    aria-label={label} data-tip={label} aria-current={id === screen ? "page" : undefined} onClick={() => navigate(id)}><Icon id={id} name={icon} size={18}/></button>;
-  return <nav className="mu-nav mu-nav-rail" aria-label="Workspace">
+function WorkspaceRail({ screen, navigate, icon: Icon, sample = false, railFolded = false, onRailFold }: NavProps) {
+  const tools = SCREEN_GROUPS.filter(g => g.scope === "global").flatMap(g => g.items).filter(t => screenOffered(t, sample));
+  const item = (id: Screen, label: string, icon: string) => <button key={id} className={`mu-rail-item${id === screen ? " is-active" : ""}`}
+    aria-label={railFolded ? label : undefined} data-tip={railFolded ? label : undefined} aria-current={id === screen ? "page" : undefined} onClick={() => navigate(id)}>
+    <span className="mu-rail-icon"><Icon id={id} name={icon} size={18}/></span><span className="mu-rail-label">{label}</span></button>;
+  return <nav className={`mu-nav mu-nav-rail${railFolded ? " is-folded" : ""}`} aria-label="Workspace">
     {tools.map(t => item(t.id, t.label, RAIL_ICON[t.id] ?? t.icon))}
     <span className="mu-rail-sep" aria-hidden="true"/>
     {item(SETTINGS_SCREEN.id, SETTINGS_SCREEN.label, SETTINGS_SCREEN.icon)}
+    {onRailFold && <button className="mu-rail-fold" aria-pressed={railFolded} aria-label={railFolded ? "Show menu names" : "Hide menu names"} data-tip={railFolded ? "Show menu names" : undefined} onClick={() => onRailFold(!railFolded)}>
+      {railFolded ? <PanelLeftOpen size={16}/> : <><PanelLeftClose size={16}/><span className="mu-rail-label">Hide names</span></>}</button>}
   </nav>;
 }
 
@@ -113,50 +106,56 @@ function ProjectPills({ screen, navigate, icon: Icon, projectName }: NavProps) {
   </nav>;
 }
 
-// ---------- Main page (design A): pick a project ----------
+// ---------- Main page (design A, with the portal review of 30 Nov): pick a project ----------
+// Fix 4: one panel that grows with wide screens (the page used about 30% of an ultrawide), names and bid dates together on
+// each card, the drawing behind dimmed; fewer columns on smaller screens. Fix 3: the next bid deadline first. Fix 6: what
+// the progress measures. Fix 11: a blank planning value is "Value not set", apart from an entered $0.
+const valueLabel = (p: Project) => p.valueBlank ? "Value not set" : compactUsd(p.value);
+const statusClass = (status: string) => `s-${status.toLowerCase().replace(/\s+/g, "-")}`;
+
 export function MainHome({ projects, active, onOpen, onNew, onDemo, onDelete, canDelete, navigate }: {
   projects: Project[]; active: Project | null; onOpen: (p: Project) => void; onNew: () => void; onDemo: () => void; onDelete: (p: Project) => void; canDelete: (p: Project) => boolean; navigate: (s: Screen) => void;
 }) {
   const [q, setQ] = useState(""); const [tab, setTab] = useState(PROJECT_TABS[0]); const [searching, setSearching] = useState(false);
   const shown = filterProjects(projects, q, tab);
-  const total = projects.reduce((s, p) => s + (p.value || 0), 0), area = projects.reduce((s, p) => s + (p.squareFeet || 0), 0);
-  const dated = projects.filter(p => p.due).sort((a, b) => a.due.localeCompare(b.due));
+  // An entered $0 counts as a recorded value; a blank one doesn't, and adds nothing to the total.
+  const valued = projects.filter(p => !p.valueBlank);
+  const total = valued.reduce((s, p) => s + (p.value || 0), 0), area = projects.reduce((s, p) => s + (p.squareFeet || 0), 0);
+  const split = valued.filter(p => p.value > 0);
   return <div className="mu-main">
-    <div className="mu-hero"><AskHero variant="centred" label="Ask Structor about any project"/></div>
-    <div className="mu-pills" role="toolbar" aria-label="Find a project">
-      {searching && <label className="mu-pill mu-search"><span className="mu-sr">Search projects</span><input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Search projects…"/></label>}
-      <button className="mu-circle" aria-label="Search projects" aria-expanded={searching} onClick={() => { setSearching(v => !v); if (searching) setQ(""); }}><Search size={17}/></button>
-      {PROJECT_TABS.map(t => <button key={t} className={`mu-pill${tab === t ? " is-on" : ""}`} aria-pressed={tab === t} onClick={() => setTab(t)}>{t}</button>)}
-      <button className="mu-pill" onClick={onDemo}><Sparkles size={15}/>Demo project</button>
-      <button className="mu-pill is-primary" onClick={onNew}><Plus size={15}/>New project</button>
-    </div>
-    <div className="mu-grid">
-      <div className="mu-left">
-        <div className="mu-projects">
-          {shown.map(p => <div className="mu-project-wrap" key={p.id}>
-            <button className="mu-card mu-project" onClick={() => onOpen(p)}>
-              <span className="mu-card-head"><span className={`mu-tile${p.id === active?.id ? " is-orange" : ""}`}><Wallet size={16}/></span><span className="mu-card-title">{p.name}</span><span className={`mu-status s-${p.status.toLowerCase().replace(/\s+/g, "-")}`}>{p.status}</span></span>
-              <span className="mu-project-body"><span><span className="mu-stat">{compactUsd(p.value)}</span><span className="mu-stat-label">Planning value · {p.type}</span></span><span className="mu-thumb" aria-hidden="true"/></span>
-              <span className="mu-meta"><span><MapPin size={12}/>{p.location || "No location"}</span><span><Ruler size={12}/>{p.squareFeet ? `${p.squareFeet.toLocaleString()} sq ft` : "Area not set"}</span><span><CalendarDays size={12}/>{p.due ? `Bids ${displayDate(p.due)}` : "No bid date"}</span></span>
-            </button>
-            {canDelete(p) && <button className="mu-delete" aria-label={`Delete ${p.name}`} title="Delete project" onClick={() => onDelete(p)}><Trash2 size={14}/></button>}
-          </div>)}
-          {!projects.length && <button className="mu-card mu-new" onClick={onNew}><Plus size={22}/><strong>Your first project</strong><small>Bring the whole team and workflow together.</small></button>}
-          {!!projects.length && !shown.length && <p className="mu-empty">No projects match. Try another stage or name.</p>}
-        </div>
-        <div className="mu-row2">
-          <section className="mu-card mu-wide"><h3>Portfolio planning value</h3>
-            <div className="mu-wide-mid"><strong>{compactUsd(total)}</strong><span>Across {projects.length} project{projects.length === 1 ? "" : "s"}</span><small>{area.toLocaleString()} sq ft in total</small></div>
-            <div className="mu-split" aria-hidden="true">{projects.filter(p => p.value).map((p, i) => <i key={p.id} className={`c${i % 3}`} style={{ flexGrow: p.value }}/>)}</div>
-            <div className="mu-split-legend">{projects.filter(p => p.value).map((p, i) => <span key={p.id}><i className={`c${i % 3}`}/>{p.name} · {compactUsd(p.value)}</span>)}</div>
-          </section>
-          <section className="mu-card mu-wide"><h3>Bid days</h3>
-            <div className="mu-wide-mid"><strong>{dated.length}</strong><span>Projects with a bid date</span><small>{dated[0] ? `Earliest: ${dated[0].name}, ${displayDate(dated[0].due)}` : "Add a bid date in Project information"}</small></div>
-            <ul className="mu-list">{dated.slice(0, 3).map(p => <li key={p.id}><span className="mu-dot"/>{p.name}<small>{displayDate(p.due)} · {whenLabel(p.due)}</small></li>)}</ul>
-          </section>
-        </div>
+    <header className="mu-main-head">
+      <h1>All projects</h1>
+      <AskHero variant="pill" hello={false} placeholder="Ask Structor about a project" label="Ask Structor about any project"/>
+      <div className="mu-pills" role="toolbar" aria-label="Find a project">
+        {searching && <label className="mu-pill mu-search"><span className="mu-sr">Search projects</span><input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Search projects…"/></label>}
+        <button className="mu-circle" aria-label="Search projects" aria-expanded={searching} onClick={() => { setSearching(v => !v); if (searching) setQ(""); }}><Search size={17}/></button>
+        {PROJECT_TABS.map(t => <button key={t} className={`mu-pill${tab === t ? " is-on" : ""}`} aria-pressed={tab === t} onClick={() => setTab(t)}>{t}</button>)}
+        <button className="mu-pill" onClick={onDemo}><Sparkles size={15}/>Demo project</button>
+        <button className="mu-pill is-primary" onClick={onNew}><Plus size={15}/>New project</button>
       </div>
-      {active && <ContinueCard project={active} onOpen={() => onOpen(active)}/>}
+    </header>
+    <div className="mu-projects">
+      {shown.map(p => <div className="mu-project-wrap" key={p.id}>
+        <button className={`mu-card mu-project${p.id === active?.id ? " is-active" : ""}`} onClick={() => onOpen(p)}>
+          <span className={`mu-project-status ${statusClass(p.status)}`}>{p.status}</span>
+          <span className="mu-project-name">{p.name}</span>
+          <span className={`mu-stat${p.valueBlank ? " is-unset" : ""}`}>{valueLabel(p)}</span>
+          <span className="mu-stat-label">Planning value{p.squareFeet ? ` · ${p.squareFeet.toLocaleString()} sq ft` : ""}</span>
+          <span className="mu-project-bid"><CalendarDays size={13} aria-hidden="true"/>{p.due ? `Bids ${displayDate(p.due)}` : "No bid date"}</span>
+        </button>
+        {canDelete(p) && <button className="mu-delete" aria-label={`Delete ${p.name}`} title="Delete project" onClick={() => onDelete(p)}><Trash2 size={14}/></button>}
+      </div>)}
+      {!projects.length && <button className="mu-card mu-new" onClick={onNew}><Plus size={22}/><strong>Your first project</strong><small>Bring the whole team and workflow together.</small></button>}
+      {!!projects.length && !shown.length && <p className="mu-empty">No projects match. Try another stage or name.</p>}
+    </div>
+    <div className="mu-row3">
+      <section className="mu-card mu-wide"><h3>Portfolio planning value</h3>
+        <div className="mu-wide-mid"><strong>{compactUsd(total)}</strong><span>{valued.length} of {projects.length} project{projects.length === 1 ? "" : "s"} with a planning value</span><small>{area.toLocaleString()} sq ft in total</small></div>
+        {split.length > 0 && <><div className="mu-split" aria-hidden="true">{split.map((p, i) => <i key={p.id} className={`c${i % 3}`} style={{ flexGrow: p.value }}/>)}</div>
+          <div className="mu-split-legend">{split.map((p, i) => <span key={p.id}><i className={`c${i % 3}`}/>{p.name} · {compactUsd(p.value)}</span>)}</div></>}
+      </section>
+      <BidDeadlines projects={projects} onOpen={onOpen}/>
+      {active ? <ContinueCard project={active} onOpen={() => onOpen(active)}/> : <section className="mu-card mu-continue"><span className="mu-kicker">Continue where you left off</span><p className="mu-continue-loading">Open a project to pick up where you left off.</p></section>}
     </div>
     <div className="mu-more">
       <button className="mu-card" onClick={() => navigate("bidders")}><span className="mu-card-head"><span className="mu-tile"><Users size={16}/></span><span className="mu-card-title">Subcontractor directory</span><ArrowRight size={15}/></span><small>Every company you invite, by trade</small></button>
@@ -166,20 +165,53 @@ export function MainHome({ projects, active, onOpen, onNew, onDemo, onDelete, ca
   </div>;
 }
 
+/**
+ * Fix 3: bids due today first, then the upcoming ones in date order; past deadlines grouped below, newest first. With
+ * nothing due today or later, the panel says "No upcoming bid deadlines."
+ */
+export function bidDeadlines(projects: Project[]): { upcoming: Project[]; past: Project[] } {
+  const dated = projects.filter(p => daysUntil(p.due) !== null);
+  return {
+    upcoming: dated.filter(p => daysUntil(p.due)! >= 0).sort((a, b) => a.due.localeCompare(b.due)),
+    past: dated.filter(p => daysUntil(p.due)! < 0).sort((a, b) => b.due.localeCompare(a.due)),
+  };
+}
+
+function BidDeadlines({ projects, onOpen }: { projects: Project[]; onOpen: (p: Project) => void }) {
+  const { upcoming, past } = bidDeadlines(projects);
+  const [next, ...later] = upcoming;
+  return <section className="mu-card mu-deadlines"><h3>Bid deadlines</h3>
+    {next ? <button className="mu-deadline-next" onClick={() => onOpen(next)}>
+      <span className="mu-kicker">Next bid due</span>
+      <strong>{next.name}</strong>
+      <span className="mu-deadline-when"><span>{displayDate(next.due)}</span><span className="mu-chip">{whenLabel(next.due)}</span></span>
+    </button> : <p className="mu-deadline-none">No upcoming bid deadlines.</p>}
+    {later.length > 0 && <ul className="mu-list">{later.slice(0, 2).map(p => <li key={p.id}><button onClick={() => onOpen(p)}><span className="mu-dot"/>{p.name}<small>{displayDate(p.due)} · {whenLabel(p.due)}</small></button></li>)}</ul>}
+    {past.length > 0 && <details className="mu-deadline-past"><summary><span>Past deadlines ({past.length})</span><small>{past[0].name} · {displayDate(past[0].due)}</small></summary>
+      <ul className="mu-list">{past.map(p => <li key={p.id}><button onClick={() => onOpen(p)}><span className="mu-dot is-dim"/>{p.name}<small>{displayDate(p.due)}</small></button></li>)}</ul></details>}
+  </section>;
+}
+
+/** Fix 6: the percentage is milestones, named and counted; open tasks on their own line. The same count as the project home. */
 function ContinueCard({ project, onOpen }: { project: Project; onOpen: () => void }) {
   const todo = useTodoSummary(project);
-  const open = todo.tasks.length;
-  return <section className="mu-card mu-tall">
-    <p className="mu-tall-label">Continue where you left off</p>
-    <Gauge percent={todo.ready ? todo.progress.percent : 0} label={`${project.name} readiness`}/>
+  const open = todo.tasks.length, { done, total, percent } = todo.progress;
+  return <section className="mu-card mu-continue">
+    <span className="mu-kicker">Continue where you left off</span>
     <h3>{project.name}</h3>
-    <p className="mu-tall-sub">{project.type} · {todo.ready ? `${open} open task${open === 1 ? "" : "s"}` : "Loading progress…"}</p>
-    <button className="mu-pill is-primary" onClick={onOpen}>Open project<ArrowRight size={15}/></button>
+    {todo.ready ? <>
+      <div className="mu-progress-head"><span>{done} of {total} milestone{total === 1 ? "" : "s"} complete</span><b>{percent}%</b></div>
+      <div className="mu-bar" role="progressbar" aria-label={`${project.name}: milestones complete`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><i style={{ width: `${percent}%` }}/></div>
+    </> : <p className="mu-continue-loading">Loading progress…</p>}
+    <div className="mu-continue-foot"><span>{todo.ready ? `${open} open task${open === 1 ? "" : "s"}` : ""}</span><button className="mu-pill is-primary" onClick={onOpen}>Open project<ArrowRight size={15}/></button></div>
   </section>;
 }
 
 // ---------- Project landing (design B2): what a project opens on ----------
-export function ProjectHome({ project, navigate }: { project: Project; navigate: (s: Screen) => void }) {
+/** The Preconstruction to-do below the project home (TurnoverView): Fix 9's "View checklist" lands on its heading. */
+export const CHECKLIST_ANCHOR = "preconstruction-todo";
+
+export function ProjectHome({ project, navigate, notify }: { project: Project; navigate: (s: Screen) => void; notify: (text: string) => void }) {
   const { procurement, submissions } = useSubmissions();
   const { state: check } = useStructorCheck();
   const info = projectOverview(procurement, submissions, check, project.id);
@@ -188,29 +220,45 @@ export function ProjectHome({ project, navigate }: { project: Project; navigate:
   const costs = budgetTotals(budget);
   const todo = useTodoSummary(project);
   const invited = info.packages.reduce((s, p) => s + p.invited, 0);
-  const diff = costs.budget ? costs.budget - project.value : 0;
+  const planning = project.valueBlank ? "Planning value not set" : `Planning value ${compactUsd(project.value)}`;
+  const diff = costs.budget && !project.valueBlank ? costs.budget - project.value : 0;
   const boughtOut = costs.budget > 0 ? Math.round((costs.committed / costs.budget) * 100) : null;
+  // Fix 1: the checklist decides the moves. A missing drawing set comes first, with its upload; a move whose count is
+  // zero isn't offered (no bids to compare, no drafts, no open issues).
+  const drawingSet = todo.setup?.steps.find(s => s.id === "documents")?.items.find(i => i.id === "drawings");
+  const drawingsMissing = todo.ready && drawingSet?.status === "missing";
   const moves = [
-    { title: "Compare incoming bids", detail: `${info.bidCount} submitted across ${info.packageCount} packages`, screen: "leveling" as const },
-    { title: "Review scope drafts", detail: `${info.drafts} waiting for approval`, screen: "scopes" as const },
-    { title: "Review document issues", detail: `${info.issueCount} open · ${info.highIssues} high priority`, screen: "checks" as const },
+    ...(info.bidCount > 0 ? [{ title: "Compare incoming bids", detail: `${info.bidCount} submitted across ${info.packageCount} packages`, screen: "leveling" as const }] : []),
+    ...(info.drafts > 0 ? [{ title: "Review scope drafts", detail: `${info.drafts} waiting for approval`, screen: "scopes" as const }] : []),
+    ...(info.issueCount > 0 ? [{ title: "Review document issues", detail: `${info.issueCount} open · ${info.highIssues} high priority`, screen: "checks" as const }] : []),
   ];
+  /** Fix 9: to the checklist on this page, its heading below the top bar and keyboard focus on it. */
+  function viewChecklist() {
+    const heading = document.querySelector<HTMLElement>(`#${CHECKLIST_ANCHOR} h1`) ?? document.getElementById(CHECKLIST_ANCHOR);
+    if (!heading) { navigate("turnover"); return; }
+    heading.setAttribute("tabindex", "-1");
+    heading.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+    heading.focus({ preventScroll: true });
+  }
+  const openTasks = todo.tasks.length;
   return <div className="mu-home">
     <div className="mu-home-grid">
       <div className="mu-home-left">
         <div className="mu-title"><small>{project.status} · {project.type}</small><h1>{project.name}</h1></div>
         <AskHero variant="pill" label={`Ask Structor about ${project.name}`}/>
-        <section className="mu-card mu-gauge-card"><div className="mu-card-head"><span className="mu-card-title">Readiness</span><button className="mu-link" onClick={() => navigate("turnover")}>To-do below</button></div>
-          <Gauge percent={todo.ready ? todo.progress.percent : 0}/>
-          <p className="mu-center-sub">{todo.ready ? `${todo.progress.done} of ${todo.progress.total} milestones done · ${todo.tasks.length} open tasks` : "Loading progress…"}</p>
+        <section className="mu-card mu-readiness"><div className="mu-card-head"><span className="mu-card-title">Readiness</span><button className="mu-pill is-primary sm" onClick={viewChecklist}>View checklist<ArrowDown size={14}/></button></div>
+          <strong className="mu-readiness-pct">{todo.ready ? `${todo.progress.percent}%` : "…"}</strong>
+          <p className="mu-readiness-sub">{todo.ready ? `${todo.progress.done} of ${todo.progress.total} milestones complete` : "Loading progress…"}</p>
+          {todo.ready && <div className="mu-bar" aria-hidden="true"><i style={{ width: `${todo.progress.percent}%` }}/></div>}
+          {todo.ready && <small className="mu-readiness-tasks">{openTasks} open task{openTasks === 1 ? "" : "s"}</small>}
         </section>
         <div className="mu-two">
           <section className="mu-card mu-mini"><span className="mu-card-title">Bid deadline</span><strong>{project.due ? displayDate(project.due) : "—"}</strong><small><Flag size={12}/>{project.due ? whenLabel(project.due) : "Set it in Project information"}{project.rfi ? ` · RFIs ${displayDate(project.rfi)}` : ""}</small></section>
           <section className="mu-card mu-mini"><span className="mu-card-title">Bids received</span><strong>{info.bidCount}<em> / {invited}</em></strong><small><Inbox size={12}/>Submitted of invited</small></section>
         </div>
         <section className="mu-card"><div className="mu-card-head"><span className="mu-card-title">Budget vs planning value</span><button className="mu-link" onClick={() => navigate("budget")}>Budget summary</button></div>
-          <div className="mu-budget"><strong>{costs.budget ? compactUsd(costs.budget) : "—"}</strong><span>{!costs.budget ? `Planning value ${compactUsd(project.value)} · no budget lines yet` : Math.abs(diff) < 5e4 ? `In line with planning value ${compactUsd(project.value)}` : `${diff < 0 ? "−" : "+"}${compactUsd(Math.abs(diff))} ${diff < 0 ? "under" : "over"} planning value ${compactUsd(project.value)}`}</span></div>
-          <div className="mu-bar"><i style={{ width: `${Math.min(100, project.value ? (costs.budget / project.value) * 100 : 0)}%` }}/></div>
+          <div className="mu-budget"><strong>{costs.budget ? compactUsd(costs.budget) : "—"}</strong><span>{!costs.budget ? `${planning} · no budget lines yet` : project.valueBlank ? `${planning}: nothing to compare yet` : Math.abs(diff) < 5e4 ? `In line with planning value ${compactUsd(project.value)}` : `${diff < 0 ? "−" : "+"}${compactUsd(Math.abs(diff))} ${diff < 0 ? "under" : "over"} planning value ${compactUsd(project.value)}`}</span></div>
+          <div className="mu-bar"><i style={{ width: `${Math.min(100, project.value && !project.valueBlank ? (costs.budget / project.value) * 100 : 0)}%` }}/></div>
           <div className="mu-foot"><span><small>Bought out</small><b>{boughtOut === null ? "—" : `${boughtOut}%`}</b></span><span><small>Committed</small><b>{compactUsd(costs.committed)}</b></span></div>
         </section>
       </div>
@@ -219,7 +267,7 @@ export function ProjectHome({ project, navigate }: { project: Project; navigate:
           <div className="mu-window-title"><h2>{project.name}<br/>Preconstruction overview</h2><small>{[project.squareFeet ? `${project.squareFeet.toLocaleString()} sq ft` : "", project.location].filter(Boolean).join(" · ")}</small></div>
           <div className="mu-window-chips">
             <span className="mu-pill"><CalendarDays size={14}/>{project.due ? `Bids due ${displayDate(project.due)}` : "No bid date"}</span>
-            <span className="mu-pill"><Wallet size={14}/>{compactUsd(project.value)} planning</span>
+            <span className="mu-pill"><Wallet size={14}/>{project.valueBlank ? "Value not set" : `${compactUsd(project.value)} planning`}</span>
             <button className="mu-pill is-primary" onClick={() => navigate("packages")}><Plus size={14}/>Invite bidders</button>
           </div>
         </section>
@@ -237,8 +285,11 @@ export function ProjectHome({ project, navigate }: { project: Project; navigate:
       </div>
     </div>
     <div className="mu-more">
-      <section className="mu-card"><div className="mu-card-head"><span className="mu-tile"><Sparkles size={16}/></span><span className="mu-card-title">Your next moves</span></div>
-        <ul className="mu-list">{moves.map(m => <li key={m.screen}><button onClick={() => navigate(m.screen)}><span className="mu-dot"/>{m.title}<small>{m.detail}</small></button></li>)}</ul></section>
+      <section className="mu-card mu-moves"><div className="mu-card-head"><span className="mu-tile"><Sparkles size={16}/></span><span className="mu-card-title">Your next moves</span></div>
+        {drawingsMissing && <div className="mu-move-first"><strong>Drawing set missing</strong><small>Needed to start</small><DrawingSetUpload projectId={project.id} notify={notify}/></div>}
+        {moves.length > 0 && <ul className="mu-list">{moves.map(m => <li key={m.screen}><button onClick={() => navigate(m.screen)}><span className="mu-dot"/>{m.title}<small>{m.detail}</small></button></li>)}</ul>}
+        {!drawingsMissing && !moves.length && <p className="mu-moves-none">{todo.ready ? "Nothing waiting on you here. The checklist below shows every step." : "Checking the project…"}</p>}
+      </section>
       <section className="mu-card"><div className="mu-card-head"><span className="mu-tile"><Flag size={16}/></span><span className="mu-card-title">Recent activity</span><span className="mu-meta-right">{info.issueCount} open issues</span></div>
         <ul className="mu-list">{info.activity.slice(0, 3).map(a => <li key={a.id}><button onClick={() => navigate(a.screen)}><span className="mu-dot is-amber"/>{a.title}<small>{a.detail}</small></button></li>)}{!info.activity.length && <li><span className="mu-dot is-dim"/>No activity yet</li>}</ul></section>
       <section className="mu-card"><div className="mu-card-head"><span className="mu-tile"><Users size={16}/></span><span className="mu-card-title">Project team</span></div>

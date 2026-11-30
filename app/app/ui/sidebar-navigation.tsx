@@ -28,7 +28,8 @@ export function SidebarNavigation({ screen, projectOpen, sample = false, navigat
         if (item.section && previous?.section === item.section) previous.items.push(item);
         else blocks.push({ section: item.section, items: [item] });
       }
-      return <SidebarGroup key={group.label} label={group.label}>
+      // Off a project there is one group, the workspace tools: open, so the menu names them at once (Fix 5).
+      return <SidebarGroup key={group.label} label={group.label} defaultOpen={!projectOpen}>
         {blocks.map(block => block.section
           ? <SidebarGroup key={block.items[0].id} label={block.section} section>{block.items.map(entry)}</SidebarGroup>
           : <Fragment key={block.items[0].id}>{block.items.map(entry)}</Fragment>)}

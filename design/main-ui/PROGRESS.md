@@ -169,7 +169,7 @@ Also open with Danial: which reference image is meant for which screen (BRIEF.md
   - Checked at 1440 and 390, including the error state, with no overflow and readable text. Gate passed.
 - Preview tip: the browser pane's `preview_start` may read the wrong folder. Run `python -m http.server 4321 --bind 127.0.0.1 --directory <worktree>` in the background and navigate to `http://127.0.0.1:4321/design/main-ui/project-landing/a.html`.
 
-## 2026-11-30: Portal review, Fixes 1 to 13 (IN PROGRESS, nothing built yet)
+## 2026-11-30: Portal review, Fixes 1 to 13 (DONE, see the log entry at the end)
 
 Danial: "do all these fixes and changes and then deploy to the live app" (deploying = merging `ui/dark-main-ui` into
 main after the gate passes; he asked for it). Source: `C:\Users\Danial Synix\Downloads\Structor Portal Review - Fixes 1 to 13.pdf`,
@@ -221,3 +221,27 @@ The fixes (current → wanted), with where the code is:
 
 Next: build 4, 5, 10, 3, 6, 11 (main page + rail), then 1, 7, 9 (project home + checklist), then 2, 8, 12, 13; check each at
 1440×900, 2560 wide and 390 in the local dev server; run the gate (pnpm check, tsc, build); push; then merge to main (live).
+
+- 2026-11-30: **Portal review Fixes 1 to 13 built** (second account). Checked in the local dev server (port 3013, sample data plus a
+  new local test project) at 1440×900, 2560×1080 and 390×844: no sideways scroll, no console errors.
+  - Main page (`main-ui.tsx` MainHome): one panel with "All projects", "Ask Structor about a project", stage tabs, Demo and New
+    project in one header; cards show status, name, value, "Planning value · sq ft" and "Bids <date>" (no thumbnail); row of
+    Portfolio planning value ("N of M projects with a planning value"), Bid deadlines (next due first, "In N days"/"Today",
+    later ones, "Past deadlines (n)" folded, or "No upcoming bid deadlines.") and Continue where you left off ("X of Y
+    milestones complete", bar, %, open tasks on their own line). Grows to 72vw (max 2400px) from 1700px wide. Gauge removed.
+  - Rail: names by default (`.mu-rail-item`), "Hide names" folds it to icons (remembered in localStorage
+    `structor-rail-folded`, class `rail-folded` on the shell); screens not offered (Subcontractor ratings) have no button.
+    On ≤1100px the slide-in menu opens its Workspace group (`SidebarGroup defaultOpen`).
+  - Project home: Readiness card with %, "X of Y milestones complete", bar, open tasks and "View checklist ↓" (scrolls to the
+    to-do heading `#preconstruction-todo h1`, focuses it, below the top bar); Your next moves: "Drawing set missing · Needed
+    to start · Upload drawing set" (`DrawingSetUpload` in project-setup.tsx, same picker and sheet-number check as the
+    checklist), then only the moves whose count isn't 0.
+  - Checklist (`lib/todo-steps.ts` `needsTrades`): trade steps with no trade show amber "Trade setup needed" and what to do first.
+  - Bid packages empty: "Add a trade package to start inviting bidders." + primary Add trade package (TradePackageControls
+    `addOnly`; closes on save, the package shows). Directory: "Your companies (n)" / "Sample companies (90)" tabs, empty state
+    with Add bidder. Leveling: "Needs review (n)" / "All trades (n)" filter, starting on Needs review.
+  - Planning value: `Project.valueBlank` (blank field) shows "Value not set"; old $0 records keep $0 (no flag).
+  - New project form: milestones folded to "Project milestones · 15 template items · Optional dates · Review" (rows stay in the
+    form, hidden), with "Add or edit dates later in Project information."
+  - Gate passed (check-bid-portal flaked once in the long run and passed alone and on the rerun). Deployed by fast-forwarding
+    main to this branch (Danial asked for the live app).

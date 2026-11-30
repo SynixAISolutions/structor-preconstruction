@@ -78,6 +78,12 @@ export const standardMilestones = (): Milestone[] => STANDARD_MILESTONES.map(nam
 export type Project = {
   id: string; name: string; location: string; type: string; status: string;
   value: number; architect: string; description: string;
+  /**
+   * The planning value field was left blank: the project has no value yet, shown as "Value not set" (portal review,
+   * Fix 11), not as $0. `value` stays 0 for every sum. A record saved before this existed has no flag: its $0 stays an
+   * entered $0 until someone clears the field (an old $0 isn't reclassified without a person confirming it).
+   */
+  valueBlank?: boolean;
   due: string; rfi: string; start: string; finish: string;
   /** Total building area. For renovation/addition/both it equals renovationSquareFeet + additionSquareFeet; new construction has no split. */
   squareFeet: number;
@@ -216,6 +222,7 @@ export function normalizeProject(raw: Record<string, unknown>): Project {
   return {
     id: text(raw.id), name: text(raw.name), location: text(raw.location), type: text(raw.type), status: text(raw.status) || "Preconstruction",
     value: typeof raw.value === "number" && raw.value >= 0 ? raw.value : 0,
+    ...(raw.valueBlank === true ? { valueBlank: true } : {}),
     architect: text(raw.architect), description: text(raw.description),
     due: text(raw.due), rfi: text(raw.rfi), start: text(raw.start), finish: text(raw.finish),
     ...split, workType,
@@ -301,7 +308,9 @@ export function parseProjectForm(form: FormData, existing?: Project): { project?
   if (!location) errors.location = "Enter the project location.";
   if (!type) errors.type = "Choose a project type.";
 
-  const value = get(f.value) === "" ? 0 : num(f.value);
+  // Blank and $0 are saved apart: blank is "Value not set", an entered 0 is $0.
+  const valueBlank = get(f.value) === "";
+  const value = valueBlank ? 0 : num(f.value);
   if (!(value >= 0)) errors.value = "Enter the internal project value as a number, or leave it blank.";
 
   const workTypeRaw = get(f.workType);
@@ -400,7 +409,7 @@ export function parseProjectForm(form: FormData, existing?: Project): { project?
       id: existing?.id ?? crypto.randomUUID(),
       status: existing?.status ?? "Preconstruction",
       createdAt: existing?.createdAt ?? new Date().toISOString().slice(0, 10),
-      name, location, type, value, description: get(f.description), architect: get(f.architect),
+      name, location, type, value, ...(valueBlank ? { valueBlank: true } : {}), description: get(f.description), architect: get(f.architect),
       ...dates, ...split, workType, taxStatus, estimateStage, deliveryMethod, certifications, certificationTargets, team, kickoff, milestones, rfpFileName,
     },
   };

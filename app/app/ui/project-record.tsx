@@ -1,7 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
-import { ArrowRight, ArrowUpRight, Box, CloudUpload, FileStack, FileText, HardHat, MapPin, Plus, ShieldCheck, Trash2, X } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Box, ChevronRight, CloudUpload, FileStack, FileText, HardHat, MapPin, Plus, ShieldCheck, Trash2, X } from "lucide-react";
 import {
   CERTIFICATION_PROGRAMS, DELIVERY_METHODS, ESTIMATE_STAGES, deliveryMethodLabel, estimateStageLabel, PROJECT_FORM_FIELDS, PROJECT_TYPES, TAX_STATUSES, WORK_TYPES,
   parseProjectForm, squareFeetLabel, standardMilestones, type Milestone, type Project, type ProjectFormErrors, type WorkType,
@@ -74,7 +74,8 @@ type CertificationRow = { program: string; percent: string };
 export function ProjectForm({ project, onSave, onCancel, onBusyChange }: { project?: Project; onSave: (project: Project, uploading: number) => void; onCancel: () => void; onBusyChange?: (busy: boolean) => void }) {
   const f = PROJECT_FORM_FIELDS;
   const [workType, setWorkType] = useState<WorkType | "">(project?.workType ?? "");
-  const [value, setValue] = useState(project?.value ? groupDigits(String(Math.round(project.value))) : "");
+  // A planning value left blank stays blank; an entered $0 shows as 0, so saving again doesn't turn one into the other.
+  const [value, setValue] = useState(project && !project.valueBlank ? groupDigits(String(Math.round(project.value))) : "");
   const [squareFeet, setSquareFeet] = useState(project?.squareFeet ? groupDigits(String(project.squareFeet)) : "");
   const [renovationArea, setRenovationArea] = useState(project?.renovationSquareFeet ? groupDigits(String(project.renovationSquareFeet)) : "");
   const [additionArea, setAdditionArea] = useState(project?.additionSquareFeet ? groupDigits(String(project.additionSquareFeet)) : "");
@@ -86,6 +87,9 @@ export function ProjectForm({ project, onSave, onCancel, onBusyChange }: { proje
   const [milestones, setMilestones] = useState<Milestone[]>(project?.milestones ?? standardMilestones());
   const [team, setTeam] = useState(project?.team.length ? project.team : [{ name: "", role: "" }]);
   const [errors, setErrors] = useState<ProjectFormErrors>({});
+  // New projects start with the milestone rows folded; editing a project, or a milestone error, shows them.
+  const [milestonesOpen, setMilestonesOpen] = useState(!!project);
+  const showMilestones = milestonesOpen || !!errors.milestones;
   const [saving, setSaving] = useState(false);
   const { documents } = useProjectDocuments(project?.id);
   const combinedArea = digitsOf(renovationArea) + digitsOf(additionArea);
@@ -175,6 +179,14 @@ export function ProjectForm({ project, onSave, onCancel, onBusyChange }: { proje
     </section>
 
     <section className="project-form-section">
+      {/* A new project starts with the milestone rows folded (portal review, Fix 12): every date is optional and can be
+          added later in Project information. The rows stay in the form while folded, so the template items are saved. */}
+      {!showMilestones && <button type="button" className="project-milestones-summary" aria-expanded={false} aria-controls="project-milestone-rows" onClick={() => setMilestonesOpen(true)}>
+        <span><strong>Project milestones</strong><small>{milestones.length} template item{milestones.length === 1 ? "" : "s"} · Optional dates</small></span>
+        <span className="project-milestones-review">Review<ChevronRight size={15} aria-hidden/></span>
+      </button>}
+      {!showMilestones && <small className="project-form-note">Add or edit dates later in Project information.</small>}
+      <div hidden={!showMilestones} id="project-milestone-rows">
       <div className="project-form-section-head"><div><h3>Project milestones</h3><p>When each part of the work starts. Leave a date blank until it's known and fill it in later from Project information; remove what doesn't apply. The AI uses these to build the schedule.</p></div><Button onClick={() => setMilestones(rows => [...rows, { name: "", start: "" }])}><Plus size={14}/>Add milestone</Button></div>
       <div className="project-milestones" role="group" aria-label="Project milestones">
         {milestones.length > 0 && <div className="project-milestone-head" aria-hidden><span>Milestone</span><span>Starts</span></div>}
@@ -185,6 +197,7 @@ export function ProjectForm({ project, onSave, onCancel, onBusyChange }: { proje
         </div>)}
       </div>
       {dates.start && <small className="project-form-note">Milestones can't start before the construction start, {displayDate(dates.start)}.</small>}
+      </div>
       <FieldError errors={errors} field="milestones"/>
     </section>
 
@@ -250,7 +263,7 @@ export function ProjectInformation({ project, onSave, onDelete, navigate, cover 
         ["Drawing Flip",displayDate(kickoff?.drawingFlip||"")],["Job walk",jobWalk],
         ["Minimum bidders per trade",String(kickoff?.minBidders??3)],["Wage scale",wage]
       ].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></div></Panel><Panel title="Project team" action={<Button onClick={() => {setAddingMember(true);setMemberError("");}}><Plus size={14}/>Add member</Button>}><div className="team-list">{project.team.length ? project.team.map(member => <div key={member.name + "-" + member.role}><span className="user-avatar">{member.name.split(/\s+/).map(part => part[0]).join("").slice(0, 2).toUpperCase()}</span><div><strong>{member.name}</strong><small>{member.role || "Role not recorded"}</small></div></div>) : <p className="project-empty-note">No project team recorded.</p>}</div></Panel>
-        <Panel title="Internal estimate"><div className="internal-value"><span><ShieldCheck size={15}/>TEAM VIEW</span><strong>{usd(project.value)}</strong><p>Planning value for this project.</p><Button onClick={() => navigate("budget")}>Budget breakdown<ArrowRight size={15}/></Button></div></Panel></div>
+        <Panel title="Internal estimate"><div className="internal-value"><span><ShieldCheck size={15}/>TEAM VIEW</span><strong>{project.valueBlank ? "Value not set" : usd(project.value)}</strong><p>Planning value for this project.</p><Button onClick={() => navigate("budget")}>Budget breakdown<ArrowRight size={15}/></Button></div></Panel></div>
     </div>
     <div className="info-links">{[[screenLabel("documents"), "Drawings, manuals and reports", "documents", FileStack], ["RFP & bid requirements", "Owner requirements and key dates", "documents", FileText], [screenLabel("packages"), "Trade scopes and assigned owners", "packages", Box]].map(([title, description, destination, Icon]) => { const LinkIcon = Icon as typeof Box; return <button key={String(title)} onClick={() => navigate(destination as Screen)}><LinkIcon size={24}/><div><strong>{String(title)}</strong><small>{String(description)}</small></div><ArrowUpRight size={18}/></button>; })}</div>
     {addingMember && <Modal title="Add project member" subtitle="Add a person to the project record." onClose={()=>setAddingMember(false)}><form onSubmit={e=>{e.preventDefault();const data=new FormData(e.currentTarget);try{onSave(addProjectMember(project,String(data.get("name")||""),String(data.get("role")||"")));setAddingMember(false);}catch(error){setMemberError(error instanceof Error?error.message:"Member could not be added.");}}}><label className="ui-field"><span>Name</span><input name="name" required maxLength={150}/></label><label className="ui-field"><span>Construction role</span><select name="role" required>{CONSTRUCTION_ROLES.map(r=><option key={r}>{r}</option>)}</select></label>{memberError&&<p role="alert">{memberError}</p>}<Button type="submit" variant="primary">Add member</Button></form></Modal>}

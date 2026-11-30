@@ -56,6 +56,10 @@ function BuildingModel({small=false}:{small?:boolean}) { return <div className={
 export default function StructorApp(){
  const [requested,setScreen]=useState<Screen>(DEFAULT_SCREEN); const [menuOpen,setMenuOpen]=useState(false); const [searchOpen,setSearchOpen]=useState(false); const [search,setSearch]=useState(""); const [helpOpen,setHelpOpen]=useState(false); const [notifications,setNotifications]=useState(false); const [toast,setToast]=useState(""); const [projects,setProjects]=useState<Project[]>(sampleProjectRecords); const activeId=useActiveProject(); const sample=activeId===SAMPLE_PROJECT_ID; const screen=shownScreen(requested,sample); const sampleRefresh=useSampleRefresh(); const [newProject,setNewProject]=useState(false); const [ready,setReady]=useState(false); const [reduced,setReduced]=useState(false); const scrollRef=useRef<HTMLDivElement>(null);
  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+ // The workspace rail shows each tool's name on wide screens; a person can fold it to icons, remembered in this browser (portal review, Fix 5).
+ const [railFolded, setRailFolded] = useState(false);
+ useEffect(()=>{try{setRailFolded(localStorage.getItem("structor-rail-folded")==="1");}catch{/* storage unavailable: names shown */}},[]);
+ const foldRail = useCallback((folded:boolean)=>{setRailFolded(folded);try{localStorage.setItem("structor-rail-folded",folded?"1":"0");}catch{/* not remembered */}},[]);
  const [modelInspection,setModelInspection]=useState<ModelInspection|null>(null);
  const [quantityFilters,setQuantityFilters]=useState<ModelQuantityFilters>(DEFAULT_QUANTITY_FILTERS);
  useEffect(()=>{setModelInspection(null);setQuantityFilters(DEFAULT_QUANTITY_FILTERS);},[activeId]);
@@ -89,8 +93,8 @@ export default function StructorApp(){
  const props={navigate,notify,projectName:project.name};
  function inspectModel(target:ModelInspection){navigate("model");setModelInspection(target);}
  function createProject(p:Project,uploading=0){setProjects(v=>[...v,p]);selectProject(p.id);setNewProject(false);navigate("turnover");notify(uploading?`Project created. ${uploading===1?"Your file is":`${uploading} files are`} uploading in the background; keep working and we'll tell you when it's done.`:"Project created. Start with your drawings or project manual.");}
- return <div className={`product-app new-look nav-v2 ${projectOpen?"on-project":"on-global"} ${reduced?"motion-off":""}${sidebarCollapsed?" sidebar-collapsed":""}`}>
-  {!projectOpen&&<div className="mu-rail-slot"><GroupNav variant="rail" screen={screen} navigate={navigate} icon={NavIcon} projectName={project.name}/></div>}
+ return <div className={`product-app new-look nav-v2 ${projectOpen?"on-project":"on-global"} ${reduced?"motion-off":""}${sidebarCollapsed?" sidebar-collapsed":""}${railFolded?" rail-folded":""}${screen==="projects"?" on-projects":""}`}>
+  {!projectOpen&&<div className="mu-rail-slot"><GroupNav variant="rail" screen={screen} navigate={navigate} icon={NavIcon} projectName={project.name} sample={sample} railFolded={railFolded} onRailFold={foldRail}/></div>}
   <button type="button" className={`mobile-scrim${menuOpen?" is-open":""}`} inert={!menuOpen} aria-label="Close navigation" onClick={()=>setMenuOpen(false)}/>
   <aside id="workspace-navigation" className={`product-sidebar ${menuOpen?"is-open":""}`}>
    <button className="product-brand" onClick={()=>navigate(projectOpen?"turnover":"projects")} aria-label={projectOpen?"Preconstruction to-do":"All projects"}><span className="product-logomark"><i/><i/><i/></span><span>structor<span className="brand-dot">.</span></span><Badge>AI</Badge></button>
@@ -104,7 +108,7 @@ export default function StructorApp(){
    <div className="product-content" ref={scrollRef} role="main" tabIndex={-1}>
     <WorkspacePage key={screen} screen={screen}>
       {activeId===SAMPLE_PROJECT_ID&&<SampleRefreshBanner refresh={sampleRefresh}/>}
-     {screen==="turnover"&&<><ProjectHome key={`home-${project.id}`} project={project} navigate={navigate}/><TurnoverView key={project.id} {...props} project={project} onSave={p=>{setProjects(v=>v.map(i=>i.id===p.id?p:i));notify("Reviewed project information saved.");}}/></>}
+     {screen==="turnover"&&<><ProjectHome key={`home-${project.id}`} project={project} navigate={navigate} notify={notify}/><TurnoverView key={project.id} {...props} project={project} onSave={p=>{setProjects(v=>v.map(i=>i.id===p.id?p:i));notify("Reviewed project information saved.");}}/></>}
      {modelView&&<ModelStudio project={project} view={modelView} projectId={project.id} projectName={project.name} navigate={navigate} notify={notify} inspection={modelView==="interior"?modelInspection:null}/>}
      {/* Main page = design A (design/main-ui/projects). Opening a project lands on its home (design B2, the to-do screen). */}
      {screen==="projects"&&<MainHome projects={projects} active={projects.find(p=>p.id===activeId)??null} navigate={navigate} canDelete={canDeleteProject} onNew={()=>setNewProject(true)} onDemo={()=>{const p=demoProject();setProjects(v=>[...v,p]);selectProject(p.id);navigate("documents");notify(`${p.name} created with made-up details. Upload a drawing set and a project manual under Bid documents.`);}} onOpen={p=>{selectProject(p.id);navigate("turnover");}} onDelete={setDeleting}/>}

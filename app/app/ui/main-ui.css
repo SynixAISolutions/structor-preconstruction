@@ -239,3 +239,104 @@ html.ask-open .product-app.nav-v2 .voice-launcher { display: none; }
 /* Landing pages: lighter glass so the project image shows through every card, as in mockup B2 (dark theme only;
    light theme falls back to its normal surface). Working screens keep the denser glass for readable tables. */
 :is(.mu-main, .mu-home) .mu-card { background: var(--sd-glass-landing, var(--nl-surface)); -webkit-backdrop-filter: blur(16px) saturate(140%); backdrop-filter: blur(16px) saturate(140%); }
+
+/* ---------- Portal review, 30 Nov (Fixes 1 to 13) ---------- */
+/* Fix 4: the All projects page grows with wide screens (it was capped at 1550px, about 30% of an ultrawide) and sits in one
+   panel that dims the drawing behind the cards. Cards wrap into fewer columns on smaller screens. */
+@media (min-width: 1700px) { .new-look .page-enter[data-screen="projects"] { max-width: min(2400px, 72vw); } }
+.mu-main { padding: clamp(14px, 1.6vw, 26px); border-radius: 28px; border: 1px solid var(--nl-line);
+  background: color-mix(in srgb, var(--nl-canvas) 70%, transparent); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.mu-main-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-bottom: 18px; }
+.mu-main-head h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.02em; }
+.mu-main-head .mu-ask { flex: 1 1 260px; max-width: 440px; }
+.mu-main-head .mu-pills { margin: 0 0 0 auto; }
+.mu-projects { grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); }
+.mu-project { min-height: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.mu-project.is-active { border-color: color-mix(in srgb, var(--nl-action) 55%, transparent); }
+.mu-project-status { font-size: 11.5px; font-weight: 600; color: var(--nl-accent-text); text-transform: capitalize; }
+.mu-project-status.s-bidding { color: var(--nl-positive); }
+.mu-project-name { font-size: 15px; font-weight: 600; letter-spacing: -.01em; margin-bottom: 8px; overflow-wrap: anywhere; padding-right: 26px; }
+.mu-stat.is-unset { font-size: 20px; font-weight: 500; color: var(--nl-muted); }
+.mu-project-bid { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12.5px; font-weight: 600; color: var(--nl-ink); }
+.mu-row3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--mu-gap); margin-top: var(--mu-gap); }
+.mu-kicker { display: block; font-size: 11px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--nl-accent-text); }
+/* Fix 3: the next bid deadline first, past ones grouped below. */
+.mu-deadline-next { display: grid; gap: 4px; width: 100%; margin-top: 12px; padding: 12px; border-radius: 14px; border: 1px solid transparent;
+  background: var(--nl-surface-quiet); color: var(--nl-ink); text-align: left; font: inherit; cursor: pointer; }
+.mu-deadline-next:hover { border-color: var(--nl-line); }
+.mu-deadline-next strong { font-size: 17px; font-weight: 600; }
+.mu-deadline-when { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; }
+.mu-chip { padding: 4px 10px; border-radius: 999px; background: var(--nl-accent-wash); color: var(--nl-accent-text); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.mu-deadline-none { margin: 14px 0 0; color: var(--nl-muted); font-size: 13px; }
+.mu-deadline-past { margin-top: 12px; border-top: 1px solid var(--nl-line); padding-top: 10px; }
+.mu-deadline-past summary { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; cursor: pointer; font-size: 12.5px; list-style: none; }
+.mu-deadline-past summary::-webkit-details-marker { display: none; }
+.mu-deadline-past summary small { color: var(--nl-muted); font-size: 11.5px; text-align: right; }
+/* Fix 6: milestones named and counted; open tasks on their own line. */
+.mu-continue { display: flex; flex-direction: column; gap: 8px; }
+.mu-continue h3 { font-size: 17px; margin: 2px 0 4px; }
+.mu-progress-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 13px; }
+.mu-progress-head b { color: var(--nl-accent-text); font-size: 18px; font-variant-numeric: tabular-nums; }
+.mu-continue .mu-bar { margin: 0; }
+.mu-continue-foot { margin-top: auto; padding-top: 6px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; font-size: 12.5px; color: var(--nl-muted); }
+.mu-continue-loading { margin: 6px 0; color: var(--nl-muted); font-size: 12.5px; }
+/* Fix 9: readiness says what it counts, and View checklist goes to the to-do below. */
+.mu-readiness { display: grid; gap: 6px; }
+.mu-readiness .mu-card-head .mu-pill { margin-left: auto; }
+.mu-readiness-pct { font-size: 34px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.mu-readiness-sub { margin: 0; font-size: 13px; }
+.mu-readiness .mu-bar { margin: 6px 0 2px; }
+.mu-readiness-tasks { color: var(--nl-muted); font-size: 11.5px; }
+#preconstruction-todo .ui-page-header h1 { scroll-margin-top: 20px; }
+#preconstruction-todo .ui-page-header h1:focus { outline: none; }
+#preconstruction-todo .ui-page-header h1:focus-visible { outline: 2px solid var(--nl-action); outline-offset: 4px; border-radius: 6px; }
+/* Fix 1: a missing drawing set comes first, with its upload. */
+.mu-move-first { display: grid; gap: 4px; justify-items: start; margin-top: 12px; padding: 14px; border-radius: 14px; background: var(--nl-surface-quiet);
+  border: 1px solid color-mix(in srgb, var(--nl-action) 35%, transparent); }
+.mu-move-first strong { font-size: 15px; }
+.mu-move-first small { color: var(--nl-muted); font-size: 12px; margin-bottom: 6px; }
+.mu-moves-none { margin: 12px 0 0; color: var(--nl-muted); font-size: 12.5px; }
+/* Fix 5: the workspace rail names each tool on wide screens and folds to icons. */
+.mu-nav-rail { gap: 4px; width: 226px; padding: 8px; border-radius: 22px; border: 1px solid var(--nl-line);
+  background: color-mix(in srgb, var(--nl-canvas) 72%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.mu-rail-item { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; padding: 4px 10px 4px 4px; border: 1px solid transparent; border-radius: 999px;
+  background: none; color: var(--nl-ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; transition: background .18s, border-color .18s; }
+.mu-rail-item:hover { background: var(--nl-surface-quiet); }
+.mu-rail-item.is-active { background: color-mix(in srgb, var(--nl-ink) 10%, transparent); border-color: var(--nl-line); font-weight: 600; }
+.mu-rail-icon { width: 38px; height: 38px; flex: none; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--nl-line);
+  background: color-mix(in srgb, var(--nl-surface) 70%, transparent); }
+.mu-rail-item.is-active .mu-rail-icon { background: var(--nl-ink); color: var(--nl-canvas); border-color: var(--nl-ink); }
+.mu-rail-label { min-width: 0; line-height: 1.25; overflow-wrap: anywhere; }
+.mu-rail-fold { position: relative; display: flex; align-items: center; gap: 10px; margin-top: 2px; padding: 8px 14px; border: 0; border-radius: 999px; background: none;
+  color: var(--nl-muted); font: inherit; font-size: 12px; cursor: pointer; }
+.mu-rail-fold:hover { color: var(--nl-ink); background: var(--nl-surface-quiet); }
+.mu-nav-rail.is-folded { width: auto; padding: 6px; }
+.mu-nav-rail.is-folded .mu-rail-label { display: none; }
+.mu-nav-rail.is-folded .mu-rail-item { width: auto; padding: 0; border: 0; background: none; }
+.mu-nav-rail.is-folded .mu-rail-fold { justify-content: center; padding: 11px; }
+.mu-nav-rail [data-tip]:is(:hover, :focus-visible)::after { content: attr(data-tip); position: absolute; left: calc(100% + 14px); top: 50%; transform: translateY(-50%);
+  z-index: 90; white-space: nowrap; pointer-events: none; padding: 6px 11px; border-radius: 10px; font-size: 12px; font-weight: 500; color: var(--nl-ink);
+  background: color-mix(in srgb, var(--nl-canvas) 94%, transparent); border: 1px solid var(--nl-line); box-shadow: 0 12px 28px rgba(0,0,0,.4); }
+@media (min-width: 1101px) {
+  .product-app.nav-v2.on-global .product-content { padding-left: calc(clamp(14px, 1.6vw, 26px) + 246px); }
+  .product-app.nav-v2.on-global.rail-folded .product-content { padding-left: calc(clamp(14px, 1.6vw, 26px) + 72px); }
+}
+/* Fix 8: your companies and the samples in two tabs. */
+.cm-dir-tabs { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px 20px 0; }
+.cm-dir-tabs button { height: 36px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--nl-line, #e0e6e2); background: transparent; color: var(--nl-ink, #354d58);
+  font: inherit; font-size: 13px; font-weight: 550; cursor: pointer; }
+.cm-dir-tabs button.is-on { background: var(--nl-accent-wash, #fff0e5); border-color: color-mix(in srgb, var(--nl-action, #e9703e) 60%, transparent); color: var(--nl-accent-text, #bb7a45); }
+/* Fix 12: the milestones of a new project start folded. */
+.project-milestones-summary { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; padding: 16px 18px; border-radius: 14px;
+  border: 1px solid var(--nl-line, #dde4df); background: var(--nl-surface-quiet, #f7f9f6); color: var(--nl-ink, #354d58); font: inherit; text-align: left; cursor: pointer; }
+.project-milestones-summary strong { display: block; font-size: 15px; }
+.project-milestones-summary small { display: block; margin-top: 4px; color: var(--nl-muted, #8a979c); font-size: 12px; }
+.project-milestones-review { display: inline-flex; align-items: center; gap: 4px; color: var(--nl-accent-text, #bb7a45); font-weight: 600; font-size: 13px; }
+/* Fix 13: trades with bids to review first. */
+.leveling-filter { display: flex; flex-wrap: wrap; gap: 8px; }
+.leveling-filter button { height: 34px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--nl-line, #dce2df); background: transparent; color: var(--nl-ink, #354d58);
+  font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.leveling-filter button.is-on { background: var(--nl-action, #e9703e); border-color: var(--nl-action, #e9703e); color: var(--nl-on-action, #fff); }
+@media (max-width: 1180px) { .mu-row3 { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 720px) { .mu-row3 { grid-template-columns: 1fr; } .mu-main-head .mu-pills { margin-left: 0; } .mu-main { border-radius: 20px; } }
+.mu-continue .mu-kicker { text-transform: none; letter-spacing: 0; font-size: 12.5px; font-weight: 500; color: var(--nl-muted); }

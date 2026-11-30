@@ -17,6 +17,20 @@ export type TodoStep = {
   todo: number;
   waiting: number;
   tasks: TodoTask[];
+  /**
+   * The step works per trade and the project has none yet (portal review, Fix 7): it shows "Trade setup needed" and
+   * says what to do first, rather than a green "Clear" for a step that can't start.
+   */
+  needsTrades?: boolean;
+};
+
+/** What a step that works per trade says while the project has no trade (Fix 7). */
+const FIRST_A_TRADE: Partial<Record<TodoGroup, string>> = {
+  scopes: "Set up the trade first, then review its scope.",
+  outreach: "Add a trade package before inviting bidders.",
+  leveling: "Add a trade package before leveling bids.",
+  "scope-review": "Add a trade package before choosing subcontractors.",
+  award: "Add a trade package before awarding work.",
 };
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -49,7 +63,7 @@ function measured(group: TodoGroup, summary: TodoSummary, setup: SetupSummary | 
   }
   const milestones = STEP_MILESTONES[group];
   if (milestones) {
-    if (!trades) return { percent: null, measure: "No trades yet" };
+    if (!trades) return { percent: null, measure: FIRST_A_TRADE[group] ?? "Add a trade package first." };
     const done = milestones.reduce((n, m) => n + count(packages, m.key), 0);
     const [first, ...rest] = milestones;
     return { percent: pct(done, trades * milestones.length), measure: [`${count(packages, first.key)} of ${plural(trades, "trade")} ${first.words}`, ...rest.map(m => `${count(packages, m.key)} ${m.words}`)].join(" · ") };
@@ -63,7 +77,8 @@ export function todoSteps(summary: TodoSummary, setup: SetupSummary | null): Tod
     const tasks = summary.tasks.filter(t => t.group === g.group);
     const { percent, measure } = measured(g.group, summary, setup);
     const open = tasks.length ? [g.todo && `${plural(g.todo, "action")}`, g.waiting && `${g.waiting} waiting`].filter(Boolean).join(" · ") : "Nothing open";
-    return { group: g.group, label: g.label, screen: g.screen, percent, measure: measure || open, todo: g.todo, waiting: g.waiting, tasks };
+    const needsTrades = !!STEP_MILESTONES[g.group] && !summary.packages.length;
+    return { group: g.group, label: g.label, screen: g.screen, percent, measure: measure || open, todo: g.todo, waiting: g.waiting, tasks, ...(needsTrades ? { needsTrades } : {}) };
   });
 }
 

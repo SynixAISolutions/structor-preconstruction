@@ -388,7 +388,9 @@ function PackagesWorkspace({ projectName, notify, navigate, onProposals, project
     notify("Message saved with this bid package. No message was sent.");
   }
 
-  if (!activePackage) return <div className="proc-view"><PageHeader eyebrow={`${projectName} / Bid management`} title="Bid packages" description="Assign trade owners, invite bidders, and keep outreach with each package."/><Empty title="No bid packages yet" description="This project starts empty. Add package setup to the project record before inviting bidders."/></div>;
+  // An empty bid list says where to start (portal review, Fix 2): the same Add trade package form as Scopes & bid forms,
+  // in this project; the new package shows here once saved.
+  if (!activePackage) return <div className="proc-view"><PageHeader eyebrow={`${projectName} / Bid management`} title="Bid packages" description="Assign trade owners, invite bidders, and keep outreach with each package."/><Empty title="No bid packages yet" description="Add a trade package to start inviting bidders." action={<TradePackageControls addOnly state={state} run={run} combine={() => null} notify={notify}/>}/></div>;
 
   return <div className="proc-view">
     <PageHeader eyebrow={`${projectName} / Bid management`} title="Bid packages" description="Assign trade owners, invite bidders, and keep every follow-up with the package." actions={<><Button onClick={() => onProposals(activePackage.id)}><FileText size={16}/>Review proposals</Button><Button variant="primary" onClick={() => setInvitePackage(activePackage.id)}><UserPlus size={16}/>Invite bidders</Button></>}/>

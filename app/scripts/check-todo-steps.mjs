@@ -36,7 +36,10 @@ assert.deepEqual([by(steps, "outreach").todo, by(steps, "outreach").waiting], [0
 
 // Nothing to measure is not 0%: no trades yet, RFIs and the schedule have no total.
 const none = todoSteps(summary(), null);
-assert.deepEqual([by(none, "scopes").percent, by(none, "scopes").measure], [null, "No trades yet"]);
+// A step that works per trade, with no trade yet, says to set one up (portal review, Fix 7), not a green "Clear".
+assert.deepEqual([by(none, "scopes").percent, by(none, "scopes").measure, by(none, "scopes").needsTrades], [null, "Set up the trade first, then review its scope.", true]);
+assert.deepEqual([by(none, "outreach").measure, by(none, "outreach").needsTrades], ["Add a trade package before inviting bidders.", true]);
+assert.ok(!by(none, "rfis").needsTrades && !by(none, "setup").needsTrades && !by(steps, "scopes").needsTrades, "only trade steps, only while there is no trade");
 assert.deepEqual([by(none, "rfis").percent, by(none, "rfis").measure], [null, "Nothing open"]);
 assert.deepEqual([by(none, "setup").percent, by(none, "setup").measure], [50, "Project information complete: yes · Project files uploaded: no"], "Without the setup guide, the two project milestones");
 assert.equal(by(todoSteps(summary({ tasks: [task("r", "rfis"), task("w", "rfis", "waiting")] }), null), "rfis").measure, "1 action · 1 waiting");
