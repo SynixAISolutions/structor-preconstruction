@@ -168,3 +168,56 @@ Also open with Danial: which reference image is meant for which screen (BRIEF.md
   - **Gotcha:** files in `public/` sit behind the password gate (proxy.ts matcher excludes only `_next/static|_next/image|favicon.ico`), so a signed-out visitor's request for `/backgrounds/…` bounces to /login. That's why login.css references `../../public/backgrounds/project-standin.jpg` relatively: Next bundles it to `/_next/static/media/project-standin.<hash>.jpg`, which the gate lets through (confirmed in `pnpm build` output). Use the same trick for any other image the sign-in page needs.
   - Checked at 1440 and 390, including the error state, with no overflow and readable text. Gate passed.
 - Preview tip: the browser pane's `preview_start` may read the wrong folder. Run `python -m http.server 4321 --bind 127.0.0.1 --directory <worktree>` in the background and navigate to `http://127.0.0.1:4321/design/main-ui/project-landing/a.html`.
+
+## 2026-11-30: Portal review, Fixes 1 to 13 (IN PROGRESS, nothing built yet)
+
+Danial: "do all these fixes and changes and then deploy to the live app" (deploying = merging `ui/dark-main-ui` into
+main after the gate passes; he asked for it). Source: `C:\Users\Danial Synix\Downloads\Structor Portal Review - Fixes 1 to 13.pdf`,
+13 pages, each one screenshot (no text layer). The Read tool can't render PDFs here (no pdftoppm): extract the page images with
+`node design/main-ui/tools/pdf-images.mjs "<pdf>" <out-dir>` (pdf.js from app/node_modules, writes page-01.png …) and Read them.
+
+Done so far: merged origin/main into this branch (merge commit, author tools@synixsolutions.io). Local dev for this worktree:
+`preview_start` reads `core-marcel-open-items/app/.claude/launch.json`; its config "ui-dark-main-ui" runs this worktree on port 3013.
+
+The fixes (current → wanted), with where the code is:
+1. Project home "Your next moves" (`app/ui/main-ui.tsx` ProjectHome `moves`): use the checklist. Drawing set missing (checklist
+   "Upload drawings and specifications · Missing · Needed to start · Drawing set") → card "Drawing set missing / Needed to start /
+   [Upload drawing set]" opening the existing drawing PDF picker in one click (the checklist's "Upload PDF", `app/ui/project-setup.tsx`).
+   Show "Compare incoming bids" only when a bid has arrived; hide the drafts and issues moves while their counts are 0.
+2. Bid packages empty state (`app/ui/procurement.tsx` ~line 391): "No bid packages yet / Add a trade package to start inviting
+   bidders. / [+ Add trade package]" opening the existing "Add trade package" form (Scopes & bid forms); stay in the project;
+   after saving, the new package shows in Bid packages.
+3. All projects "Bid days" → "Bid deadlines" (MainHome): NEXT BID DUE = project, date, pill "In 22 days"/"Today"; bids due today
+   first, then upcoming in date order; past dates grouped below as "Past deadlines (n)"; none upcoming → "No upcoming bid deadlines."
+4. All projects desktop layout: `.page-enter` is capped at 1550px (product.css), ~30% of an ultrawide. Let the grid grow on wide
+   screens (~70% of the width), keep project names and bid dates visible together, dim the blueprint behind the cards, wrap to
+   fewer columns on smaller screens. Proposed mockup: one panel with "All projects" + "Ask Structor about a project" + stage tabs +
+   New project in one row; 4 project cards a row (status text, name, value, "Planning value · sq ft", "Bids <date>", no thumbnail);
+   then Portfolio planning value / Next bid due / Continue where you left off; then directory / workload / AI memory links.
+5. Workspace rail (`main-ui.tsx` WorkspaceRail, CSS `.mu-nav-rail`, `.mu-rail-slot`, content padding-left): show labels by default on
+   wide screens (All projects, Subcontractor directory, Subcontractor aggregate limits, Estimator workload, Unit cost database,
+   AI memory, Settings), let users collapse it; on ≤1100px the slide-in sidebar must show the same labels (its WORKSPACE group
+   is collapsed today).
+6. "Continue where you left off" (MainHome ContinueCard): replace the gauge with project name, "2 of 4 milestones complete" +
+   bar + 50%, "11 open tasks" on its own line, Open project. Same milestone count as the project home ("2 of 4 milestones done").
+7. Checklist rows "Invite subcontractors" / "Approve scopes" show "No trades yet" + green "Clear" (`lib/todo-steps.ts` line ~52 and
+   `app/ui/todo-ui.tsx` StepRow): with no trades, amber "Trade setup needed" and "Add a trade package before inviting bidders." /
+   "Set up the trade first, then review its scope."; with trades, the real status.
+8. Subcontractor directory (`app/ui/commercial.tsx` bidders, "Trade partners 0 · 90 samples not counted"): tabs "Your companies (0)"
+   and "Sample companies (90)", opening on Your companies; empty: "Your directory is empty / Add your first subcontractor to get
+   started. / [+ Add bidder]"; the samples tab shows the 90; the count stays 0.
+9. Project home Readiness card "To-do below" (navigates to the same screen, top): make it "View checklist ↓", scrolling to the
+   "Preconstruction to-do" heading below (TurnoverView PageHeader) with keyboard focus, visible below the fixed top bar.
+10. Hide the Subcontractor ratings star on the rail while ratings is unavailable (`lib/screens` shownScreen falls back to bidders).
+11. Planning value: blank and 0 both show $0. Save blank as null ("Value not set"), explicit 0 as $0 (`lib/projects.ts`
+    Project.value, parseProjectForm; every `project.value` use). Portfolio: "N of M projects with a value" beside the total
+    (explicit $0 counts, blanks don't). Older $0 entries stay $0 (they need confirmation before reclassifying).
+12. New project form (`app/ui/project-record.tsx` ProjectForm): collapse the 15 optional milestone rows into "Project milestones ·
+    15 template items · Optional dates · Review ›" (expands the existing fields); "Add or edit dates later in Project information.";
+    creating with every date blank still works.
+13. Bid leveling (`app/ui/leveling-home.tsx`, trade cards "Bids in · 2 bids in · 0 leveled"): filters "Needs review (2)" /
+    "All trades (36)", starting on Needs review; rows "Roofing · 2 bids in · 0 leveled · Review bids →" opening that trade's review;
+    counts are trades, not bids.
+
+Next: build 4, 5, 10, 3, 6, 11 (main page + rail), then 1, 7, 9 (project home + checklist), then 2, 8, 12, 13; check each at
+1440×900, 2560 wide and 390 in the local dev server; run the gate (pnpm check, tsc, build); push; then merge to main (live).
