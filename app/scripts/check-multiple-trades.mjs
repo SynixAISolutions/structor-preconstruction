@@ -99,8 +99,11 @@ assert.equal(M.choiceRun([match], [a.id], () => undefined), null, "a note whose 
   const input = job.parse({ packages, notes: batches[0].notes, split: "Drywall carries: blocking in partitions.", lessons: "- Blocking for grab bars is Drywall's.", examples: ["\"FRT PLYWOOD BACKING\" → Rough carpentry"] });
   assert.equal(input.notes.length, 3);
   const [system, cached, user] = job.messages(input);
-  assert.match(system.content, /Set "sure" to true only when an experienced estimator/);
-  assert.match(system.content, /Name no package when the note is nobody's work/);
+  // It places every note it can (asked for only the ones it was sure of, it placed 133 of 662 on 2626, 30 Nov).
+  assert.match(system.content, /Place every note you can\. Set "unclear" to true only when experienced estimators could reasonably place it differently/);
+  assert.match(system.content, /Removing or demolishing existing work is the demolition package's/);
+  assert.match(system.content, /"LOUVER OPENING\. SEE MECH" is mechanical's/, "a note pointing to a trade's drawings is that trade's work");
+  assert.match(system.content, /Name no package only when the note states no work at all/);
   assert.match(cached.content, /- id drywall: Drywall \(09 21 16\)/);
   assert.match(cached.content, /trade split, from its own bid forms:\nDrywall carries/);
   assert.match(cached.content, /Lessons from your earlier readings/);
@@ -111,14 +114,15 @@ assert.equal(M.choiceRun([match], [a.id], () => undefined), null, "a note whose 
   assert.throws(() => job.parse({ packages, notes: [{ n: "N1", line: "X", ids: ["drywall", "elevators"] }] }), /two or more of the packages/, "a candidate that isn't a package doesn't count");
 
   const answer = job.screen({ notes: [
-    { n: "N1", packages: ["drywall"], sure: true },
-    { n: "N2", packages: [], sure: true },
-    { n: "N3", packages: ["drywall", "painting"], sure: false },
-    { n: "N1", packages: ["carpentry"], sure: true },
-    { n: "N9", packages: ["drywall"], sure: true },
+    { n: "N1", packages: ["drywall"] },
+    { n: "N2", packages: [] },
+    { n: "N3", packages: ["drywall", "painting"], unclear: true },
+    { n: "N1", packages: ["carpentry"] },
+    { n: "N9", packages: ["drywall"] },
   ] }, input);
-  assert.deepEqual(answer.placed, [{ n: "N1", trades: ["drywall"] }, { n: "N2", trades: [] }], "only notes it is sure of, each once; unknown notes are ignored");
-  assert.deepEqual(job.screen({ notes: [{ n: "N1", packages: ["painting"], sure: true }] }, input).placed, [], "a trade that isn't one of the note's candidates leaves it waiting");
+  assert.deepEqual(answer.placed, [{ n: "N1", trades: ["drywall"] }, { n: "N2", trades: [] }], "every note it places, each once; an unclear one waits; unknown notes are ignored");
+  assert.deepEqual(job.screen({ notes: [{ n: "N1", packages: ["painting"] }] }, input).placed, [], "a trade that isn't one of the note's candidates leaves it waiting");
+  assert.deepEqual(job.screen({ notes: [{ n: "N1" }, { n: "N2", packages: ["plumbing"], sure: false }] }, input).placed, [], "an answer with no packages isn't read as nobody's work; one it isn't sure of waits");
 
   const settled = M.settledFrom(batches[0], answer);
   assert.deepEqual(settled.map(s => [s.sheet, s.trades.join()]), [["A2.1", "drywall"], ["A2.2", "drywall"], ["A2.1", ""]], "every copy of a placed note, on each of its sheets");
@@ -137,9 +141,29 @@ assert.equal(M.choiceRun([match], [a.id], () => undefined), null, "a note whose 
   const names = new Map(packages.map(p => [p.id, p.name]));
   assert.deepEqual(M.choiceExamples(chosen.choices, names), [`"${blocking}" → Rough carpentry (not Drywall)`], "newest first, each note once, with the AI's mistake");
   assert.deepEqual(M.choiceExamples([{ line: "SEE A501", ids: ["drywall", "carpentry"], chosen: [], at: "x" }, { line: "BLOCKING", ids: ["drywall", "carpentry"], chosen: ["drywall"], at: "y", ai: ["drywall"] }], names), ["\"BLOCKING\" → Drywall", "\"SEE A501\" → nobody's work"], "a choice that agrees with the AI names no mistake");
+  // The same note with and without its keynote number is one choice (2626: "23 FIRE EXTINGUISHER CABINET").
+  assert.equal(M.sameNotes([at(3, "A1", "23 FIRE EXTINGUISHER CABINET", ["drywall", "specialties"]), at(4, "A2", "FIRE EXTINGUISHER CABINET", ["specialties", "drywall"]), at(4, "A2", "FIRE EXTINGUISHER CABINET", ["specialties", "painting"])]).map(g => g.length).join(), "2,1");
+
+  // Asked after the read: the notes it placed that still wait go to their trades' lines and are listed as its placements;
+  // one a person placed meanwhile stays as they placed it. Its lines reach the bid forms as one run.
+  {
+    const saved = { refs: { drywall: [{ ...sheet, lines: ["NEW 5/8\" TYPE X GYPSUM BOARD"] }] }, multiple: waiting.slice(0, 2), chosen: {} };
+    const placed = [{ ...waiting[0], trades: ["drywall"] }, { ...waiting[1], trades: ["drywall"] }, { ...waiting[3], trades: ["drywall", "painting"] }];
+    const next = M.placeSettled(saved, placed);
+    assert.deepEqual(next.multiple, []);
+    assert.deepEqual(next.settled.map(s => s.sheet), ["A2.1", "A2.2"], "a note no longer waiting isn't placed");
+    assert.deepEqual(next.refs.drywall.map(r => [r.sheet, r.lines.length]), [["A2.1", 2], ["A2.2", 1]]);
+    assert.equal(M.placeSettled(next, placed), next, "placing again changes nothing");
+    const run = M.settledRun(placed, id => id === "d1" ? { name: "Drawings.pdf", pages: 40 } : undefined, "2026-11-30T12:00:00.000Z");
+    assert.deepEqual(run.packageIds, ["drywall", "painting"]);
+    assert.equal(run.engine.model, "Read of every sheet, trade chosen by Structor AI");
+    assert.equal(new Set(run.drafts.map(d => d.key)).size, 4, "a line for each note in each trade, keys unique");
+    assert.equal(run.drafts[0].title, "Provide fire retardant wood blocking for wall mounted items");
+    assert.equal(M.settledRun([{ ...waiting[2], trades: [] }], () => ({ name: "x", pages: 1 })), null, "nobody's work adds no line");
+  }
   const L = await import("../lib/lessons.ts");
   const signals = L.tradeSignals({ pkg: { id: "drywall", name: "Drywall", code: "09 21 16" }, drafts: [], dropped: [], notes: [], reviewed: [], since: "", trades: names, choices: chosen.choices.slice(0, 1) });
   assert.deepEqual(signals.chosen, [`"${blocking}" is not Drywall's (it is Rough carpentry's); you had placed it in Drywall`], "the lessons review sees the AI's own mistake");
 }
 
-console.log("multiple trades: shared notes wait once, choices stick and reach the bid form; Structor AI places the notes it is sure of, a person can send them back, and their corrections teach it");
+console.log("multiple trades: shared notes wait once, choices stick and reach the bid form; Structor AI places the notes whose trade is clear (after the read, or when asked), a person can send them back, and their corrections teach it");

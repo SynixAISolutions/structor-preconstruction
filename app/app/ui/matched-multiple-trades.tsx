@@ -4,11 +4,13 @@ import { useEffect, useState } from "react";
 import { Check, Eye, RotateCcw, Sparkles, X } from "lucide-react";
 import { Button, Empty, Modal, Panel } from "./shared";
 import { StoredPage } from "./project-file-viewer";
-import { AI_REFERENCES_KEY, type AiReferences } from "../../lib/sheet-reference-client";
-import { chooseAll, choiceRun, matchKey, sameNotes, unsettle, type MultiMatch, type Settled } from "../../lib/multiple-trades";
+import { AI_REFERENCES_KEY, placeWaitingNotes, type AiReferences } from "../../lib/sheet-reference-client";
+import { chooseAll, choiceRun, matchKey, placeSettled, sameNotes, settledRun, unsettle, type MultiMatch, type Settled } from "../../lib/multiple-trades";
 import { readPageTextBoxes, useProjectDocuments } from "../../lib/project-files-client";
 import { findOnSheet, type Box } from "../../lib/text-anchor";
-import { useLocalDraft } from "../../lib/use-local-draft";
+import { readDraft, useLocalDraft } from "../../lib/use-local-draft";
+import { useActiveProject } from "../../lib/project-scope";
+import { dollars } from "../../lib/ai-cost";
 import type { RunInput } from "../../lib/extraction";
 import type { TradePackage } from "../../lib/procurement";
 import type { StoredDocument } from "../../lib/project-files";
@@ -33,6 +35,32 @@ export function MatchedMultipleTrades({ packages, addLines, notify }: { packages
   const waiting = saved?.multiple ?? [];
   const notes = sameNotes(waiting);
   const placed = sameNotes(saved?.settled ?? []);
+  const projectId = useActiveProject();
+  const [placing, setPlacing] = useState(false);
+  const documentOf = (docId: string) => { const doc = documents.find(d => d.id === docId); return doc && { name: doc.name, pages: doc.pageCount }; };
+  // Notes a person sent back from Structor AI's placements are theirs to choose.
+  const forAi = waiting.filter(m => !m.ai).length;
+
+  /** Structor AI places the waiting notes it can (a read made before it placed notes itself); each goes to its trades' bid forms for approval. */
+  async function letAiPlace() {
+    if (placing) return;
+    setPlacing(true);
+    try {
+      const { placed: answers, cost, failed } = await placeWaitingNotes(projectId, packages.map(p => ({ id: p.id, name: p.name, code: p.code })));
+      // Only notes still waiting: one a person placed meanwhile stays as they placed it.
+      const still = new Set((readDraft<AiReferences | null>(projectId, AI_REFERENCES_KEY, null)?.multiple ?? []).map(matchKey));
+      const sure = answers.filter(s => still.has(matchKey(s)));
+      const run = settledRun(sure.filter(s => s.trades.length), documentOf);
+      if (run) { const message = addLines(run); if (message) { notify(message); return; } }
+      setSaved(current => current ? placeSettled(current, sure) : current);
+      const notes = sameNotes(sure).length, left = sameNotes((saved?.multiple ?? []).filter(m => !sure.some(s => matchKey(s) === matchKey(m)))).length;
+      notify(`${notes ? `Structor AI placed ${notes} note${notes === 1 ? "" : "s"}` : "Structor AI placed no notes"}${cost ? ` for ${dollars(cost)}` : ""}; ${left} wait for you.${failed.length ? ` ${failed[0]}` : ""}`);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Structor AI couldn't place the notes.");
+    } finally {
+      setPlacing(false);
+    }
+  }
 
   function change(group: Settled[]) {
     if (!saved) return;
@@ -50,11 +78,14 @@ export function MatchedMultipleTrades({ packages, addLines, notify }: { packages
     notify(trades.length ? `Added to ${trades.map(id => names.get(id)).join(" and ")}${where} for approval.` : "Left out. It isn't any trade's work.");
   }
 
-  return <Panel title="Matched multiple trades" subtitle="Notes on the drawings that fit more than one trade. Choose where each belongs; a note printed on several sheets is chosen once." className="proc-scope-panel multi-trades">
+  return <Panel title="Matched multiple trades" subtitle="Notes on the drawings that fit more than one trade. Choose where each belongs; a note printed on several sheets is chosen once. Structor AI can place the ones whose trade is clear and add them to those bid forms for approval." className="proc-scope-panel multi-trades">
     {!saved ? <Empty title="The drawings haven't been read yet" description="After every sheet is read, notes that fit more than one trade wait here for you."/>
       : !waiting.length ? <Empty title="Nothing to choose" description={saved.partial ? "Sheets are still being read. Notes that fit more than one trade will show here." : placed.length ? "Structor AI placed every note that fit more than one trade. Its placements are listed below." : "Every note on the drawings went to one trade."}/>
       : <div className="multi-trades-list">
-        <p className="multi-trades-count" role="status">{notes.length} note{notes.length === 1 ? "" : "s"} to place, printed {waiting.length} time{waiting.length === 1 ? "" : "s"}{saved.partial ? " so far" : ""}</p>
+        <div className="multi-trades-head">
+          <p className="multi-trades-count" role="status">{notes.length} note{notes.length === 1 ? "" : "s"} to place, printed {waiting.length} time{waiting.length === 1 ? "" : "s"}{saved.partial ? " so far" : ""}</p>
+          {forAi > 0 && !saved.partial && <Button disabled={placing} onClick={() => void letAiPlace()}><Sparkles size={14}/>{placing ? "Structor AI is placing them…" : "Let Structor AI place them"}</Button>}
+        </div>
         {notes.map(group => {
           const first = group[0], trades = first.ids.filter(id => names.has(id));
           return <article key={matchKey(first)} className="multi-trades-note">

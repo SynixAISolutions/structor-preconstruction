@@ -15,3 +15,4 @@
 .multi-trades-settled { margin-top: 16px; border-top: 1px solid var(--line, #e5e7eb); padding-top: 12px; }
 .multi-trades-settled > summary { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 13px; font-weight: 600; margin-bottom: 12px; }
 .multi-trades-placed { align-self: center; margin-right: 6px; font-size: 13px; color: var(--muted, #6b7280); }
+.multi-trades-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }

@@ -101,6 +101,50 @@ function sheetLayout(docs: StoredDocument[]) {
   };
 }
 
+type SettleContext = { packages: { id: string; name: string; code: string }[]; split: string; lessons: string; examples: string[] };
+
+/**
+ * Structor AI places the waiting notes it can (lib/multiple-trades), PARALLEL_REFERENCES requests at a time. `onBatch`
+ * gets each request's placements and cost as it comes (none for a request that failed). Returns why requests failed:
+ * their notes wait for a person, as before.
+ */
+async function settleWaiting(waiting: MultiMatch[], context: SettleContext, signal: AbortSignal | undefined, onBatch: (placed: Settled[], cost: number) => void): Promise<string[]> {
+  const batches = settleBatches(waiting), failed: string[] = [];
+  const { packages, split, lessons, examples } = context;
+  await Promise.all(Array.from({ length: Math.min(PARALLEL_REFERENCES, batches.length) }, async () => {
+    for (let batch = batches.shift(); batch && !signal?.aborted; batch = batches.shift()) {
+      try {
+        const answer = await inAiPool(() => aiJob<SettleAnswer & { cost?: number | null }>("settle-notes", { packages, notes: batch.notes, ...(split ? { split } : {}), ...(lessons ? { lessons } : {}), ...(examples.length ? { examples } : {}) }, signal));
+        onBatch(settledFrom(batch, answer), answer.cost ?? 0);
+      } catch (error) {
+        if (signal?.aborted) break;
+        failed.push(`Placing notes that fit several trades: ${error instanceof Error ? error.message : "the request failed"}. They wait for you in Scopes & bid forms.`);
+        onBatch([], 0);
+      }
+    }
+  }));
+  return failed;
+}
+
+/**
+ * Structor AI places the notes waiting under Matched multiple trades that it can, when asked to after the read (a read
+ * made before it placed notes itself). A note a person sent back to choose is left to them. Returns its placements, for
+ * the caller to save (lib/multiple-trades placeSettled) and add to the bid forms (settledRun), with the cost.
+ */
+export async function placeWaitingNotes(projectId: string, packages: { id: string; name: string; code: string }[], signal?: AbortSignal): Promise<{ placed: Settled[]; cost: number; failed: string[] }> {
+  const saved = readDraft<AiReferences | null>(projectId, AI_REFERENCES_KEY, null);
+  const waiting = (saved?.multiple ?? []).filter(m => !m.ai);
+  if (!waiting.length) return { placed: [], cost: 0, failed: [] };
+  const memory = await memoryForScan(projectId).catch(() => null);
+  const split = memory && !memory.error ? planMemory(memory.entries, projectId) : "";
+  const lessons = memory && !memory.error ? sortingLessons(memory.entries, projectId, SHEET_REFERENCE_LIMITS.lessons) : "";
+  const examples = choiceExamples(saved?.choices ?? [], new Map(packages.map(p => [p.id, p.name])));
+  const placed: Settled[] = [];
+  let cost = 0;
+  const failed = await settleWaiting(waiting, { packages: packages.map(({ id, name, code }) => ({ id, name, code })), split, lessons, examples }, signal, (batch, spent) => { placed.push(...batch); cost += spent; });
+  return { placed, cost, failed };
+}
+
 /** Reads every sheet with printed text and saves what the AI found; `key` names this set of sheets. */
 export async function findReferencesWithAi(projectId: string, key: string, sheets: SheetText[], packages: Pkg[]): Promise<void> {
   if (snapshot.running || !packages.length) return;
@@ -204,26 +248,16 @@ export async function findReferencesWithAi(projectId: string, key: string, sheet
   // Structor AI places the notes that fit several trades when it is sure of their trade (lib/multiple-trades); the others
   // wait for a person. A request that fails leaves its notes waiting, as before.
   if (model && !signal.aborted && multiple.length) {
-    const names = new Map(packages.map(p => [p.id, p.name]));
-    const examples = choiceExamples(readDraft<AiReferences | null>(projectId, AI_REFERENCES_KEY, null)?.choices ?? previous?.choices ?? [], names);
-    const batches = settleBatches(multiple);
-    set({ total: snapshot.total + batches.length });
-    await Promise.all(Array.from({ length: Math.min(PARALLEL_REFERENCES, batches.length) }, async () => {
-      for (let batch = batches.shift(); batch && !signal.aborted; batch = batches.shift()) {
-        try {
-          const answer = await inAiPool(() => aiJob<SettleAnswer & { cost?: number | null }>("settle-notes", { packages: input.packages.map(({ id, name, code }) => ({ id, name, code })), notes: batch.notes, ...(split ? { split } : {}), ...(lessons ? { lessons } : {}), ...(examples.length ? { examples } : {}) }, signal));
-          set({ cost: snapshot.cost + (answer.cost ?? 0) });
-          const sure = settledFrom(batch, answer).filter(s => !chosen[matchKey(s)]), keys = new Set(sure.map(matchKey));
-          for (let i = multiple.length - 1; i >= 0; i--) if (keys.has(matchKey(multiple[i]))) multiple.splice(i, 1);
-          for (const s of sure) for (const id of s.trades) addTo(id, s);
-          settled.push(...sure);
-        } catch (error) {
-          if (signal.aborted) break;
-          failed.push(`Placing notes that fit several trades: ${error instanceof Error ? error.message : "the request failed"}. They wait for you in Scopes & bid forms.`);
-        }
-        set({ done: snapshot.done + 1, failed: [...failed] });
-      }
+    const examples = choiceExamples(readDraft<AiReferences | null>(projectId, AI_REFERENCES_KEY, null)?.choices ?? previous?.choices ?? [], new Map(packages.map(p => [p.id, p.name])));
+    set({ total: snapshot.total + settleBatches(multiple).length });
+    failed.push(...await settleWaiting(multiple, { packages: input.packages.map(({ id, name, code }) => ({ id, name, code })), split, lessons, examples }, signal, (placed, cost) => {
+      const sure = placed.filter(s => !chosen[matchKey(s)]), keys = new Set(sure.map(matchKey));
+      for (let i = multiple.length - 1; i >= 0; i--) if (keys.has(matchKey(multiple[i]))) multiple.splice(i, 1);
+      for (const s of sure) for (const id of s.trades) addTo(id, s);
+      settled.push(...sure);
+      set({ cost: snapshot.cost + cost, done: snapshot.done + 1 });
     }));
+    set({ failed: [...failed] });
   }
   // A stopped pass keeps what it read, marked partial; the sheets it didn't reach keep the last pass's lines.
   if (model && !save(signal.aborted)) failed.push("The results could not be saved in this browser (storage is full).");
