@@ -24,6 +24,8 @@ import { NO_COUNTS, type TradeCounts } from "./run-time-left";
 import { checkScheduleTags, dropBorrowedTags, isFinishSchedule, leaveOthersItems, type ReadPage, type ScheduleSheet, type TagOwner } from "./finish-schedule";
 import { lineCheckDrafts, planLineCheck, type CheckPage, type ExistingLine, type MemoryLine } from "./memory-check";
 import { greenBrief, greenFor, greenNote } from "./green-sections";
+import { pageFurniture, paragraphBatches, specParagraphs } from "./spec-paragraphs";
+import { readSpecParagraphs } from "./spec-paragraphs-client";
 
 /** `counts` says how far the reading is in requests and sheets, for the automatic run's time left (lib/run-time-left). */
 export type TradeReadProgress = { note: string; done: number; total: number; counts: TradeCounts };
@@ -102,40 +104,63 @@ export async function readTradeScope(args: {
   async function readSpecification(): Promise<ScopeRunResult | null> {
     let outcome: ScopeRunResult | null = null, greenRun: ScopeRunResult | null = null;
     // One reading per volume, so every finding cites the file its words are in: the trade's own sections, then the
-    // green-building sections with their brief, for its own part of them (lib/green-sections).
+    // green-building sections with their brief, for its own part of them (lib/green-sections). A section whose text has
+    // its numbered paragraphs is read paragraph by paragraph, every paragraph decided (lib/spec-paragraphs: the same
+    // requirements come out every run); one that hasn't (a scan without numbering) is read a few pages at a time, as before.
     const inVolumes = (list: VolumeSection[], brief?: string) => Promise.all([...Map.groupBy(list, s => s.doc.id).values()].map(async group => {
       const doc = group[0].doc;
       const text = await readStoredText(doc, { first: Math.min(...group.map(s => s.first)), last: Math.max(...group.map(s => s.last)) });
       const sections: ManualSection[] = group.map(s => ({ section: s.section, title: s.title, firstPage: s.first, lastPage: s.last, pages: text.filter(p => p.page >= s.first && p.page <= s.last && p.text.trim()) })).filter(s => s.pages.length);
-      return { doc, sections, chunks: sections.reduce((n, s) => n + chunkPages(s.pages).length, 0), brief };
+      // The architect's and project's lines on every page of the volume, and each section's own header lines.
+      const furniture = pageFurniture(text.filter(p => p.text.trim()));
+      const split = sections.map(s => ({ s, paragraphs: specParagraphs(s.pages, new Set([...furniture, ...pageFurniture(s.pages)]), s.section) }));
+      const byParagraph = split.filter(x => x.paragraphs.length).map(x => ({ section: x.s.section, title: x.s.title, paragraphs: x.paragraphs }));
+      const asBefore = split.filter(x => !x.paragraphs.length).map(x => x.s);
+      const chunks = byParagraph.reduce((n, s) => n + paragraphBatches(s.paragraphs).length, 0) + asBefore.reduce((n, s) => n + chunkPages(s.pages).length, 0);
+      return { doc, sections, byParagraph, asBefore, chunks, brief };
     }));
     const volumes = (await Promise.all([inVolumes(stored), inVolumes(green, greenBrief(pkg.name))])).flat();
     for (const { doc, sections } of volumes) for (const s of sections) for (const p of s.pages) {
       readPages.push({ document: doc.name, page: p.page, text: p.text });
       checkPages.push({ document: doc.name, page: p.page, text: p.text, where: s.section, sheet: null });
     }
-    const total = volumes.reduce((n, v) => n + v.chunks, 0);
+    let total = volumes.reduce((n, v) => n + v.chunks, 0);
     counts.parts = total;
-    let before = 0;
-    for (const { doc, sections, chunks, brief } of volumes) {
+    let before = 0, asBeforeRun: ScopeRunResult | null = null;
+    const mergeInto = (run: ScopeRunResult | null, read: ScopeRunResult) => run ? mergeRuns(run, read) : read;
+    for (const { doc, sections, byParagraph, asBefore, chunks, brief } of volumes) {
       if (!sections.length || signal.aborted) continue;
-      const read = await extractTradeScope({ pkg, manual: { name: doc.name, pageCount: doc.pageCount }, sections, brief, memory, signal, onProgress: done => { counts.partsDone = before + done; say("specification", `Reading part ${Math.min(before + done + 1, total)} of ${total}`); } });
-      before += chunks;
-      if (brief) greenRun = greenRun ? mergeRuns(greenRun, read) : read;
-      else outcome = outcome ? mergeRuns(outcome, read) : read;
+      const progress = (done: number) => { counts.partsDone = before + done; say("specification", `Reading part ${Math.min(before + done + 1, total)} of ${total}`); };
+      // Asking again about paragraphs an answer left undecided adds requests: the part count follows.
+      const asked = byParagraph.reduce((n, s) => n + paragraphBatches(s.paragraphs).length, 0);
+      let again = 0;
+      if (byParagraph.length && !signal.aborted) {
+        const read = await readSpecParagraphs({ pkg, document: { name: doc.name, pages: doc.pageCount }, sections: byParagraph, brief, memory, signal, onProgress: (done, requests) => {
+          if (requests - asked > again) { total += requests - asked - again; again = requests - asked; counts.parts = total; }
+          progress(done);
+        } });
+        if (brief) greenRun = mergeInto(greenRun, read); else outcome = mergeInto(outcome, read);
+      }
+      if (asBefore.length && !signal.aborted) {
+        const read = await extractTradeScope({ pkg, manual: { name: doc.name, pageCount: doc.pageCount }, sections: asBefore, brief, memory, signal, onProgress: done => progress(asked + again + done) });
+        if (brief) greenRun = mergeInto(greenRun, read); else asBeforeRun = mergeInto(asBeforeRun, read);
+      }
+      before += chunks + again;
     }
-    // One finding per paragraph → one line per thing the subcontractor prices. Specification findings
-    // only: drawing findings are already one per item, and their highlights point at their keys.
-    if (outcome && outcome.input.drafts.length > 12 && !signal.aborted) {
+    // Findings read a few pages at a time are merged into bid-form lines, one line per thing the subcontractor prices.
+    // Lines read paragraph by paragraph already are (every paragraph decided, a line for each priced item), and
+    // drawing findings are one per item, their highlights pointing at their keys.
+    if (asBeforeRun && asBeforeRun.input.drafts.length > 12 && !signal.aborted) {
       say("specification", "Writing bid-form lines…");
       try {
-        const lines = await consolidateScope(pkg.name, outcome.input.drafts, signal, Object.fromEntries(stored.map(s => [s.section, s.title])), (done, asked) => { counts.lines = asked; counts.linesDone = done; });
-        outcome.input = { ...outcome.input, drafts: lines.drafts };
-        if (lines.merged) outcome.dropped.push({ what: `${lines.merged} paragraph findings`, reason: `Merged into ${lines.drafts.filter(d => d.kind === "scope").length} bid-form lines${lines.dropped ? `; ${lines.dropped} judged boilerplate` : ""}.` });
+        const lines = await consolidateScope(pkg.name, asBeforeRun.input.drafts, signal, Object.fromEntries(stored.map(s => [s.section, s.title])), (done, asked) => { counts.lines = asked; counts.linesDone = done; });
+        asBeforeRun.input = { ...asBeforeRun.input, drafts: lines.drafts };
+        if (lines.merged) asBeforeRun.dropped.push({ what: `${lines.merged} paragraph findings`, reason: `Merged into ${lines.drafts.filter(d => d.kind === "scope").length} bid-form lines${lines.dropped ? `; ${lines.dropped} judged boilerplate` : ""}.` });
       } catch (error) {
-        outcome.dropped.push({ what: "Bid-form lines", reason: `Could not merge findings (${error instanceof Error ? error.message : "AI error"}); every paragraph finding is listed.` });
+        asBeforeRun.dropped.push({ what: "Bid-form lines", reason: `Could not merge findings (${error instanceof Error ? error.message : "AI error"}); every paragraph finding is listed.` });
       }
     }
+    if (asBeforeRun) outcome = mergeInto(outcome, asBeforeRun);
     // The green lines join after the trade's own as written: their brief already asks for one line per requirement, the
     // way Marcel's forms list them, so they aren't merged like paragraph findings (nine findings would become three
     // lines). A line repeating one of the trade's own is joined to it on the bid form (lib/same-work). Nothing in them for

@@ -4,6 +4,7 @@
 
 import { lessonsMessages, parseLessonsJob, screenLessons, type LessonsJob } from "./lessons";
 import { parseSettleJob, screenSettle, settleMessages, type SettleJob } from "./multiple-trades";
+import { paragraphMessages, parseParagraphJob, screenParagraphs, type ParagraphJob } from "./spec-paragraphs";
 import type { ClaudeEffort } from "./claude";
 import { AiJobError, quoteOnPage, type ChatMessage } from "./ai-jobs";
 import { CHECK_LIMITS, type LineFound } from "./memory-check";
@@ -984,4 +985,14 @@ const settleNotes = job({
   screen: screenSettle,
 });
 
-export const EXTRA_JOBS: Record<string, Job<any, any>> = { "settle-notes": settleNotes, "run-lessons": runLessons,"memory-check": memoryCheck, "drawing-notes": drawingNotes, "repeated-lines": repeatedLines, "title-block": titleBlock, "scope-consolidate": consolidate, "general-scope": generalScope, "revision-diff": revisionDiff, "submittal-requirements": submittalRequirements, assistant, "schedule-suggest": scheduleSuggest, "rfp-facts": rfpFacts, "rfp-requirements": rfpRequirements, "budget-lines": budgetLines, "estimate-draft": estimateDraft, "template-from-form": templateFromForm, "concept-comparables": conceptComparables, "plan-outline": planOutline, "plan-tags": planTags, "partition-types": partitionTypes, "wall-layers": wallLayers, "assembly-detail": assemblyDetail, "drawing-scale": drawingScale, "level-heights": levelHeightsJob, "referenced-documents": referencedDocuments, "scope-locate": scopeLocate, "contract-changes": contractChanges };
+// ── A specification section, paragraph by paragraph: every paragraph decided (lib/spec-paragraphs) ──
+
+const specParagraphsJob = job({
+  // Up to 60 paragraphs a request, each answered: room for every line and every id.
+  model: "deepseek-flash", maxTokens: 10000,
+  parse: (raw: unknown): ParagraphJob => parseParagraphJob(raw, fail),
+  messages: paragraphMessages,
+  screen: screenParagraphs,
+});
+
+export const EXTRA_JOBS: Record<string, Job<any, any>> = { "spec-paragraphs": specParagraphsJob, "settle-notes": settleNotes,"run-lessons": runLessons,"memory-check": memoryCheck, "drawing-notes": drawingNotes, "repeated-lines": repeatedLines, "title-block": titleBlock, "scope-consolidate": consolidate, "general-scope": generalScope, "revision-diff": revisionDiff, "submittal-requirements": submittalRequirements, assistant, "schedule-suggest": scheduleSuggest, "rfp-facts": rfpFacts, "rfp-requirements": rfpRequirements, "budget-lines": budgetLines, "estimate-draft": estimateDraft, "template-from-form": templateFromForm, "concept-comparables": conceptComparables, "plan-outline": planOutline, "plan-tags": planTags, "partition-types": partitionTypes, "wall-layers": wallLayers, "assembly-detail": assemblyDetail, "drawing-scale": drawingScale, "level-heights": levelHeightsJob, "referenced-documents": referencedDocuments, "scope-locate": scopeLocate, "contract-changes": contractChanges };
