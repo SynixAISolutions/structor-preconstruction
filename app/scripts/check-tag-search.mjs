@@ -59,6 +59,20 @@ assert.match(note.id, /^A1@A101@\d+,\d+$/, "a hit's id is its code, sheet and sp
 const room = S.findTags([box("OFFICE", 0.5, 0.5, 0.02), box("101", 0.505, 0.508, 0.01)], "A-101", new Set(["101"]), page);
 assert.equal(room[0].beside, "OFFICE", "a bare number printed under a word: a room tag");
 
+// What Whittier's real sheets taught (30 Nov): a drawing index, keynotes, title-block addresses and fire ratings aren't codes.
+const general = { sheet: "G-001", title: "COVER SHEET", discipline: "General" };
+const index = [box("A-012", 0.1, 0.1), box("PARTITION TYPES", 0.13, 0.1, 0.05), box("A-023", 0.1, 0.12), box("EXTERIOR ASSEMBLIES", 0.13, 0.12, 0.06), box("A-100", 0.1, 0.14), box("OVERALL PLANS", 0.13, 0.14, 0.05)];
+assert.deepEqual(S.readDefinitions(index, general), [], "a drawing index's sheet titles aren't legend headings");
+const ratings = [box("PARTITION TYPES", 0.3, 0.3, 0.05), box("A1", 0.3, 0.32), box("3-5/8 IN METAL STUDS, 5/8 GWB EACH SIDE", 0.32, 0.32, 0.1),
+  box("1", 0.3, 0.34), box("1 HOUR FIRE BARRIER", 0.32, 0.34, 0.06)];
+assert.deepEqual(S.readDefinitions(ratings, { sheet: "A-012", title: "PARTITION TYPES", discipline: "Architectural" }).map(d => d.code), ["A1"], "a fire rating keyed by a number is no wall type");
+const titleBlock = [box("WINDOW TYPES", 0.91, 0.3, 0.05), box("3340", 0.91, 0.32), box("NORTHHAMPTON ST, NW", 0.93, 0.32, 0.05)];
+assert.deepEqual(S.readDefinitions(titleBlock, { sheet: "A-604", title: "WINDOW TYPES", discipline: "Architectural" }), [], "nothing in the title block's strip is read");
+assert.equal(S.isTagCode("098129"), false, "a specification section is no tag");
+assert.equal(S.isTagCode("1001"), true);
+const indexDefs = [{ family: "wall", code: "A-023", key: S.codeKey("A-023"), sheet: "G-001", what: "", how: "legend" }, { family: "wall", code: "A1", key: "A1", sheet: "A-012", what: "", how: "legend" }];
+assert.deepEqual(S.notSheetNumbers(indexDefs, [{ sheet: "A-023" }, { sheet: "A-100" }]).map(d => d.code), ["A1"], "one of the set's sheet numbers is a sheet, not a code");
+
 // ── A drawing set, drawn ──
 const doc = await PDFDocument.create();
 const font = await doc.embedFont(StandardFonts.Helvetica);

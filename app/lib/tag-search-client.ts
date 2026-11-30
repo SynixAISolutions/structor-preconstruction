@@ -15,7 +15,7 @@ import type { SchematicModel } from "./schematic-model";
 import type { TextBox } from "./text-anchor";
 import { symbolsAround } from "./tag-symbols";
 import {
-  definitionFamilies, EMPTY_TAG_SEARCH, findTags, measureHits, mergeDefinitions, modelDefinitions, readDefinitions, sheetView, symbolTargets,
+  definitionFamilies, EMPTY_TAG_SEARCH, findTags, measureHits, mergeDefinitions, modelDefinitions, notSheetNumbers, readDefinitions, sheetView, symbolTargets,
   TAG_SEARCH_KEY, TAG_SEARCH_VERSION, tagRows, tagTextBoxes, verifyTags, withResult,
   type MeasuredHit, type PageSize, type TagDefinition, type TagSearchResult, type TagSearchState,
 } from "./tag-search";
@@ -95,7 +95,8 @@ async function runSearch(projectId: string, documents: StoredDocument[], signal:
   }
   const model = readDraft<SchematicModel | null>(projectId, "schematic-model", null);
   raw.push(...modelDefinitions(model?.partitionTypes, model?.partitionSheet));
-  const definitions = mergeDefinitions(raw);
+  // A sheet number read in a drawing index is a sheet, not a code (lib/tag-search notSheetNumbers).
+  const definitions = mergeDefinitions(notSheetNumbers(raw, register));
   const keys = new Set(definitions.map(d => d.key)), codes = [...new Set(definitions.map(d => squeeze(d.code)))];
 
   // 2. Every sheet whose text holds a code: where each is printed, and the symbol drawn around it.

@@ -51,7 +51,8 @@ const NOT_A_CODE = /^(TYPES?|MARKS?|NO|NUMBER|TAG|ID|SEE|ALL|AND|OR|THE|FOR|AT|T
 /** Whether a cell or label reads as a tag's code: a letter code only of one or two letters (door types A, B, AA; never a word). */
 export function isTagCode(text: string): boolean {
   const t = clean(text).trim();
-  if (!CODE.test(t) || NOT_A_CODE.test(t)) return false;
+  // Five digits or more is a specification section ("098129") or a zip code, never a tag.
+  if (!CODE.test(t) || NOT_A_CODE.test(t) || /^\d{5,}$/.test(t)) return false;
   return /\d/.test(t) || t.length <= 2;
 }
 
@@ -176,6 +177,14 @@ const CAPTION = /^(?:(WALL|PARTITION|WINDOW|DOOR|STOREFRONT|GLAZING|CURTAIN ?WAL
 const familyOfWord = (word: string | undefined): TagFamily | null =>
   !word ? null : /^(WALL|PARTITION)$/.test(word) ? "wall" : /^DOOR$/.test(word) ? "door" : /^(WINDOW|STOREFRONT|GLAZING|CURTAIN ?WALL)$/.test(word) ? "window" : null;
 const wordy = (s: string) => s.split(" ").filter(Boolean).length >= 2 || s.replace(/[^A-Z]/g, "").length >= 6;
+/** Left of this, 0 to 1 of the page's width: the title block's strip down the right edge is never read for codes. */
+const TITLE_BLOCK = 0.9;
+/**
+ * A legend or schedule row that names no type (Whittier, 30 Nov): a fire rating keyed by a number ("1 = 1 HOUR") in a
+ * partition legend, or a street address or phone number.
+ */
+const notAType = (family: TagFamily, what: string) => (family === "wall" && /^\d+\s*(HOURS?|HR\.?)\b/.test(clean(what).trim()))
+  || /\b\d+\s+[A-Z .]+\b(STREET|ST|AVENUE|AVE|ROAD|RD|BOULEVARD|BLVD|SUITE|PHONE)\b/.test(clean(what)) || /\b(PHONE|FAX|TEL)\b/.test(clean(what));
 /** A word, not a code: three letters or more, mostly letters ("OFFICE", "CORR."). */
 const wordLike = (s: string) => { const t = clean(s).trim(), letters = t.replace(/[^A-Z]/g, "").length; return letters >= 3 && letters >= 0.7 * t.replace(/[\s.]/g, "").length && !isTagCode(t); };
 
@@ -186,17 +195,22 @@ const wordLike = (s: string) => { const t = clean(s).trim(), letters = t.replace
  * family's heading. Nothing is read where the family isn't stated: an unlabelled column of numbers could be anything.
  */
 export function readDefinitions(boxes: readonly TextBox[], sheet: TagSheet): TagDefinition[] {
-  const all = boxes.filter(b => b.str.trim() && b.h > 0);
+  // The title block down the sheet's right edge holds addresses and phone numbers, never a legend (Whittier, 30 Nov: the
+  // consultants' street numbers were read as window types).
+  const all = boxes.filter(b => b.str.trim() && b.h > 0 && b.x + b.w / 2 < TITLE_BLOCK);
   const lines = linesOf(all).map(runsOf);
   const runs = lines.flat();
   const byTitle = definitionFamilies(sheet.title), dedicated = isDefinitionSheet(sheet.title);
-  // Family headings, and the other tables' headings ("HARDWARE SETS", "ROOM FINISH SCHEDULE"): a column under one of those
-  // isn't a tag's, whatever the sheet's title says.
-  const headings = runs.flatMap(run => {
+  // Family headings, and the other tables' headings ("HARDWARE SETS", "ROOM FINISH SCHEDULE", "KEYNOTES-NEW WORK"): a column
+  // under one of those isn't a tag's, whatever the sheet's title says. A family heading with a code just left of it is a row
+  // of a drawing index ("A-012 PARTITION TYPES" on the cover sheet), not a legend's heading.
+  const headings = lines.flatMap(line => line.flatMap((run, i): { run: Run; family: TagFamily | null }[] => {
     const text = run.text.replace(/:$/, "").trim();
-    const family = TAG_FAMILIES.find(f => FAMILY_HEADINGS[f].test(text)) ?? (text.length <= 40 && /\b(SCHEDULES?|SETS?|TYPES|LEGENDS?|KEY|ABBREVIATIONS|NOTES)$/.test(text) ? null : undefined);
-    return family !== undefined ? [{ run, family }] : [];
-  });
+    const listed = i > 0 && isTagCode(bare(line[i - 1].text)) && run.area[0] - (line[i - 1].area[0] + line[i - 1].area[2]) < 0.1;
+    const family = TAG_FAMILIES.find(f => FAMILY_HEADINGS[f].test(text));
+    if (family) return listed ? [] : [{ run, family }];
+    return text.length <= 40 && /\b(SCHEDULES?|SETS?|TYPES|LEGENDS?|KEY|ABBREVIATIONS|NOTES|KEY ?NOTES)\b/.test(text) && !/\d{2}/.test(text) ? [{ run, family: null }] : [];
+  }));
   /**
    * The family of the heading over a point (the nearest above, within `reach` of the page's height), else, with `byName`, the
    * one family the sheet's title names. A caption on a plan ("WALL TYPE A1" written at a wall) is a use, so it needs a heading.
@@ -244,7 +258,10 @@ export function readDefinitions(boxes: readonly TextBox[], sheet: TagSheet): Tag
     }
     if (!cells.length) continue;
     const table = unionArea([run.area, ...cells.flatMap(c => [boxArea(c), ...rowOf(c).map(boxArea)])]);
-    for (const cell of cells) add(family, cell.str, "schedule", rowOf(cell).map(b => b.str.trim()).join(" "), table, kind);
+    for (const cell of cells) {
+      const what = rowOf(cell).map(b => b.str.trim()).join(" ");
+      if (!notAType(family, what)) add(family, cell.str, "schedule", what, table, kind);
+    }
   }
 
   // Captions: "TYPE A1" over a type's drawing, the words under it describing it. "TYPE X" and "TYPE C" in a wall legend are
@@ -277,7 +294,7 @@ export function readDefinitions(boxes: readonly TextBox[], sheet: TagSheet): Tag
       if (!token || (rest && !/^\s/.test(rest)) || /^\s*[=:–-]/.test(rest)) continue;
       const after = line.slice(at + 1).filter(r => r.area[0] - (first.area[0] + first.area[2]) < 0.3);
       const description = rest.trim() ? rest.trim() : after.find(r => r.area[0] - (first.area[0] + first.area[2]) < 0.25)?.text ?? "";
-      if (!wordy(description) || !isTagCode(token) || /^(NOTE|SEE)\b/.test(description) || /^[=:–-]/.test(description)) continue;
+      if (!wordy(description) || !isTagCode(token) || /^(NOTE|SEE)\b/.test(description) || /^[=:–-]/.test(description) || notAType(family, description)) continue;
       add(family, token, "legend", description, unionArea([first.area, ...after.map(r => r.area)]), family === "door" ? "type" : undefined);
       rows.push(first.area, ...after.map(r => r.area));
     }
@@ -290,6 +307,15 @@ export function readDefinitions(boxes: readonly TextBox[], sheet: TagSheet): Tag
 export function modelDefinitions(types: { tag: string; description?: string; source?: { sheet?: string } }[] | undefined, partitionSheet = ""): TagDefinition[] {
   return (types ?? []).filter(t => isTagCode(t.tag)).map(t => ({ family: "wall" as const, code: clean(t.tag).trim(), key: codeKey(t.tag), sheet: t.source?.sheet || partitionSheet, what: (t.description ?? "").slice(0, 120), how: "model" as const }));
 }
+
+/**
+ * The codes that aren't one of the set's own sheet numbers: a drawing index lists sheets with their titles, and "A-023
+ * EXTERIOR ASSEMBLIES" read as a legend row is a sheet, not a wall type (Whittier's cover sheet, 30 Nov: 57 of them).
+ */
+export const notSheetNumbers = (all: TagDefinition[], sheets: Pick<TagSheet, "sheet">[]): TagDefinition[] => {
+  const numbers = new Set(sheets.map(s => codeKey(s.sheet)));
+  return all.filter(d => !numbers.has(d.key));
+};
 
 /** One definition per family and code: a schedule's over a caption's over a legend's over the model's. */
 export function mergeDefinitions(all: TagDefinition[]): TagDefinition[] {
