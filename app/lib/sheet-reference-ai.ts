@@ -116,7 +116,7 @@ export function screenSheetReferences(output: unknown, job: SheetReferenceJob): 
 
 export async function sheetReferencesJob(raw: unknown, key: string, signal: AbortSignal, env?: Record<string, string | undefined>) {
   const job = parseSheetReferenceJob(raw);
-  // Four sheets of every note can run long (a demolition keynote sheet holds 60): room for the whole answer.
+  // Every note on a sheet can run long (a demolition keynote sheet holds 60), with the thought before it: room for the whole answer.
   const { output, model, cost } = await readJson(sheetReferenceMessages(job), { deepseekKey: key, model: textModel(), maxTokens: 16_000, budgetMs: AI_BUDGET_MS, signal, env, effort: SHEET_REFERENCE_EFFORT });
   return Response.json({ model, cost: cost ?? null, ...screenSheetReferences(output, job) });
 }

@@ -12,3 +12,6 @@
 .multi-trades-sheet-view { position: relative; }
 .multi-trades-sheet-view img { display: block; width: 100%; height: auto; }
 .multi-trades-mark { position: absolute; pointer-events: none; border: 2px solid #e27f4b; background: #e27f4b22; border-radius: 3px; }
+.multi-trades-settled { margin-top: 16px; border-top: 1px solid var(--line, #e5e7eb); padding-top: 12px; }
+.multi-trades-settled > summary { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 13px; font-weight: 600; margin-bottom: 12px; }
+.multi-trades-placed { align-self: center; margin-right: 6px; font-size: 13px; color: var(--muted, #6b7280); }

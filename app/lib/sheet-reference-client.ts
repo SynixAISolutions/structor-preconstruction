@@ -21,15 +21,17 @@ import { memoryForScan } from "./memory-client";
 import { planMemory, sortingLessons } from "./memory";
 import { sheetBlocks } from "./sheet-blocks";
 import { renameDemoNames } from "./demo-names";
-import { chooseTrades, matchKey, splitMultiple, type Choice, type MultiMatch, type TradeChoices } from "./multiple-trades";
+import { chooseTrades, choiceExamples, matchKey, settleBatches, settledFrom, splitMultiple, type Choice, type MultiMatch, type SettleAnswer, type Settled, type TradeChoices } from "./multiple-trades";
+import { aiJob } from "./ai-more-client";
 
 export const AI_REFERENCES_KEY = "drawing-references-ai";
 /**
  * One AI pass over a project's sheets. `key` names the sheets it read; `packages` the packages it looked for.
- * `multiple`: notes it gave to several trades, waiting for a person; `chosen`: what people chose for such notes, kept
+ * `multiple`: notes it gave to several trades, waiting for a person; `settled`: such notes Structor AI was sure of and
+ * placed itself (lib/multiple-trades), already in their trades' lines; `chosen`: what people chose for such notes, kept
  * from pass to pass. `partial`: the pass is still reading, or was stopped; sheets it hasn't read keep the last pass's lines.
  */
-export type AiReferences = { key: string; model: string; at: string; packages: string[]; refs: Record<string, DrawingReference[]>; read: number; failed: string[]; cost?: number; multiple?: MultiMatch[]; chosen?: TradeChoices; choices?: Choice[]; partial?: boolean };
+export type AiReferences = { key: string; model: string; at: string; packages: string[]; refs: Record<string, DrawingReference[]>; read: number; failed: string[]; cost?: number; multiple?: MultiMatch[]; settled?: Settled[]; chosen?: TradeChoices; choices?: Choice[]; partial?: boolean };
 
 /** `cost`: dollars the run's Claude requests have cost so far (lib/ai-cost), 0 on DeepSeek. */
 export type ReferenceRun = { running: boolean; projectId: string; done: number; total: number; failed: string[]; cost: number };
@@ -124,6 +126,12 @@ export async function findReferencesWithAi(projectId: string, key: string, sheet
   const input = { packages: packages.map(p => ({ id: p.id, name: p.name, code: p.code, sections: p.sections })), ...(split ? { split } : {}), ...(lessons ? { lessons } : {}) };
   const order = new Map(sheets.map((s, i) => [`${s.docId}:${s.page}`, i]));
   const byOrder = (a: { docId: string; page: number }, b: { docId: string; page: number }) => (order.get(`${a.docId}:${a.page}`) ?? 0) - (order.get(`${b.docId}:${b.page}`) ?? 0);
+  /** A waiting note placed in a trade: one of its lines on the note's sheet. */
+  const addTo = (id: string, m: MultiMatch) => {
+    const list = found.get(id), there = list?.find(r => r.docId === m.docId && r.page === m.page);
+    if (there) there.lines = [...there.lines, m.line];
+    else list?.push({ docId: m.docId, page: m.page, sheet: m.sheet, title: m.title, discipline: m.discipline, lines: [m.line] });
+  };
   /** Trades people chose for waiting notes while this pass read (Scopes & bid forms): followed, never saved over. */
   const adoptChoices = (latest: AiReferences | null) => {
     for (const [k, ids] of Object.entries(latest?.chosen ?? {})) {
@@ -131,14 +139,18 @@ export async function findReferencesWithAi(projectId: string, key: string, sheet
       chosen[k] = ids;
       for (const m of multiple.filter(m => matchKey(m) === k)) {
         multiple.splice(multiple.indexOf(m), 1);
-        for (const id of ids) {
-          const list = found.get(id), there = list?.find(r => r.docId === m.docId && r.page === m.page);
-          if (there) there.lines = [...there.lines, m.line];
-          else list?.push({ docId: m.docId, page: m.page, sheet: m.sheet, title: m.title, discipline: m.discipline, lines: [m.line] });
-        }
+        for (const id of ids) addTo(id, m);
+      }
+      // A note Structor AI had just placed: the person's choice replaces its placement.
+      for (const s of settled.filter(s => matchKey(s) === k)) {
+        settled.splice(settled.indexOf(s), 1);
+        for (const id of s.trades) { const there = found.get(id)?.find(r => r.docId === s.docId && r.page === s.page); if (there) there.lines = there.lines.filter(l => l !== s.line); }
+        for (const id of ids) addTo(id, s);
       }
     }
   };
+  /** Notes that fit several trades and Structor AI placed itself, this pass. */
+  const settled: Settled[] = [];
   /**
    * The pass as saved: while it reads, the sheets it hasn't read yet keep what the saved copy has for them (the last
    * pass's lines, with any trade chosen since), so Drawing Flip shows the new lines as they come and loses nothing.
@@ -150,8 +162,9 @@ export async function findReferencesWithAi(projectId: string, key: string, sheet
     const unread = (r: { docId: string; page: number }) => !read.has(`${r.docId}:${r.page}`);
     const refs = Object.fromEntries(packages.map(p => [p.id, [...(found.get(p.id) ?? []), ...(last?.refs[p.id] ?? []).filter(unread)].sort(byOrder)]));
     const waiting = [...multiple, ...(last?.multiple ?? []).filter(m => unread(m) && !chosen[matchKey(m)])].sort(byOrder);
+    const placed = [...settled, ...(last?.settled ?? []).filter(unread)].filter(s => !chosen[matchKey(s)]).sort(byOrder);
     const choices = latest?.choices ?? previous?.choices;
-    return { key, model, at: new Date().toISOString(), packages: packages.map(p => p.id), refs, multiple: waiting, chosen, ...(choices ? { choices } : {}), read: read.size, failed: [...failed], cost: snapshot.cost, ...(partial ? { partial: true } : {}) };
+    return { key, model, at: new Date().toISOString(), packages: packages.map(p => p.id), refs, multiple: waiting, settled: placed, chosen, ...(choices ? { choices } : {}), read: read.size, failed: [...failed], cost: snapshot.cost, ...(partial ? { partial: true } : {}) };
   };
   const save = (partial: boolean): boolean => {
     try { writeDraft<AiReferences>(projectId, AI_REFERENCES_KEY, result(partial)); lastSave = Date.now(); return true; } catch { return false; }
@@ -188,6 +201,30 @@ export async function findReferencesWithAi(projectId: string, key: string, sheet
     }
   }));
   await layout.keep();
+  // Structor AI places the notes that fit several trades when it is sure of their trade (lib/multiple-trades); the others
+  // wait for a person. A request that fails leaves its notes waiting, as before.
+  if (model && !signal.aborted && multiple.length) {
+    const names = new Map(packages.map(p => [p.id, p.name]));
+    const examples = choiceExamples(readDraft<AiReferences | null>(projectId, AI_REFERENCES_KEY, null)?.choices ?? previous?.choices ?? [], names);
+    const batches = settleBatches(multiple);
+    set({ total: snapshot.total + batches.length });
+    await Promise.all(Array.from({ length: Math.min(PARALLEL_REFERENCES, batches.length) }, async () => {
+      for (let batch = batches.shift(); batch && !signal.aborted; batch = batches.shift()) {
+        try {
+          const answer = await inAiPool(() => aiJob<SettleAnswer & { cost?: number | null }>("settle-notes", { packages: input.packages.map(({ id, name, code }) => ({ id, name, code })), notes: batch.notes, ...(split ? { split } : {}), ...(lessons ? { lessons } : {}), ...(examples.length ? { examples } : {}) }, signal));
+          set({ cost: snapshot.cost + (answer.cost ?? 0) });
+          const sure = settledFrom(batch, answer).filter(s => !chosen[matchKey(s)]), keys = new Set(sure.map(matchKey));
+          for (let i = multiple.length - 1; i >= 0; i--) if (keys.has(matchKey(multiple[i]))) multiple.splice(i, 1);
+          for (const s of sure) for (const id of s.trades) addTo(id, s);
+          settled.push(...sure);
+        } catch (error) {
+          if (signal.aborted) break;
+          failed.push(`Placing notes that fit several trades: ${error instanceof Error ? error.message : "the request failed"}. They wait for you in Scopes & bid forms.`);
+        }
+        set({ done: snapshot.done + 1, failed: [...failed] });
+      }
+    }));
+  }
   // A stopped pass keeps what it read, marked partial; the sheets it didn't reach keep the last pass's lines.
   if (model && !save(signal.aborted)) failed.push("The results could not be saved in this browser (storage is full).");
   controller = null;
@@ -211,7 +248,9 @@ export function combineReferences(saved: AiReferences, fromId: string, toId: str
   }
   const docs = [...new Set([...bySheet.values()].map(r => r.docId))];
   const sheets = [...bySheet.values()].sort((a, b) => docs.indexOf(a.docId) - docs.indexOf(b.docId) || a.page - b.page);
-  let next: AiReferences = { ...saved, packages, refs: { ...refs, [toId]: sheets }, multiple: (saved.multiple ?? []).map(m => m.ids.includes(fromId) ? { ...m, ids: [...new Set(m.ids.map(id => id === fromId ? toId : id))] } : m) };
+  const swap = (ids: string[]) => [...new Set(ids.map(id => id === fromId ? toId : id))];
+  let next: AiReferences = { ...saved, packages, refs: { ...refs, [toId]: sheets }, multiple: (saved.multiple ?? []).map(m => m.ids.includes(fromId) ? { ...m, ids: swap(m.ids) } : m),
+    ...(saved.settled ? { settled: saved.settled.map(s => ({ ...s, ids: swap(s.ids), trades: swap(s.trades) })) } : {}) };
   for (const m of (next.multiple ?? []).filter(m => m.ids.length < 2)) next = chooseTrades(next, matchKey(m), m.ids);
   return next;
 }

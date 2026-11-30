@@ -14,7 +14,8 @@ import { quoteOnPage } from "./ai-jobs";
 /** `discipline`: the sheet's, from the drawing register ("Architectural demolition"). */
 export type TradeNote<D> = { doc: D; page: number; sheet: string; title: string; discipline?: string; lines: string[] };
 /** The notes a request carries: a few dozen sheets' worth. */
-export const DRAWING_NOTES_LIMITS = { sheets: 25, chars: 30_000, existing: 150, findings: 60 };
+// Up to 120 lines a request, one per note, so a request carries about a hundred notes (30 Nov: one line per note).
+export const DRAWING_NOTES_LIMITS = { sheets: 25, chars: 12_000, existing: 150, findings: 120 };
 
 /**
  * The notes the read of every sheet (`read`, saved as "drawing-references-ai") sorted to `packageId`, on the sheets as

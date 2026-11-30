@@ -30,6 +30,8 @@ export type AutoRun = {
   fullCost?: number;
   /** Notes the read of every sheet matched to more than one trade, waiting for a person to choose (lib/multiple-trades). */
   multiple?: number;
+  /** Such notes Structor AI was sure of and placed itself (lib/multiple-trades settleBatches). */
+  settled?: number;
   /** The estimator chose Read every trade after the run set the bid packages only: it reads every trade whatever the
    * estimate, also when it picks up again after a closed tab. */
   readAll?: boolean;
@@ -197,6 +199,7 @@ export function runSummary(run: AutoRun): string {
   return [
     run.update?.scanned ? `Scanned specification pages: ${plural(run.update.sections.length, "new section")} read` : run.update ? `Revision: ${plural(run.update.sheets.length, "changed sheet")} and ${plural(run.update.sections.length, "changed section")} read again` : "",
     run.scopesLater ? `Bid packages set; reading every trade would cost about ${dollars(run.fullCost ?? 0)}, so it waits for you: choose Read every trade in Project files, or pick trades in Write scopes with AI` : run.added ? `${plural(run.added, "scope item")} added to ${plural(scoped, "trade")} for approval` : "No new scope items",
+    run.settled ? `Structor AI placed ${plural(run.settled, "note")} that matched more than one trade` : "",
     run.multiple ? `${plural(run.multiple, "note")} matched more than one trade: choose their trade in Scopes & bid forms` : "",
     run.newTrades.length ? `${plural(run.newTrades.length, "new bid package")}` : "",
     run.packagesBy && !run.packagesBy.startsWith("AI ") ? run.packagesBy : "",

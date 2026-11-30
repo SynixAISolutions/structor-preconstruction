@@ -423,7 +423,9 @@ async function start(projectId: string, documents: StoredDocument[], target: { k
     if (!searchable) void ocr.then(() => { if (run.status === "running") { run = { ...run, stage: "Finding every package on the drawings" }; save(run); } });
     await references;
     // Notes that fit more than one trade wait for a person in Scopes & bid forms (lib/multiple-trades): the run says how many.
-    run = { ...run, multiple: readDraft<AiReferences | null>(projectId, AI_REFERENCES_KEY, null)?.multiple?.length ?? 0 };
+    // Structor AI placed the ones it was sure of itself; the run says how many of each.
+    const sheetRead = readDraft<AiReferences | null>(projectId, AI_REFERENCES_KEY, null);
+    run = { ...run, multiple: sheetRead?.multiple?.length ?? 0, settled: sheetRead?.settled?.length ?? 0 };
   }
 
   clearInterval(ticking);

@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Eye, X } from "lucide-react";
+import { Check, Eye, RotateCcw, Sparkles, X } from "lucide-react";
 import { Button, Empty, Modal, Panel } from "./shared";
 import { StoredPage } from "./project-file-viewer";
 import { AI_REFERENCES_KEY, type AiReferences } from "../../lib/sheet-reference-client";
-import { chooseAll, choiceRun, matchKey, sameNotes, type MultiMatch } from "../../lib/multiple-trades";
+import { chooseAll, choiceRun, matchKey, sameNotes, unsettle, type MultiMatch, type Settled } from "../../lib/multiple-trades";
 import { readPageTextBoxes, useProjectDocuments } from "../../lib/project-files-client";
 import { findOnSheet, type Box } from "../../lib/text-anchor";
 import { useLocalDraft } from "../../lib/use-local-draft";
@@ -22,7 +22,8 @@ const SHEETS_SHOWN = 8;
  * multiple trades ... please choose where it belongs and we as humans can choose that then"). The same note on several
  * sheets is one card and one choice (lib/multiple-trades sameNotes). Choosing a trade puts the note in that trade's bid
  * form for approval, citing every sheet, and on its sheet notes; "Each of them" is for work each trade prices; "None of
- * them" leaves it out. The choice is kept for the next read of the sheets.
+ * them" leaves it out. The choice is kept for the next read of the sheets. Notes Structor AI was sure of are placed by it
+ * and listed below the waiting ones; "Change" sends one back to choose (lib/multiple-trades unsettle).
  */
 export function MatchedMultipleTrades({ packages, addLines, notify }: { packages: TradePackage[]; addLines: (input: RunInput) => string | null; notify: (message: string) => void }) {
   const [saved, setSaved] = useLocalDraft<AiReferences | null>(AI_REFERENCES_KEY, null);
@@ -31,6 +32,13 @@ export function MatchedMultipleTrades({ packages, addLines, notify }: { packages
   const names = new Map(packages.map(p => [p.id, p.name]));
   const waiting = saved?.multiple ?? [];
   const notes = sameNotes(waiting);
+  const placed = sameNotes(saved?.settled ?? []);
+
+  function change(group: Settled[]) {
+    if (!saved) return;
+    setSaved(unsettle(saved, group));
+    notify("Back with the notes to place. Lines already written from it stay on the bid form for review.");
+  }
 
   function choose(matches: MultiMatch[], ids: string[]) {
     if (!saved) return;
@@ -44,7 +52,7 @@ export function MatchedMultipleTrades({ packages, addLines, notify }: { packages
 
   return <Panel title="Matched multiple trades" subtitle="Notes on the drawings that fit more than one trade. Choose where each belongs; a note printed on several sheets is chosen once." className="proc-scope-panel multi-trades">
     {!saved ? <Empty title="The drawings haven't been read yet" description="After every sheet is read, notes that fit more than one trade wait here for you."/>
-      : !waiting.length ? <Empty title="Nothing to choose" description={saved.partial ? "Sheets are still being read. Notes that fit more than one trade will show here." : "Every note on the drawings went to one trade."}/>
+      : !waiting.length ? <Empty title="Nothing to choose" description={saved.partial ? "Sheets are still being read. Notes that fit more than one trade will show here." : placed.length ? "Structor AI placed every note that fit more than one trade. Its placements are listed below." : "Every note on the drawings went to one trade."}/>
       : <div className="multi-trades-list">
         <p className="multi-trades-count" role="status">{notes.length} note{notes.length === 1 ? "" : "s"} to place, printed {waiting.length} time{waiting.length === 1 ? "" : "s"}{saved.partial ? " so far" : ""}</p>
         {notes.map(group => {
@@ -60,6 +68,22 @@ export function MatchedMultipleTrades({ packages, addLines, notify }: { packages
           </article>;
         })}
       </div>}
+    {placed.length > 0 && <details className="multi-trades-settled">
+      <summary><Sparkles size={14}/>Placed by Structor AI: {placed.length} note{placed.length === 1 ? "" : "s"} it was sure of</summary>
+      <div className="multi-trades-list">
+        {placed.map(group => {
+          const first = group[0];
+          return <article key={matchKey(first)} className="multi-trades-note">
+            <blockquote>{first.line}</blockquote>
+            <p className="multi-trades-sheets">{group.length === 1 ? "On " : `On ${group.length} sheets: `}{group.slice(0, SHEETS_SHOWN).map(m => <button type="button" key={matchKey(m)} title={`See it on ${m.sheet} · ${m.title}`} onClick={() => setViewing(m)}><Eye size={12}/>{m.sheet}</button>)}{group.length > SHEETS_SHOWN && <small>+{group.length - SHEETS_SHOWN} more</small>}</p>
+            <div className="multi-trades-actions">
+              <span className="multi-trades-placed">{first.trades.length ? `In ${first.trades.map(id => names.get(id) ?? id).join(" and ")}` : "Left out: nobody's work"}</span>
+              <Button onClick={() => change(group)}><RotateCcw size={14}/>Change</Button>
+            </div>
+          </article>;
+        })}
+      </div>
+    </details>}
     {viewing && <NoteOnSheet match={viewing} doc={documents.find(d => d.id === viewing.docId)} onClose={() => setViewing(null)}/>}
   </Panel>;
 }

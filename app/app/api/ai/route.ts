@@ -71,7 +71,7 @@ export async function POST(request: Request) {
     // Jobs that send a drawing image go to the drawing reader the server is set to (lib/drawing-reader).
     if (extra) {
       const input = extra.parse(body.input);
-      const { output, model: used, cost } = await readJson(extra.messages(input), { deepseekKey: key, model: extra.model, maxTokens: extra.maxTokens, budgetMs: AI_BUDGET_MS, signal: request.signal, env });
+      const { output, model: used, cost } = await readJson(extra.messages(input), { deepseekKey: key, model: extra.model, maxTokens: extra.maxTokens, budgetMs: AI_BUDGET_MS, signal: request.signal, env, ...(extra.effort ? { effort: extra.effort } : {}) });
       return json({ model: used, cost, ...extra.screen(output, input) });
     }
     if (body.job === "drawing") {

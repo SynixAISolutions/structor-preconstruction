@@ -53,8 +53,11 @@ export type RunEvidence = {
   since: string;
   /** The project's trades by id, to name where a line was moved. */
   trades: Map<string, string>;
-  /** Notes placed by people under Matched multiple trades: the note, the trades it could be, the ones chosen. */
-  choices: { line: string; ids: string[]; chosen: string[] }[];
+  /**
+   * Notes placed by people under Matched multiple trades: the note, the trades it could be, the ones chosen; `ai`: where
+   * Structor AI had placed it, when the person changed that (lib/multiple-trades unsettle).
+   */
+  choices: { line: string; ids: string[]; chosen: string[]; ai?: string[] }[];
 };
 
 /** The evidence of a trade's mistakes in one run and in the estimators' reviews since its last one (see the top). */
@@ -85,7 +88,9 @@ export function tradeSignals(e: RunEvidence): LessonSignals {
     rejected: firstOf(rejected),
     moved: firstOf(moved),
     chosen: firstOf(e.choices.filter(c => c.ids.includes(e.pkg.id) || c.chosen.includes(e.pkg.id)).map(c =>
-      c.chosen.includes(e.pkg.id) ? `"${c.line}" is ${e.pkg.name}'s${c.chosen.length > 1 ? " and others'" : ""}` : `"${c.line}" is not ${e.pkg.name}'s${c.chosen.length ? ` (it is ${c.chosen.map(id => e.trades.get(id) ?? id).join(", ")}'s)` : " (nobody's work)"}`)),
+      (c.chosen.includes(e.pkg.id) ? `"${c.line}" is ${e.pkg.name}'s${c.chosen.length > 1 ? " and others'" : ""}` : `"${c.line}" is not ${e.pkg.name}'s${c.chosen.length ? ` (it is ${c.chosen.map(id => e.trades.get(id) ?? id).join(", ")}'s)` : " (nobody's work)"}`)
+      // The AI had placed it wrongly itself (lib/multiple-trades): a mistake to learn from.
+      + (c.ai && [...c.ai].sort().join() !== [...c.chosen].sort().join() ? `; you had placed it in ${c.ai.length ? c.ai.map(id => e.trades.get(id) ?? id).join(", ") : "no trade"}` : ""))),
   };
 }
 
