@@ -115,7 +115,8 @@
     "node --experimental-strip-types --no-warnings scripts/check-textura-import.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-sheet-blocks.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-multiple-trades.mjs",
-    "node --experimental-strip-types --no-warnings scripts/check-scope-agent.mjs"
+    "node --experimental-strip-types --no-warnings scripts/check-scope-agent.mjs",
+    "node --experimental-strip-types --no-warnings scripts/check-possible-repeats.mjs"
   ],
   "dependencies": {
     "@anthropic-ai/sdk": "^1.3.0",

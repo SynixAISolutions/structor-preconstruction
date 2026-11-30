@@ -32,6 +32,7 @@ import { memoryForScan } from "./memory-client";
 import { tradeLines } from "./memory-check";
 import { readDraft, writeDraft } from "./use-local-draft";
 import { writeGeneralScope } from "./general-scope-client";
+import { addRunRepeats, flagPossibleRepeats } from "./possible-repeats-client";
 import { DRAFT_CHANGED, sharedMode, sharedReady, syncProject, useSharedStatus } from "./shared-sync";
 import { acquireClaim, CLAIM_KEY, claimMine, NO_CLAIM, type ReadingClaim } from "./reading-claim";
 import { addedSince, biggestFirst, canReadEveryTrade, changedSince, filesToCompare, heldElsewhere, MAX_SAVED_RUNS, NO_RUNS, onlyChanged, readingWork, runTarget, runToUpdate, stillToRead, tradesToRead, type AutoRun, type AutoTrade, type SavedRuns, type TradeToRead } from "./auto-scope-plan";
@@ -401,6 +402,8 @@ async function start(projectId: string, documents: StoredDocument[], target: { k
         setTrade(pkg.id, { status: failed ? "failed" : "done", added: added.added, note: outcome.input.error ?? notes }, { added: run.added + added.added, duplicates: run.duplicates + added.duplicates });
         // Then its general scope, the few lines Marcel's bid forms use (18 Nov): one short request from the items just added.
         if (added.added) await writeGeneralScope(projectId, pkg.id, "Structor AI", controller.signal).catch(() => null);
+        // And its possible repeats (Danial, 27 Nov): lines that read like others but not exactly the same wait in its detailed scope for a person; none is merged here.
+        if (added.added) { const repeats = await flagPossibleRepeats(projectId, pkg, runId, controller.signal); run = { ...run, repeats: addRunRepeats(run.repeats, repeats) }; save(run); }
       } catch (error) {
         setTrade(pkg.id, { status: "failed", note: error instanceof Error ? error.message : "The reading failed." });
       }

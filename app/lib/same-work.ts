@@ -81,3 +81,8 @@ export function sameWork(a: string, b: string, sourceA = "", sourceB = ""): bool
   if (!small.size || ![...small].every(w => large.has(w))) return false;
   return small.size === large.size || (small.size >= ENOUGH && small.size / large.size >= SHARE);
 }
+
+/** A line's words of work and what sets it apart, for lib/possible-repeats (lines that read alike, for a person to check). */
+export const workParts = (title: string): { core: ReadonlySet<string>; numbers: string; places: string; conditions: string; supply: boolean; install: boolean } => partsOf(title);
+/** The specification section a source names, without spaces ("09 65 00 · §1.4" is "096500"), or "". */
+export const sourceSection = (source: string): string => sectionOf(source);

@@ -45,6 +45,8 @@ export type AutoRun = {
   trades: AutoTrade[];
   /** Scope lines added to bid forms for approval, and lines skipped as already there. */
   added: number; duplicates: number;
+  /** Possible repeats left waiting for a person in the trades it added lines to, and what the AI's part of that check cost in dollars (lib/possible-repeats). */
+  repeats?: { waiting: number; cost: number };
 };
 export type SavedRuns = { runs: AutoRun[] };
 export const NO_RUNS: SavedRuns = { runs: [] };
@@ -190,6 +192,7 @@ export function runSummary(run: AutoRun): string {
     run.newTrades.length ? `${plural(run.newTrades.length, "new bid package")}` : "",
     run.packagesBy && !run.packagesBy.startsWith("AI ") ? run.packagesBy : "",
     run.duplicates ? `${run.duplicates} already in the bid forms` : "",
+    run.repeats?.waiting ? `${plural(run.repeats.waiting, "possible repeat")} ${run.repeats.waiting === 1 ? "waits" : "wait"} for review` : "",
     failed ? `${plural(failed, "trade")} could not be read` : "",
   ].filter(Boolean).join(" · ");
 }
