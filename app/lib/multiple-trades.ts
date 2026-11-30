@@ -27,12 +27,28 @@ type Sheet = Omit<DrawingReference, "lines">;
 
 const squeeze = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
 export const matchKey = (m: { docId: string; page: number; line: string }) => `${m.docId}:${m.page}:${squeeze(m.line)}`;
+/** A note's words without a keynote number in front ("03 SUMP PIT" is "SUMP PIT"), squeezed as in matchKey. */
+const bare = (squeezed: string) => squeezed.replace(/^\d+/, "");
+
+/**
+ * What people chose for each note's words, on whatever sheet (2626, 30 Nov: "SUMP PIT" was placed in Concrete on one
+ * sheet and waited again on five others). The first choice for the words is kept.
+ */
+function chosenWords(chosen: TradeChoices): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const [key, ids] of Object.entries(chosen)) {
+    const words = bare(key.slice(key.lastIndexOf(":") + 1));
+    if (words && !out.has(words)) out.set(words, ids);
+  }
+  return out;
+}
 
 /**
  * One sheet's lines per trade, as the AI sorted them, with each line it gave to two or more trades taken out: a line
- * a person already placed goes to the trades they chose (or nowhere), any other waits as a MultiMatch.
+ * a person already placed goes to the trades they chose (or nowhere), and so does the same note on another sheet when
+ * those trades are among its candidates; any other waits as a MultiMatch.
  */
-export function splitMultiple(sheet: Sheet, packages: { id: string; lines: string[] }[], chosen: TradeChoices = {}): { packages: { id: string; lines: string[] }[]; multiple: MultiMatch[] } {
+export function splitMultiple(sheet: Sheet, packages: { id: string; lines: string[] }[], chosen: TradeChoices = {}, words = chosenWords(chosen)): { packages: { id: string; lines: string[] }[]; multiple: MultiMatch[] } {
   const owners = new Map<string, { line: string; ids: string[] }>();
   for (const p of packages) for (const line of p.lines) {
     const key = squeeze(line);
@@ -43,7 +59,8 @@ export function splitMultiple(sheet: Sheet, packages: { id: string; lines: strin
   const multiple: MultiMatch[] = [], placed = new Map<string, string[]>();
   for (const { line, ids } of owners.values()) {
     if (ids.length < 2) continue;
-    const choice = chosen[matchKey({ ...sheet, line })];
+    const same = words.get(bare(squeeze(line)));
+    const choice = chosen[matchKey({ ...sheet, line })] ?? (same?.every(id => ids.includes(id)) ? same : undefined);
     if (choice) for (const id of choice) placed.set(id, [...(placed.get(id) ?? []), line]);
     else multiple.push({ ...sheet, line, ids });
   }

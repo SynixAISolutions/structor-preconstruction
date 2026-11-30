@@ -40,6 +40,15 @@ assert.deepEqual(again.packages, [{ id: "drywall", lines: ["NEW 5/8\" TYPE X GYP
 const nobody = M.splitMultiple(sheet, answer, { [key]: [] });
 assert.equal(nobody.multiple.length, 0, "a note a person said is nobody's work stays out");
 assert.ok(!nobody.packages.some(p => p.lines.includes(blocking)));
+// The same note on another sheet, keynote number or not, goes where the person put it (2626: SUMP PIT waited on five more sheets).
+{
+  const other = { ...sheet, page: 30, sheet: "A5.1" };
+  const elsewhere = M.splitMultiple(other, [{ id: "drywall", lines: [`12 ${blocking}`] }, { id: "carpentry", lines: [`12 ${blocking}`] }], after.chosen);
+  assert.equal(elsewhere.multiple.length, 0);
+  assert.deepEqual(elsewhere.packages, [{ id: "carpentry", lines: [`12 ${blocking}`] }]);
+  const wider = M.splitMultiple(other, [{ id: "drywall", lines: [blocking] }, { id: "painting", lines: [blocking] }], after.chosen);
+  assert.equal(wider.multiple.length, 1, "a choice that isn't among this copy's candidates doesn't decide it");
+}
 
 // Titles read like bid-form lines; the choice becomes a proper run for the bid forms.
 assert.equal(M.noteTitle("D.6 REMOVE ALL EXTERIOR WALL MOUNTED SPOT LIGHTS."), "Remove all exterior wall mounted spot lights.");

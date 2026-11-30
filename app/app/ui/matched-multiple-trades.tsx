@@ -100,7 +100,7 @@ export function MatchedMultipleTrades({ packages, addLines, notify }: { packages
         })}
       </div>}
     {placed.length > 0 && <details className="multi-trades-settled">
-      <summary><Sparkles size={14}/>Placed by Structor AI: {placed.length} note{placed.length === 1 ? "" : "s"} it was sure of</summary>
+      <summary><Sparkles size={14}/>Placed by Structor AI: {placed.length} note{placed.length === 1 ? "" : "s"} whose trade was clear</summary>
       <div className="multi-trades-list">
         {placed.map(group => {
           const first = group[0];
