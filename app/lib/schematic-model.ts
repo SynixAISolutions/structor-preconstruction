@@ -20,6 +20,7 @@ import type { FloorAssemblyDetail, FloorAssemblyNote, FloorFinishNote } from "./
 import type { DimensionSource } from "./section-datums";
 import { mergeTags, placeTags, tagOvals, type PartitionType, type PlacedTag } from "./tag-placement";
 import type { Curve, Segment } from "./plan-vectors";
+import type { SchematicSymbol, SymbolType } from "./plan-symbols";
 import type { RegisterRow } from "./project-files";
 import { insideRoom, levelRooms, roomLabelPoint, type Room } from "./room-detection";
 import { borrowArrows, groupFlights, planFlights, type Flight } from "./stair-detection";
@@ -75,6 +76,8 @@ export type SchematicLevel = {
   openings?: Point[];
   /** Stairs that arrive at this level from the one below, read from its plan (levelFlights, stairsArriving). Missing on models built before 9 Nov. */
   stairs?: SchematicStair[];
+  /** Copies of the legends' symbols found on the plan (lib/plan-symbols), in the same feet. Missing on models built before 30 Nov. */
+  symbols?: SchematicSymbol[];
 };
 /**
  * A stair's flights as the plan of the level it arrives at shows them (lib/stair-detection), in feet: each from a to b along
@@ -151,8 +154,11 @@ export function levelSpaces(level: Pick<SchematicLevel, "walls" | "doors" | "gla
   return levelRooms({ walls: [...level.walls, ...(level.partitions ?? [])].filter(w => !w.excluded), doors: (level.doors ?? []).filter(d => d.kind === "door" && !d.excluded), glazing: (level.glazing ?? []).filter(g => !g.excluded), tags: level.rooms, openings: level.openings });
 }
 
-/** `partitionTypes`: the wall types the partition type sheet lists (read by AI), to describe and check wall types. */
-export type SchematicModel = { levels: SchematicLevel[]; warnings: string[]; builtAt: string; partitionTypes?: PartitionType[]; partitionSheet?: string; floorFinishes?: FloorFinishNote[]; floorDetails?: FloorAssemblyDetail[] };
+/**
+ * `partitionTypes`: the wall types the partition type sheet lists (read by AI), to describe and check wall types.
+ * `symbolTypes`: the symbols the drawings' legends define (lib/plan-symbols), which the levels' `symbols` are copies of.
+ */
+export type SchematicModel = { levels: SchematicLevel[]; warnings: string[]; builtAt: string; partitionTypes?: PartitionType[]; partitionSheet?: string; floorFinishes?: FloorFinishNote[]; floorDetails?: FloorAssemblyDetail[]; symbolTypes?: SymbolType[] };
 
 /** The sheet that schedules the partition (wall) types, by its title; null when the set has none. */
 export function partitionTypeSheet<T extends Pick<RegisterRow, "title" | "discipline">>(register: T[]): T | null {
@@ -315,7 +321,7 @@ type Frame = { widthFeet: number; heightFeet: number };
  * taken from the building area they are kept but flagged.
  */
 /** Page points per foot in a level's frame, and the plan's area on the sheet around the read outline. */
-function planArea(page: { widthPt: number; heightPt: number }, frame: Frame, outline: Point[]) {
+export function planArea(page: { widthPt: number; heightPt: number }, frame: Frame, outline: Point[]) {
   const pointsPerFoot = page.widthPt / frame.widthFeet;
   let box: [number, number, number, number] | undefined;
   if (outline.length >= 3) {

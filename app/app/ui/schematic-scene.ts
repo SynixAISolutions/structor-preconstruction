@@ -6,7 +6,9 @@ export type WallPick = LocatedPick & { kind: "wall"; layer?: number };
 export type DoorPick = LocatedPick & { kind: "door" };
 export type FloorPick = LocatedPick & { kind: "floor"; layer?: number };
 export type GlazingPick = LocatedPick & { kind: "glazing"; part?: number };
-export type SchematicPick = WallPick | DoorPick | FloorPick | GlazingPick;
+/** A legend symbol's marker (schematic-symbols): `index` is the copy's on its level. */
+export type SymbolPick = LocatedPick & { kind: "symbol" };
+export type SchematicPick = WallPick | DoorPick | FloorPick | GlazingPick | SymbolPick;
 
 export const CUTAWAY_HEIGHT = 5;
 
@@ -19,6 +21,7 @@ export function schematicObjectPick(hit: THREE.Intersection): SchematicPick | nu
   const data = hit.object.userData;
   if (typeof data.levelId !== "string") return null;
   if (typeof data.floorIndex === "number") return { kind: "floor", levelId: data.levelId, index: data.floorIndex };
+  if (typeof data.symbol === "number") return { kind: "symbol", levelId: data.levelId, index: data.symbol };
   if (hit.instanceId === undefined || hit.instanceId === data.hidden) return null;
   const wall = data.walls?.[hit.instanceId];
   if (typeof wall === "number") return { kind: "wall", levelId: data.levelId, index: wall };
