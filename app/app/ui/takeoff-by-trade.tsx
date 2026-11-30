@@ -11,6 +11,9 @@ import { downloadText } from "../../lib/format";
 import type { TakeoffRow } from "../../lib/data/preconstruction";
 import { useLocalDraft } from "../../lib/use-local-draft";
 import { QuantityChip, QuantityEditor } from "./scope-quantity";
+import { tagQuantities } from "../../lib/tag-search";
+import { useTagSearch } from "../../lib/tag-search-client";
+import { TagCountOffers } from "./tag-search";
 import { estimateMoney } from "./estimate-format";
 import { Badge, Button, Empty, Modal, SearchBox, Stats } from "./shared";
 import "./takeoff-by-trade.css";
@@ -67,6 +70,8 @@ export function DetailedTakeoff({ packageId, project, notify, records }: { packa
   // A job never benchmarks itself.
   const list = useMemo(() => benchmarks(costs.entries.filter(e => e.projectId !== project.id)), [costs.entries, project.id]);
   const takeoff = useMemo(() => tradeTakeoff(state, packageId), [state, packageId]);
+  // Confirmed door and window counts from Tags on sheets (lib/tag-search), offered to the lines that name them.
+  const { rows: tagRows } = useTagSearch();
   const [filter, setFilter] = useState<Filter>("All lines");
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<ScopeItem | null>(null);
@@ -91,7 +96,7 @@ export function DetailedTakeoff({ packageId, project, notify, records }: { packa
         return <tr key={item.id}>
           <td className="tbt-num">{line.number}</td>
           <td className="tbt-line"><strong>{item.title}</strong><span>{item.source && <span className="ui-source">{item.source}</span>}{item.status === "draft" && <Badge tone="amber">Draft</Badge>}</span></td>
-          <td className="tbt-qty">{item.quantity ? <button type="button" className="tbt-qty-button" title="Edit the quantity" onClick={() => setEditing(item)}><QuantityChip quantity={item.quantity}/></button> : <Button onClick={() => setEditing(item)}><Ruler size={13}/>Add quantity</Button>}</td>
+          <td className="tbt-qty">{item.quantity ? <button type="button" className="tbt-qty-button" title="Edit the quantity" onClick={() => setEditing(item)}><QuantityChip quantity={item.quantity}/></button> : <div className="tbt-price"><Button onClick={() => setEditing(item)}><Ruler size={13}/>Add quantity</Button><TagCountOffers offers={tagQuantities(`${item.title} ${item.detail}`, tagRows)} onUse={o => { const m = run(s => setScopeQuantity(s, item.id, { value: o.value, unit: o.unit, basis: o.basis, origin: "estimator" }, actor)); notify(m ?? `Quantity set: ${o.value} EA from the confirmed tags.`); }}/></div>}</td>
           <td><PriceCell line={line} suggestions={offered} run={run} notify={notify}/></td>
           <td className="tbt-money">{line.extended !== null ? estimateMoney(line.extended) : <small>{ISSUE_LABEL[line.issue!]}</small>}</td>
         </tr>;
