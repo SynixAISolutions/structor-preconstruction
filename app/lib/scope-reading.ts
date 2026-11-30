@@ -1,8 +1,9 @@
 "use client";
 
 // Reading one trade's scope with the AI (Marcel, 15 Oct: from the project manual and the drawings): its
-// specification sections, merged into bid-form lines when the findings run long, then up to six of its
-// drawing sheets with their highlights, the quotes the AI read from a sheet's image checked on it with OCR.
+// specification sections, merged into bid-form lines when the findings run long, and the project's green-building
+// sections for its own part (Danial, 27 Nov), then up to six of its drawing sheets with their highlights, the quotes
+// the AI read from a sheet's image checked on it with OCR.
 // Shared by Write scopes with AI and the automatic run after an upload (lib/auto-scopes), so both read a
 // trade the same way.
 
@@ -22,6 +23,7 @@ import { checkImageQuotes, pinFindings, type TextBox } from "./text-anchor";
 import { NO_COUNTS, type TradeCounts } from "./run-time-left";
 import { checkScheduleTags, dropBorrowedTags, isFinishSchedule, leaveOthersItems, type ReadPage, type ScheduleSheet, type TagOwner } from "./finish-schedule";
 import { lineCheckDrafts, planLineCheck, type CheckPage, type ExistingLine, type MemoryLine } from "./memory-check";
+import { greenBrief, greenFor, greenNote } from "./green-sections";
 
 /** `counts` says how far the reading is in requests and sheets, for the automatic run's time left (lib/run-time-left). */
 export type TradeReadProgress = { note: string; done: number; total: number; counts: TradeCounts };
@@ -77,27 +79,37 @@ export async function readTradeScope(args: {
   notes?: TradeNote<StoredDocument>[];
   /** Sections the trade reads only for its part (lib/memory rememberedSections partial): its lines there are install lines (lib/part-scope). */
   partOnly?: string[];
+  /**
+   * The project's Division 01 green-building sections (lib/green-sections greenSections), read after the trade's own
+   * with greenBrief, so its bid form gets its own part of them (Drywall: recycled content of the board, low-VOC joint
+   * compound, sorting its scrap), each line citing its page and checked like the rest. A trade they ask nothing of
+   * writes nothing from them.
+   */
+  green?: VolumeSection[];
 }): Promise<ScopeRunResult> {
   const { pkg, sections: stored, sheets, signal, memory } = args;
+  const green = greenFor(args.green ?? [], stored);
   // Every specification page and drawing sheet the reading read, with its text, for checkTags.
   const readPages: ReadPage[] = [];
   // The same pages with where each is (its section, or its sheet), for the memory check.
   const checkPages: CheckPage[] = [];
   // Both halves report at once: "Reading part 3 of 46 · Reading drawing sheet 2 of 6".
-  const notes = { specification: stored.length ? "Loading section text…" : "", sheets: sheets.length ? "Reading drawing sheets…" : "" };
-  const counts: TradeCounts = { ...NO_COUNTS, specDone: !stored.length };
+  const notes = { specification: stored.length || green.length ? "Loading section text…" : "", sheets: sheets.length ? "Reading drawing sheets…" : "" };
+  const counts: TradeCounts = { ...NO_COUNTS, specDone: !stored.length && !green.length };
   const say = (half: keyof typeof notes, note: string) => { notes[half] = note; args.onProgress({ note: [notes.specification, notes.sheets].filter(Boolean).join(" · "), done: 0, total: 0, counts: { ...counts } }); };
   say("specification", notes.specification);
 
   async function readSpecification(): Promise<ScopeRunResult | null> {
-    let outcome: ScopeRunResult | null = null;
-    // One reading per volume, so every finding cites the file its words are in.
-    const volumes = await Promise.all([...Map.groupBy(stored, s => s.doc.id).values()].map(async group => {
+    let outcome: ScopeRunResult | null = null, greenRun: ScopeRunResult | null = null;
+    // One reading per volume, so every finding cites the file its words are in: the trade's own sections, then the
+    // green-building sections with their brief, for its own part of them (lib/green-sections).
+    const inVolumes = (list: VolumeSection[], brief?: string) => Promise.all([...Map.groupBy(list, s => s.doc.id).values()].map(async group => {
       const doc = group[0].doc;
       const text = await readStoredText(doc, { first: Math.min(...group.map(s => s.first)), last: Math.max(...group.map(s => s.last)) });
       const sections: ManualSection[] = group.map(s => ({ section: s.section, title: s.title, firstPage: s.first, lastPage: s.last, pages: text.filter(p => p.page >= s.first && p.page <= s.last && p.text.trim()) })).filter(s => s.pages.length);
-      return { doc, sections, chunks: sections.reduce((n, s) => n + chunkPages(s.pages).length, 0) };
+      return { doc, sections, chunks: sections.reduce((n, s) => n + chunkPages(s.pages).length, 0), brief };
     }));
+    const volumes = (await Promise.all([inVolumes(stored), inVolumes(green, greenBrief(pkg.name))])).flat();
     for (const { doc, sections } of volumes) for (const s of sections) for (const p of s.pages) {
       readPages.push({ document: doc.name, page: p.page, text: p.text });
       checkPages.push({ document: doc.name, page: p.page, text: p.text, where: s.section, sheet: null });
@@ -105,11 +117,12 @@ export async function readTradeScope(args: {
     const total = volumes.reduce((n, v) => n + v.chunks, 0);
     counts.parts = total;
     let before = 0;
-    for (const { doc, sections, chunks } of volumes) {
+    for (const { doc, sections, chunks, brief } of volumes) {
       if (!sections.length || signal.aborted) continue;
-      const read = await extractTradeScope({ pkg, manual: { name: doc.name, pageCount: doc.pageCount }, sections, memory, signal, onProgress: done => { counts.partsDone = before + done; say("specification", `Reading part ${Math.min(before + done + 1, total)} of ${total}`); } });
+      const read = await extractTradeScope({ pkg, manual: { name: doc.name, pageCount: doc.pageCount }, sections, brief, memory, signal, onProgress: done => { counts.partsDone = before + done; say("specification", `Reading part ${Math.min(before + done + 1, total)} of ${total}`); } });
       before += chunks;
-      outcome = outcome ? mergeRuns(outcome, read) : read;
+      if (brief) greenRun = greenRun ? mergeRuns(greenRun, read) : read;
+      else outcome = outcome ? mergeRuns(outcome, read) : read;
     }
     // One finding per paragraph → one line per thing the subcontractor prices. Specification findings
     // only: drawing findings are already one per item, and their highlights point at their keys.
@@ -122,6 +135,16 @@ export async function readTradeScope(args: {
       } catch (error) {
         outcome.dropped.push({ what: "Bid-form lines", reason: `Could not merge findings (${error instanceof Error ? error.message : "AI error"}); every paragraph finding is listed.` });
       }
+    }
+    // The green lines join after the trade's own as written: their brief already asks for one line per requirement, the
+    // way Marcel's forms list them, so they aren't merged like paragraph findings (nine findings would become three
+    // lines). A line repeating one of the trade's own is joined to it on the bid form (lib/same-work). Nothing in them for
+    // this trade is no failure: a trade they ask nothing of writes nothing.
+    if (greenRun) {
+      const written = greenRun.input.drafts.length;
+      if (!written && !greenRun.failures.length) greenRun.input = { ...greenRun.input, error: undefined };
+      greenRun.dropped.push(greenNote(pkg.name, volumes.filter(v => v.brief).flatMap(v => v.sections), written, greenRun.failures.length));
+      outcome = outcome ? mergeRuns(outcome, greenRun) : greenRun;
     }
     counts.specDone = true;
     say("specification", "");
@@ -289,7 +312,7 @@ export async function readTradeScope(args: {
     return outcome ? mergeRuns(outcome, run) : run;
   }
 
-  const [specification, drawings] = await Promise.all([stored.length ? readSpecification() : null, sheets.length ? readSheets() : []]);
+  const [specification, drawings] = await Promise.all([stored.length || green.length ? readSpecification() : null, sheets.length ? readSheets() : []]);
   const outcome = await readNotes(drawings.reduce<ScopeRunResult | null>((run, drawn) => run ? mergeRuns(run, drawn) : drawn, specification));
   if (!outcome) throw new Error("This trade has no specification sections or drawing sheets to read.");
   if (!signal.aborted) await checkTags(outcome);

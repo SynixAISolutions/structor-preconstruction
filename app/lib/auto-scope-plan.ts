@@ -4,6 +4,7 @@
 
 import { drawingLog, drawingRegister, latestDocuments, specificationSections, type StoredDocument, type VolumeSection } from "./project-files";
 import type { TradePackage } from "./procurement";
+import { greenSections, greenWork } from "./green-sections";
 import { sectionsByTrade, sheetsByTrade } from "./project-scopes";
 import { dollars } from "./ai-cost";
 
@@ -59,29 +60,33 @@ export function runTarget(docs: StoredDocument[], from = AUTO_SCOPES_FROM): { ke
   return { key: latest.map(d => d.id).sort().join("|"), documents: latest };
 }
 
-export type TradeToRead<P> = { pkg: P; sections: VolumeSection[]; sheets: ReturnType<typeof drawingRegister> };
+/** `green`: the project's Division 01 green-building sections, which the trade reads too, for its own part (lib/green-sections). */
+export type TradeToRead<P> = { pkg: P; sections: VolumeSection[]; sheets: ReturnType<typeof drawingRegister>; green?: VolumeSection[] };
 /**
  * Every trade with specification sections (from every specification volume) or drawing sheets to read, in bid-package
- * order. `remembered` and `partial`: the contractor's approved trade split for these packages, the sections each
- * carries and the ones it carries only in part (lib/memory rememberedSections). `leavesOut`: what each trade's
- * approved rules say it doesn't carry (lib/memory leftOut), which can hand its drawing sheets to another trade.
+ * order, each with the project's green-building sections. `remembered` and `partial`: the contractor's approved trade
+ * split for these packages, the sections each carries and the ones it carries only in part (lib/memory
+ * rememberedSections). `leavesOut`: what each trade's approved rules say it doesn't carry (lib/memory leftOut), which can
+ * hand its drawing sheets to another trade.
  */
 export function tradesToRead<P extends Pick<TradePackage, "id" | "division" | "code" | "name" | "sections" | "sheets">>(packages: P[], docs: StoredDocument[], remembered?: Map<string, string[]>, partial?: Map<string, string[]>, leavesOut?: (pkg: P) => string[]): TradeToRead<P>[] {
   const register = drawingRegister(docs);
   const assigned = sectionsByTrade(specificationSections(docs), packages, remembered, partial);
   const { sheets } = sheetsByTrade(register, packages, leavesOut);
-  return packages.map(pkg => ({ pkg, sections: assigned.get(pkg.id) ?? [], sheets: sheets.get(pkg.id) ?? [] })).filter(t => t.sections.length || t.sheets.length);
+  const green = greenSections(specificationSections(docs));
+  return packages.map(pkg => ({ pkg, sections: assigned.get(pkg.id) ?? [], sheets: sheets.get(pkg.id) ?? [], green })).filter(t => t.sections.length || t.sheets.length);
 }
 
 /**
  * What reading these trades sends to the AI, for lib/ai-cost estimateCost: a request for every five manual pages of
- * a trade and one for each of its sheets, which sends the sheet's image and text.
+ * a trade and one for each of its sheets, which sends the sheet's image and text; and the green-building pages each
+ * trade reads on top of its own (lib/green-sections greenWork).
  */
-export function readingWork(trades: Pick<TradeToRead<unknown>, "sections" | "sheets">[]): { requests: number; chars: number; images: number } {
+export function readingWork(trades: Pick<TradeToRead<unknown>, "sections" | "sheets" | "green">[]): { requests: number; chars: number; images: number } {
   let requests = 0, pages = 0, sheets = 0;
   for (const t of trades) {
-    const n = t.sections.reduce((sum, s) => sum + s.last - s.first + 1, 0);
-    pages += n; sheets += t.sheets.length; requests += Math.ceil(n / 5) + t.sheets.length;
+    const n = t.sections.reduce((sum, s) => sum + s.last - s.first + 1, 0), green = greenWork(t.green ?? []);
+    pages += n + green.pages; sheets += t.sheets.length; requests += Math.ceil(n / 5) + green.requests + t.sheets.length;
   }
   return { requests, chars: pages * 3_500 + sheets * 4_000, images: sheets };
 }
@@ -138,10 +143,14 @@ export function addedSince(docs: StoredDocument[], before: ReadonlySet<string>):
   return { sheets: sheets.filter(s => !s.was).map(s => s.sheet), sections: sections.filter(s => !s.was).map(s => s.section) };
 }
 
-/** The trades to read after a revision: each with only its changed sections and sheets; trades with neither drop out. */
+/**
+ * The trades to read after a revision: each with only its changed sections, sheets and green-building sections; trades
+ * with none drop out. A changed green-building section is read again by every trade, an unchanged one by none.
+ */
 export const onlyChanged = <T extends TradeToRead<unknown>>(trades: T[], changed: { sheets: string[]; sections: string[] }): T[] => {
   const sheets = new Set(changed.sheets), sections = new Set(changed.sections.map(sectionKey));
-  return trades.map(t => ({ ...t, sections: t.sections.filter(s => sections.has(sectionKey(s.section))), sheets: t.sheets.filter(r => sheets.has(r.sheet)) })).filter(t => t.sections.length || t.sheets.length);
+  const kept = (list: VolumeSection[]) => list.filter(s => sections.has(sectionKey(s.section)));
+  return trades.map(t => ({ ...t, sections: kept(t.sections), sheets: t.sheets.filter(r => sheets.has(r.sheet)), ...(t.green && { green: kept(t.green) }) })).filter(t => t.sections.length || t.sheets.length || t.green?.length);
 };
 
 /** The last finished run on other files, which a new upload's run updates; null when there is none. */

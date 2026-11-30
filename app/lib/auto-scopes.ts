@@ -383,6 +383,8 @@ async function start(projectId: string, documents: StoredDocument[], target: { k
               return null;
             } catch (error) { return error instanceof DrawingFlipRuleError ? Object.values(error.errors)[0] ?? "A sheet could not be added to Drawing Flip." : "A sheet could not be added to Drawing Flip."; }
           },
+          // The project's green-building sections, for this trade's own part (lib/green-sections; Danial, 27 Nov).
+          green: next.green,
         });
         // Taken over while it read: what it found is left out, since the other tab reads this trade again.
         if (!(await stillReading(projectId))) { lost = projectId; controller.abort(); return; }

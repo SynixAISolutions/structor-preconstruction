@@ -22,6 +22,7 @@ import { tradeLines } from "../../lib/memory-check";
 import { readTradeScope } from "../../lib/scope-reading";
 import { agentCostCap } from "../../lib/scope-agent";
 import { readTradeWithTools } from "../../lib/scope-agent-client";
+import { greenSections, greenWork } from "../../lib/green-sections";
 import { getActiveProjectId, useActiveProject } from "../../lib/project-scope";
 import type { useExtraction } from "../../lib/use-extraction";
 import { Button, Modal } from "./shared";
@@ -43,6 +44,8 @@ export function AiScopeWriter({ review, notify, onOpenFiles, onReview }: { revie
   // The project manual may come in volumes (24 Oct); every one is read.
   const volumes = useMemo(() => latestDocuments(documents).filter(d => d.kind === "manual"), [documents]);
   const specs = useMemo(() => specificationSections(documents), [documents]);
+  // Every trade also reads the Division 01 green-building sections for its own part (lib/green-sections; Danial, 27 Nov).
+  const green = useMemo(() => greenSections(specs), [specs]);
   const [open, setOpen] = useState(() => { const again = reopenAfterTrades; reopenAfterTrades = false; return again; });
   const packages = review.procurement.packages;
   // The contractor's approved trade split decides which sections each trade reads (lib/memory, 23 Nov).
@@ -138,7 +141,7 @@ export function AiScopeWriter({ review, notify, onOpenFiles, onReview }: { revie
       // The AI finds and reads what the trade needs itself, one request a turn, and checks its lines (lib/scope-agent).
       ? await readTradeWithTools({ pkg, projectId, model: toolsModel || undefined, documents, sections, partOnly: split.partial.get(id) ?? [], readers, sheets: sheetsFor(id), register, specs, memory: tradeText, usualLines: tradeLines(memory, pkg, projectId), leavesOut: leftOut(memory, pkg, projectId), signal, onProgress })
       : await readTradeScope({
-        pkg, sections, sheets: sheetsFor(id), notes: notesFor(id), partOnly: split.partial.get(id) ?? [], signal, memory: tradeText,
+        pkg, sections, sheets: sheetsFor(id), green, notes: notesFor(id), partOnly: split.partial.get(id) ?? [], signal, memory: tradeText,
         owners, leavesOut: leftOut(memory, pkg, projectId), ...tags, memoryLines: tradeLines(memory, pkg, projectId), onProgress,
         addFlipPages: pages => { const errors = latest.current.runFlip(current => pages.reduce((state, page) => state.pages.some(x => x.sheet === page.sheet) ? state : addPage(state, page), current)); return errors ? Object.values(errors)[0] ?? "A sheet could not be added to Drawing Flip." : null; },
       });
@@ -181,9 +184,11 @@ export function AiScopeWriter({ review, notify, onOpenFiles, onReview }: { revie
   const totalSheets = chosen.reduce((n, id) => n + sheetsFor(id).length, 0);
   const chosenNotes = chosen.flatMap(id => notesFor(id));
   const noteChars = chosenNotes.reduce((n, x) => n + x.lines.reduce((m, l) => m + l.length + 1, 0), 0);
+  // Each chosen trade reads every green-building page on top of its own.
+  const greenRead = greenWork(green, chosen.length);
   // Claude costs money per page: the estimate shows before the reading starts (Danial, 28 Oct). A manual page holds
   // about 3,500 characters; a sheet sends its image and its text; notes go as text, a few dozen sheets per request.
-  const estimate = reader?.reader === "claude" ? estimateCost(reader.model, { requests: Math.ceil(totalPages / 5) + totalSheets + Math.ceil(chosenNotes.length / 25), chars: totalPages * 3_500 + totalSheets * 4_000 + noteChars * 2, images: totalSheets }) : null;
+  const estimate = reader?.reader === "claude" ? estimateCost(reader.model, { requests: Math.ceil(totalPages / 5) + greenRead.requests + totalSheets + Math.ceil(chosenNotes.length / 25), chars: (totalPages + greenRead.pages) * 3_500 + totalSheets * 4_000 + noteChars * 2, images: totalSheets }) : null;
   // With tools the AI decides how much to read, so the cost shown is each trade's limit: the most it can spend.
   const cost = toolsOn ? chosen.length * toolsCap : estimate;
   const about = toolsOn ? "up to" : "about";
@@ -191,7 +196,7 @@ export function AiScopeWriter({ review, notify, onOpenFiles, onReview }: { revie
     <Button onClick={() => setOpen(true)}><Sparkles size={15}/>Write scopes with AI</Button>
     {open && <Modal title="Write scopes with AI" subtitle="The AI reads the project manual and the drawing sheets in Project files and proposes bid-form lines for each trade. You accept, reject, move or delete every line." wide onClose={() => { if (!busy) setOpen(false); }}>
       {!ready ? <p role="status">Looking for the project manual and drawings in Project files…</p> : !volumes.length && !register.length ? <div className="ai-reader"><p>No project manual is stored for this project yet.</p><Button variant="primary" onClick={() => { setOpen(false); onOpenFiles(); }}>Upload it in Project files</Button></div> : <div className="ai-reader">
-        <p>{volumes.length ? <><strong>{volumes.map(v => v.name).join(", ")}</strong> · {volumes.reduce((n, v) => n + v.pageCount, 0)} pages · {specs.length} specification sections{volumes.length > 1 ? `, read from all ${volumes.length} volumes` : ""}. Division 01 general requirements stay in the General section.</> :"No project manual is stored, so the drawings alone will be read. Scopes from drawings can miss specification requirements: upload the manual when you have it."}</p>
+        <p>{volumes.length ? <><strong>{volumes.map(v => v.name).join(", ")}</strong> · {volumes.reduce((n, v) => n + v.pageCount, 0)} pages · {specs.length} specification sections{volumes.length > 1 ? `, read from all ${volumes.length} volumes` : ""}. Division 01 general requirements stay in the General section{green.length ? `, but every trade also reads the green-building sections (${green.map(s => s.section).join(", ")}) for its own products and work` : ""}.</> :"No project manual is stored, so the drawings alone will be read. Scopes from drawings can miss specification requirements: upload the manual when you have it."}</p>
         {register.length > 0 && <label className="ai-drawings-toggle"><input type="checkbox" checked={withDrawings} disabled={busy} onChange={e => setWithDrawings(e.target.checked)}/> Also read the drawings ({register.length} sheets stored): each trade's plans and schedules as images, up to six, {notesCurrent ? "and its notes on every other sheet, from the read of every sheet" : "and, once every sheet is read, its notes on every other sheet"}. Highlights go to Drawing Flip.</label>}
         {reader?.reader === "claude" && <label className="ai-drawings-toggle"><input type="checkbox" checked={withTools} disabled={busy} onChange={e => setWithTools(e.target.checked)}/> Read with tools (test): instead of reading set pages, the AI lists the sheets and sections, searches, reads what each trade needs and checks your usual lines for it, one request a turn for as long as it takes. Every line's quote is checked on its page, and Structor checks the lines before the trade finishes. Up to {dollars(toolsCap)} a trade.</label>}
         {toolsOn && (reader?.models?.length ?? 0) > 1 && <label className="ai-drawings-toggle">Model for this test: <select value={toolsModel} disabled={busy} onChange={e => setToolsModel(e.target.value)}><option value="">{reader!.model} (the server's)</option>{reader!.models!.filter(m => m !== reader!.model).map(m => <option key={m} value={m}>{m} · up to {dollars(agentCostCap(m))} a trade</option>)}</select></label>}
@@ -223,7 +228,7 @@ export function AiScopeWriter({ review, notify, onOpenFiles, onReview }: { revie
           {planning.error && <p role="alert">{planning.error}</p>}
         </div>
         {uncovered.length > 0 && <details><summary>{uncovered.length} section{uncovered.length === 1 ? "" : "s"} have no trade package yet</summary><p>{uncovered.map(s => `${s.section} ${s.title}`).join(" · ")}</p></details>}
-        <p className="ai-privacy">{toolsOn ? "With tools, Structor's AI (Claude) asks for the pages and sheet text it needs, one request a turn; no sheet images are sent." : <>Selected section text goes to Structor's AI (Claude when it is set up on the server), about five pages per request ({Math.ceil(totalPages / 5)} requests for {totalPages} pages){totalSheets ? `, and ${totalSheets} drawing sheets, one image each` : ""}.</>} Every proposal keeps its page and the exact words it relied on.{cost !== null && <> <strong>{toolsOn ? `Reading with tools with ${toolsModel || reader!.model}: up to ${dollars(toolsCap)} a trade, up to ${dollars(cost)} in all.` : `Estimated cost with ${reader!.model}: about ${dollars(cost)}.`}</strong> Pick fewer trades to spend less.</>}</p>
+        <p className="ai-privacy">{toolsOn ? "With tools, Structor's AI (Claude) asks for the pages and sheet text it needs, one request a turn; no sheet images are sent." : <>Selected section text goes to Structor's AI (Claude when it is set up on the server), about five pages per request ({Math.ceil(totalPages / 5) + greenRead.requests} requests for {totalPages + greenRead.pages} pages{greenRead.pages ? ", green-building pages included" : ""}){totalSheets ? `, and ${totalSheets} drawing sheets, one image each` : ""}.</>} Every proposal keeps its page and the exact words it relied on.{cost !== null && <> <strong>{toolsOn ? `Reading with tools with ${toolsModel || reader!.model}: up to ${dollars(toolsCap)} a trade, up to ${dollars(cost)} in all.` : `Estimated cost with ${reader!.model}: about ${dollars(cost)}.`}</strong> Pick fewer trades to spend less.</>}</p>
         <div className="proc-form-actions">{busy ? <Button onClick={() => controller.current?.abort()}>Stop and keep finished trades</Button> : <Button onClick={() => setOpen(false)}>Close</Button>}{!busy && finished.length > 0 && <Button disabled={!chosen.length || confirming} onClick={() => { if (cost !== null && cost > CONFIRM_ABOVE) setConfirming(true); else void start(); }}>{`Read again${cost !== null ? ` · ${about} ${dollars(cost)}` : ""}`}</Button>}<Button variant="primary" disabled={busy || !chosen.length || confirming} onClick={() => { if (!busy && finished.length && onReview) { openTrade(finished[0]); return; } if (cost !== null && cost > CONFIRM_ABOVE) setConfirming(true); else void start(); }}>{busy ? "Reading…" : finished.length && onReview ? `Review ${proposals} proposal${proposals === 1 ? "" : "s"}` : `Read ${chosen.length} trade${chosen.length === 1 ? "" : "s"}${cost !== null ? ` · ${about} ${dollars(cost)}` : ""}`}</Button></div>
         {confirming && !busy && <div className="ai-cost-confirm" role="alertdialog" aria-label="Confirm the AI reading">
           <p><strong>This reading costs {about} {dollars(cost ?? 0)} of Claude credits</strong> for {chosen.length} trade{chosen.length === 1 ? "" : "s"}. Read them?</p>
