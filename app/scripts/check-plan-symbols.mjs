@@ -97,8 +97,8 @@ assert.deepEqual(legend.map(s => P.symbolMount(s)), ["wall", "wall", "wall", "fl
 assert.deepEqual(P.legendSymbols(legendText.filter(t => t.str !== "SYMBOL LEGEND"), legendDrawing, page, legendSource), [], "No legend heading, no types");
 // A row the table can't name is left out (Whittier, 30 Nov: title-block logos, abbreviations, landscape notes and pipe
 // fittings became "symbols" whose copies crowded the plans): the same drawings named so give no type.
-const unnamed = legendText.map(t => t.str === "ACCESS PANEL" ? { ...t, str: "PIPE ELBOW" } : t.str === "CARD READER" ? { ...t, str: "PLANTING" } : t);
-assert.deepEqual(P.legendSymbols(unnamed, legendDrawing, page, legendSource).map(s => s.name), legend.map(s => s.name).filter(n => n !== "ACCESS PANEL" && n !== "CARD READER"));
+const unnamed = legendText.map(t => t.str === "ACCESS PANEL" ? { ...t, str: "PIPE ELBOW" } : t.str === "EXIT SIGN" ? { ...t, str: "PLANTING" } : t);
+assert.deepEqual(P.legendSymbols(unnamed, legendDrawing, page, legendSource).map(s => s.name), legend.map(s => s.name).filter(n => n !== "ACCESS PANEL" && n !== "EXIT SIGN"));
 
 // The model keeps what each symbol is, not the drawing it was found by (the model is saved for everyone).
 const stored = P.storedSymbolTypes(legend);
