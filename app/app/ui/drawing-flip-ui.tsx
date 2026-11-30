@@ -60,10 +60,13 @@ import { useDrawingReferences } from "../../lib/use-drawing-references";
 import { locatePlan } from "../../lib/drawing-ai";
 import { locateScopes } from "../../lib/ai-more-client";
 import { drawingRegister, sheetKey, findSheet } from "../../lib/project-files";
+import { sheetAsked, sheetShown } from "../../lib/tag-search-client";
 import { Badge, Button, Empty, Modal, PageHeader, Panel, PreviewNote, Stats, type ViewProps } from "./shared";
 import "./drawing-flip-ui.css";
 
 const CURRENT_USER = "Marcel Khoury";
+/** The text mark of a code opened from Tags on sheets: not a trade's, so clicking it filters nothing. */
+const TAG_MARK = "tag-search";
 export const tradeColors = ["#e27f4b", "#4e8ca6", "#8b70aa", "#54a078", "#c99a46", "#c76464", "#657eae", "#8b9870"];
 const firstError = (errors: DrawingFlipErrors) => Object.values(errors)[0] ?? "Review the highlighted fields.";
 const activityDate = (value: string | null) => value ? displayDate(value.slice(0, 10)) : "Not set";
@@ -479,6 +482,7 @@ export function DrawingFlipWorkspace({ projectName, notify, navigate }: ViewProp
   const abort = useRef<AbortController|null>(null);
   useEffect(()=>()=>abort.current?.abort(),[]);
   const [pageId, setPageId] = useState("");
+  const [tagMark, setTagMark] = useState<{ pageId: string; codes: string[] } | null>(null);
   const [regionId, setRegionId] = useState("");
   const [owner, setOwner] = useState("");
   const [focus, setFocus] = useState<{ regionId: string; n: number } | null>(null);
@@ -539,7 +543,9 @@ export function DrawingFlipWorkspace({ projectName, notify, navigate }: ViewProp
   const legend = procurement.packages.filter(pkg => regionLegend.some(item => item.packageId === pkg.id) || pageLines?.has(pkg.id))
     .map(pkg => ({ packageId: pkg.id, name: pkg.name, regions: (regionLegend.find(item => item.packageId === pkg.id)?.regions ?? 0) + (pageLines?.get(pkg.id)?.length ?? 0) }));
   const textMarks = [...(pageLines ?? [])].filter(([id]) => (!filters.packageId || filters.packageId === id) && (!owner || procurement.packages.find(pkg => pkg.id === id)?.owner === owner))
-    .map(([id, lines]) => ({ packageId: id, label: procurement.packages.find(pkg => pkg.id === id)?.name ?? id, color: colors.get(id) ?? "#697b8c", quotes: lines }));
+    .map(([id, lines]) => ({ packageId: id, label: procurement.packages.find(pkg => pkg.id === id)?.name ?? id, color: colors.get(id) ?? "#697b8c", quotes: lines }))
+    // A code opened from Tags on sheets (app/ui/tag-search), marked wherever it is printed on its sheet.
+    .concat(tagMark?.pageId === page?.id && tagMark.codes.length ? [{ packageId: TAG_MARK, label: "Tag", color: "#e9703e", quotes: tagMark.codes }] : []);
   const missing = unlocatedScopes(state, procurement);
   const correctionLog = corrections(state);
   const selectedPackage = selected ? procurement.packages.find(pkg => pkg.id === selected.packageId) : undefined;
@@ -582,6 +588,12 @@ export function DrawingFlipWorkspace({ projectName, notify, navigate }: ViewProp
     if (region) { sessionStorage.removeItem("drawing-flip-scope"); setMode("regions"); setPageId(region.pageId); setFilters({ query:"", packageId:"", status:"", origin:"", corrected:false }); setOwner(""); zoomTo(region.id); }
     else setMode("unlocated");
   }, [state]);
+  // A sheet opened from Tags on sheets: every sheet is flipped through, from that one, with its code marked.
+  useEffect(() => {
+    const asked = sheetAsked(), target = asked && state.pages.find(p => sheetKey(p.sheet) === sheetKey(asked.sheet));
+    if (!asked || !target) return;
+    sheetShown(); setOnlyMarked(false); setMode("regions"); setPageId(target.id); setRegionId(""); setTagMark({ pageId: target.id, codes: asked.codes });
+  }, [state.pages]);
 
   function act(action: Parameters<typeof run>[0], message: string) {
     const issue = run(action);
@@ -669,7 +681,7 @@ export function DrawingFlipWorkspace({ projectName, notify, navigate }: ViewProp
                 ? "AI area guesses are hidden."
                 : "No highlights yet. Review AI scope proposals or use Mark region to add one."}
           </div>}
-          <DrawingCanvas expandable={false} page={page} regions={visible} selectedId={selected?.id ?? ""} colors={colors} onSelect={id=>{setRegionId(id);setMode("regions");}} navigation={{ label: `${page.sheet} · ${pageIndex + 1} / ${flipPages.length}`, onPrev: () => movePage(pageIndex - 1), onNext: () => movePage(pageIndex + 1) }} markScope={{ box: markBox, onBox: setMarkBox, form: markForm }} textMarks={textMarks} onTextMark={id => setFilters(current => ({ ...current, packageId: current.packageId === id ? "" : id }))} fullPage={fullPage} onFullPage={setFullPage} regionDetail={fullDetail} trace={trace} traceActions={traceActions} comparison={comparedEvent && selected ? { regionId: selected.id, from: comparedEvent.from } : null} focus={focus} describe={describe} onClearComparison={() => setComparison(null)}/>
+          <DrawingCanvas expandable={false} page={page} regions={visible} selectedId={selected?.id ?? ""} colors={colors} onSelect={id=>{setRegionId(id);setMode("regions");}} navigation={{ label: `${page.sheet} · ${pageIndex + 1} / ${flipPages.length}`, onPrev: () => movePage(pageIndex - 1), onNext: () => movePage(pageIndex + 1) }} markScope={{ box: markBox, onBox: setMarkBox, form: markForm }} textMarks={textMarks} onTextMark={id => { if (id !== TAG_MARK) setFilters(current => ({ ...current, packageId: current.packageId === id ? "" : id })); }} fullPage={fullPage} onFullPage={setFullPage} regionDetail={fullDetail} trace={trace} traceActions={traceActions} comparison={comparedEvent && selected ? { regionId: selected.id, from: comparedEvent.from } : null} focus={focus} describe={describe} onClearComparison={() => setComparison(null)}/>
         </div>
         <div className="flip-region-strip">{visible.map(region => <button key={region.id} className={selected?.id === region.id ? "selected" : ""} onClick={() => setRegionId(region.id)}><i style={{ background: colors.get(region.packageId) }}/><span><strong>{region.number} · {region.label}</strong><small>{procurement.packages.find(pkg => pkg.id === region.packageId)?.name} · {region.status === "pending-review" ? "Awaiting contractor" : "Approved"}</small></span><ChevronRight size={15}/></button>)}</div>
       </section>
