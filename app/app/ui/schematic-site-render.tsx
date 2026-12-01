@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Move, RotateCcw, RotateCw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocalDraft } from "../../lib/use-local-draft";
 import { Button, Panel } from "./shared";
 import { HAS_GOOGLE_3D_MAP, SiteMap, type Coordinates, type GoogleScene } from "./site-map";
@@ -10,6 +11,19 @@ import "./schematic-site-render.css";
 type BuildModel = () => Promise<ArrayBuffer>;
 type Placement = Coordinates & { heading: number; heightFt: number };
 type SavedPlacement = { site: string; position: Placement };
+type PlacementTool = "move" | "rotate";
+type MapClick = Event & { position?: Coordinates };
+
+const radians = Math.PI / 180;
+const wrapHeading = (degrees: number) => ((degrees % 360) + 360) % 360;
+
+function headingToward(origin: Coordinates, point: Coordinates): number | null {
+  const from = origin.lat * radians, to = point.lat * radians;
+  const longitude = (point.lng - origin.lng) * radians;
+  const east = Math.sin(longitude) * Math.cos(to);
+  const north = Math.cos(from) * Math.sin(to) - Math.sin(from) * Math.cos(to) * Math.cos(longitude);
+  return Math.hypot(east, north) < .0000001 ? null : wrapHeading(Math.atan2(east, north) / radians);
+}
 
 function modelDataUrl(binary: ArrayBuffer): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -57,15 +71,45 @@ function LocatedSiteRender({ site, buildModel }: { site: Coordinates; buildModel
   const siteKey = `${site.lat},${site.lng}`;
   const [saved, save] = useLocalDraft<SavedPlacement | null>("site-model-placement", null);
   const [preview, setPreview] = useState<Placement | null>(null);
+  const [tool, setTool] = useState<PlacementTool | null>(null);
   const [scene, setScene] = useState<GoogleScene | null>(null);
   const [building, setBuilding] = useState<{ build: BuildModel; url?: string; error?: string } | null>(null);
   const [modelError, setModelError] = useState("");
   const model = useRef<InstanceType<GoogleScene["Model3D"]> | null>(null);
-  const placement = preview ?? (saved?.site === siteKey ? saved.position : { ...site, heading: 0, heightFt: 0 });
-  const { lat, lng, heading, heightFt } = placement;
+  const savedForSite = saved?.site === siteKey ? saved.position : null;
+  const baseline = useMemo<Placement>(() => savedForSite ?? { lat: site.lat, lng: site.lng, heading: 0, heightFt: 0 },
+    [savedForSite, site.lat, site.lng]);
+  const { lat, lng, heading, heightFt } = preview ?? baseline;
   const url = building?.build === buildModel ? building.url : undefined;
   const buildError = building?.build === buildModel ? building.error : undefined;
   const sceneReady = !!scene;
+  const ready = sceneReady && !!url && !modelError;
+
+  const stagePlacement = useCallback((change: Partial<Placement>) => {
+    setPreview(current => {
+      const next = { ...(current ?? baseline), ...change };
+      return next.lat === baseline.lat && next.lng === baseline.lng &&
+        next.heading === baseline.heading && next.heightFt === baseline.heightFt ? null : next;
+    });
+  }, [baseline]);
+
+  useEffect(() => {
+    if (!scene || !ready || !tool) return;
+    const map = scene.map;
+    const pickPoint = (event: Event) => {
+      const point = (event as MapClick).position;
+      if (!point || !Number.isFinite(point.lat) || !Number.isFinite(point.lng) ||
+        Math.abs(point.lat) > 90 || Math.abs(point.lng) > 180) return;
+      event.preventDefault();
+      if (tool === "move") stagePlacement({ lat: point.lat, lng: point.lng });
+      else {
+        const heading = headingToward({ lat, lng }, point);
+        if (heading !== null) stagePlacement({ heading: Math.round(heading) % 360 });
+      }
+    };
+    map.addEventListener("gmp-click", pickPoint);
+    return () => map.removeEventListener("gmp-click", pickPoint);
+  }, [scene, ready, tool, lat, lng, stagePlacement]);
 
   useEffect(() => {
     if (!sceneReady) return;
@@ -106,52 +150,100 @@ function LocatedSiteRender({ site, buildModel }: { site: Coordinates; buildModel
     }
   }, [scene, url, lat, lng, heading, heightFt, site.lat, site.lng]);
 
-  function centerOnBuilding(position = placement) {
+  const cameraTarget = { lat, lng, altitude: 0 };
+
+  function centerOnBuilding() {
     if (!scene) return;
-    scene.map.center = { lat: position.lat, lng: position.lng, altitude: 0 };
+    scene.map.center = cameraTarget;
     scene.map.range = 250;
     scene.map.tilt = 62;
     scene.map.heading = 25;
   }
 
-  function apply(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const values = new FormData(event.currentTarget);
-    const position = {
-      lat: Number(values.get("latitude")), lng: Number(values.get("longitude")),
-      heading: Number(values.get("heading")) % 360, heightFt: Number(values.get("height")),
-    };
-    if (Object.values(position).some(value => !Number.isFinite(value))) return;
-    const submitter = (event.nativeEvent as SubmitEvent).submitter;
-    if (submitter?.getAttribute("value") === "save") {
-      save({ site: siteKey, position });
-      setPreview(null);
-    } else setPreview(position);
-    centerOnBuilding(position);
+  function orbitBuilding(turn: number) {
+    if (!scene) return;
+    const heading = scene.map.heading;
+    scene.map.center = cameraTarget;
+    scene.map.heading = wrapHeading(heading + turn);
   }
 
+  function topView() {
+    if (!scene) return;
+    scene.map.center = cameraTarget;
+    scene.map.tilt = 0;
+  }
+
+  function nudgeBuilding(north: number, east: number) {
+    const oneFoot = .3048 / 6371008.8 / radians;
+    const nextLat = Math.max(-90, Math.min(90, lat + north * oneFoot));
+    const nextLng = wrapHeading(lng + 180 + east * oneFoot / Math.max(.0001, Math.cos(lat * radians))) - 180;
+    stagePlacement({ lat: nextLat, lng: nextLng });
+  }
+
+  function finishPlacement(keep: boolean) {
+    if (keep && preview) save({ site: siteKey, position: preview });
+    setPreview(null);
+    setTool(null);
+  }
+
+  const notice = tool === "move" ? "Click or tap where the center of the building should sit."
+    : tool === "rotate" ? "Pick a direction on the map or drag the rotation slider."
+    : preview ? "Placement preview. Save it to use these settings next time."
+    : savedForSite ? "Saved site placement. Check it against the site survey."
+    : "Approximate placement from the site address. Align the building against the site plan or survey.";
+  const rotation = Math.round(heading) % 360;
+
   return <>
+    {ready && <div className="sm-site-toolbar">
+      <div className="sm-site-tool-group" role="group" aria-label="Building placement">
+        <button type="button" className={`ui-btn ${tool === "move" ? "primary" : "secondary"}`} aria-pressed={tool === "move"}
+          onClick={() => setTool(current => current === "move" ? null : "move")}><Move size={16} aria-hidden="true"/>Move building</button>
+        <button type="button" className={`ui-btn ${tool === "rotate" ? "primary" : "secondary"}`} aria-pressed={tool === "rotate"}
+          onClick={() => setTool(current => current === "rotate" ? null : "rotate")}><RotateCw size={16} aria-hidden="true"/>Rotate building</button>
+      </div>
+      <div className="sm-site-tool-group" role="group" aria-label="Site camera">
+        <button type="button" className="ui-btn secondary sm-site-icon" aria-label="Orbit view left" title="Orbit view left" onClick={() => orbitBuilding(-30)}><RotateCcw size={16} aria-hidden="true"/></button>
+        <button type="button" className="ui-btn secondary sm-site-icon" aria-label="Orbit view right" title="Orbit view right" onClick={() => orbitBuilding(30)}><RotateCw size={16} aria-hidden="true"/></button>
+        <Button onClick={topView}>Top view</Button>
+        <Button onClick={centerOnBuilding}>Center on building</Button>
+      </div>
+    </div>}
     <div className="sm-site-status">
-      <p className="site-note">{preview ? "Placement preview. Save it to use these settings next time." : saved?.site === siteKey
-        ? "Saved site placement. Check it against the site survey."
-        : "Approximate placement from the site address. Align the building against the site plan or survey."}</p>
-      {url && <Button onClick={() => centerOnBuilding()}>Center on building</Button>}
+      <p className="site-note" role="status">{notice}</p>
+      {ready && preview && <div className="sm-site-tool-group">
+        <Button onClick={() => finishPlacement(false)}>Discard preview</Button>
+        <Button variant="primary" onClick={() => finishPlacement(true)}>Save placement</Button>
+      </div>}
     </div>
-    <SiteMap lat={site.lat} lng={site.lng} label="Building in its photorealistic surroundings" mode="SATELLITE" onReady={setScene}/>
+    {ready && tool === "move" && <div className="sm-site-nudge" role="group" aria-label="Nudge building by one foot">
+      <span>Nudge 1 ft</span>
+      <button type="button" className="ui-btn secondary sm-site-icon" aria-label="Move building north 1 foot" title="North" onClick={() => nudgeBuilding(1, 0)}><ArrowUp size={16} aria-hidden="true"/></button>
+      <button type="button" className="ui-btn secondary sm-site-icon" aria-label="Move building west 1 foot" title="West" onClick={() => nudgeBuilding(0, -1)}><ArrowLeft size={16} aria-hidden="true"/></button>
+      <button type="button" className="ui-btn secondary sm-site-icon" aria-label="Move building south 1 foot" title="South" onClick={() => nudgeBuilding(-1, 0)}><ArrowDown size={16} aria-hidden="true"/></button>
+      <button type="button" className="ui-btn secondary sm-site-icon" aria-label="Move building east 1 foot" title="East" onClick={() => nudgeBuilding(0, 1)}><ArrowRight size={16} aria-hidden="true"/></button>
+    </div>}
+    {ready && tool === "rotate" && <label className="sm-site-rotation">
+      <span>Building rotation</span>
+      <input type="range" min="0" max="359" step="1" value={rotation} aria-valuetext={rotation + " degrees clockwise from north"}
+        onChange={event => stagePlacement({ heading: event.currentTarget.valueAsNumber })}/>
+      <output aria-hidden="true">{rotation}°</output>
+    </label>}
+    <div className={tool ? "sm-site-targeting" : undefined}>
+      <SiteMap lat={site.lat} lng={site.lng} label="Building in its photorealistic surroundings" mode="SATELLITE" onReady={setScene}/>
+    </div>
     {(buildError || modelError) && <p className="site-error" role="alert">{buildError || modelError}</p>}
     {sceneReady && !url && !buildError && <p className="site-note sm-site-loading" role="status">Preparing the drawing model for the site…</p>}
-    {url && !modelError && <details className="sm-site-placement">
-      <summary>Adjust building placement</summary>
-      <form onSubmit={apply}>
-        <label className="ui-field">Latitude of ground-floor center<input key={lat} name="latitude" type="number" min="-90" max="90" step="any" required defaultValue={lat}/></label>
-        <label className="ui-field">Longitude of ground-floor center<input key={lng} name="longitude" type="number" min="-180" max="180" step="any" required defaultValue={lng}/></label>
-        <label className="ui-field">Clockwise rotation from north (°)<input key={heading} name="heading" type="number" min="0" max="360" step="any" required defaultValue={heading}/></label>
-        <label className="ui-field">Ground-floor offset above terrain (ft)<input key={heightFt} name="height" type="number" step="any" required defaultValue={heightFt}/></label>
-        <div className="sm-site-placement-actions">
-          <button type="submit" className="ui-btn secondary" value="preview">Preview placement</button>
-          <button type="submit" className="ui-btn secondary" value="save">Save placement</button>
-        </div>
-      </form>
+    {ready && <details className="sm-site-height">
+      <summary>Ground height</summary>
+      <label className="ui-field">Ground-floor offset above terrain (ft)
+        <input key={heightFt} type="number" step="any" defaultValue={heightFt}
+          onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }}
+          onBlur={event => {
+            const height = event.currentTarget.valueAsNumber;
+            if (Number.isFinite(height)) stagePlacement({ heightFt: height });
+            else event.currentTarget.value = String(heightFt);
+          }}/>
+      </label>
     </details>}
   </>;
 }
