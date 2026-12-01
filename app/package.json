@@ -102,6 +102,7 @@
     "node --experimental-strip-types --no-warnings scripts/check-scope-quantity.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-memory.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-scope-score.mjs",
+    "node --experimental-strip-types --no-warnings scripts/check-scope-judge.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-package-memory.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-finish-schedule.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-scope-checklist.mjs",

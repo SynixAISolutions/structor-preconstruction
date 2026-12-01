@@ -5,6 +5,7 @@
 import { lessonsMessages, parseLessonsJob, screenLessons, type LessonsJob } from "./lessons";
 import { parseSettleJob, screenSettle, settleMessages, type SettleJob } from "./multiple-trades";
 import { paragraphMessages, parseParagraphJob, screenParagraphs, type ParagraphJob } from "./spec-paragraphs";
+import { judgeMessages, parseJudgeJob, screenJudge, type JudgeJob } from "./scope-judge";
 import type { ClaudeEffort } from "./claude";
 import { AiJobError, quoteOnPage, type ChatMessage } from "./ai-jobs";
 import { CHECK_LIMITS, type LineFound } from "./memory-check";
@@ -985,6 +986,16 @@ const settleNotes = job({
   screen: screenSettle,
 });
 
+// ── The scope judge: the contractor's bid-form lines decided against the AI's lines, by meaning (lib/scope-judge) ──
+
+const scopeJudge = job({
+  // Twenty-five of the contractor's lines a request, each weighed against every AI line of the trade: room to think.
+  model: "deepseek-flash", maxTokens: 8000, effort: "medium",
+  parse: (raw: unknown): JudgeJob => parseJudgeJob(raw, fail),
+  messages: judgeMessages,
+  screen: screenJudge,
+});
+
 // ── A specification section, paragraph by paragraph: every paragraph decided (lib/spec-paragraphs) ──
 
 const specParagraphsJob = job({
@@ -995,4 +1006,4 @@ const specParagraphsJob = job({
   screen: screenParagraphs,
 });
 
-export const EXTRA_JOBS: Record<string, Job<any, any>> = { "spec-paragraphs": specParagraphsJob, "settle-notes": settleNotes,"run-lessons": runLessons,"memory-check": memoryCheck, "drawing-notes": drawingNotes, "repeated-lines": repeatedLines, "title-block": titleBlock, "scope-consolidate": consolidate, "general-scope": generalScope, "revision-diff": revisionDiff, "submittal-requirements": submittalRequirements, assistant, "schedule-suggest": scheduleSuggest, "rfp-facts": rfpFacts, "rfp-requirements": rfpRequirements, "budget-lines": budgetLines, "estimate-draft": estimateDraft, "template-from-form": templateFromForm, "concept-comparables": conceptComparables, "plan-outline": planOutline, "plan-tags": planTags, "partition-types": partitionTypes, "wall-layers": wallLayers, "assembly-detail": assemblyDetail, "drawing-scale": drawingScale, "level-heights": levelHeightsJob, "referenced-documents": referencedDocuments, "scope-locate": scopeLocate, "contract-changes": contractChanges };
+export const EXTRA_JOBS: Record<string, Job<any, any>> = { "scope-judge": scopeJudge, "spec-paragraphs": specParagraphsJob, "settle-notes": settleNotes,"run-lessons": runLessons,"memory-check": memoryCheck, "drawing-notes": drawingNotes, "repeated-lines": repeatedLines, "title-block": titleBlock, "scope-consolidate": consolidate, "general-scope": generalScope, "revision-diff": revisionDiff, "submittal-requirements": submittalRequirements, assistant, "schedule-suggest": scheduleSuggest, "rfp-facts": rfpFacts, "rfp-requirements": rfpRequirements, "budget-lines": budgetLines, "estimate-draft": estimateDraft, "template-from-form": templateFromForm, "concept-comparables": conceptComparables, "plan-outline": planOutline, "plan-tags": planTags, "partition-types": partitionTypes, "wall-layers": wallLayers, "assembly-detail": assemblyDetail, "drawing-scale": drawingScale, "level-heights": levelHeightsJob, "referenced-documents": referencedDocuments, "scope-locate": scopeLocate, "contract-changes": contractChanges };
