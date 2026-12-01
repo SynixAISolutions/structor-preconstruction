@@ -93,6 +93,62 @@ export function specParagraphs(pages: { page: number; text: string }[], furnitur
   return out.length >= PARAGRAPH_LIMITS.minParagraphs ? out : [];
 }
 
+// ── What a section covers, from its own Summary article ───────────────────────
+// The bid packages were set from section titles alone (Danial, 1 Dec: "give it each section's 'Section includes'"):
+// 2626's 07 21 00 "Thermal Insulation" went to Waterproofing, though its Section Includes names the batts in exterior stud
+// walls that Marcel buys from Drywall. A section's Part 1 says what it covers ("1.1 SECTION INCLUDES", or "1.2 SUMMARY"
+// with "A. Section Includes: 1. … 2. …") and what other sections it leaves work to ("Related Requirements").
+
+const SUMMARY_HEADING = /\b(SUMMARY|SECTION INCLUDES|WORK INCLUDED|SCOPE(?: OF WORK)?|DESCRIPTION(?: OF (?:THE )?WORK)?)\b/i;
+const RELATED_HEADING = /\bRELATED (?:SECTIONS|WORK|REQUIREMENTS)\b/i;
+const INCLUDES_LEAD = /^(?:[A-Z]\.\s+)?(?:this\s+)?section\s+includes\b\s*:?\s*|^(?:[A-Z]\.\s+)?(?:the\s+)?work\s+(?:of\s+this\s+section\s+)?(?:includes|included)\b\s*:?\s*/i;
+const RELATED_LEAD = /^(?:[A-Z]\.\s+)?related\s+(?:requirements|sections|work)\b\s*:?\s*/i;
+/** Boilerplate a Summary article prints that says nothing about the section's scope. */
+const NOT_SCOPE = /^(?:[A-Z]\.\s+)?(?:drawings and general provisions|related documents|the contract documents|general and supplementary conditions)/i;
+/** The longest summary sent for a section, and the part of it that names related sections. */
+export const SUMMARY_LIMITS = { chars: 320, related: 120, pages: 3 };
+
+/** A Summary paragraph as one short line: its lead ("A. Section Includes:") and item numbers gone, items joined with "; ". */
+function summaryText(text: string, lead: RegExp): string {
+  return text.replace(lead, "").replace(/^[A-Z]\.\s+/, "")
+    .split(/\n(?=\s*(?:\d{1,2}|[a-z])\.\s)/).map(part => part.replace(/^\s*(?:\d{1,2}|[a-z])\.\s+/, "").replace(/\s+/g, " ").replace(/\s+([.;,:])/g, "$1").trim().replace(/[.;:]+$/, ""))
+    .filter(Boolean).join("; ");
+}
+const cut = (s: string, n: number) => s.length > n ? `${s.slice(0, n - 1).replace(/[;,\s]+\S*$/, "")}…` : s;
+
+/**
+ * What a section includes and the related sections it names, from the Summary article on its first pages, as one line
+ * of at most SUMMARY_LIMITS.chars ("Board insulation at perimeter foundation wall …; Batt insulation in exterior wall and
+ * ceiling construction"), or "" when the section has no such article. `pages`: the section's first pages, its own only.
+ */
+export function sectionSummary(pages: { page: number; text: string }[], section?: string, furniture?: Set<string>): string {
+  const firstPages = pages.slice(0, SUMMARY_LIMITS.pages);
+  const paragraphs = specParagraphs(firstPages, furniture ?? pageFurniture(firstPages), section).filter(p => /^1\./.test(p.ref));
+  let includes: string[] = [], related: string[] = [];
+  if (paragraphs.length) {
+    for (const p of paragraphs) {
+      const text = p.text.trim();
+      if (RELATED_HEADING.test(p.heading) || RELATED_LEAD.test(text)) related.push(summaryText(text, RELATED_LEAD));
+      else if (INCLUDES_LEAD.test(text) || (SUMMARY_HEADING.test(p.heading) && !NOT_SCOPE.test(text))) includes.push(summaryText(text, INCLUDES_LEAD));
+    }
+  } else {
+    // A section the paragraph splitter can't number: the lines after its "SECTION INCLUDES" heading, up to the next article.
+    const lines = firstPages.flatMap(p => p.text.split("\n")).map(l => l.trim()).filter(Boolean);
+    const at = lines.findIndex(l => /^(?:\d{1,2}\.\d{1,2}\s+)?(?:SECTION INCLUDES|SUMMARY|WORK INCLUDED)\b/i.test(l));
+    if (at >= 0) {
+      const body: string[] = [];
+      // Up to the next numbered article, Part or heading (a short line in capitals: "SUBMITTALS").
+      for (const line of lines.slice(at + 1, at + 25)) { if (/^(?:\d{1,2}\.\d{1,2}\s+\S|PART\s+\d)/i.test(line) || /^[A-Z][A-Z ,&/-]{3,40}$/.test(line) || RELATED_LEAD.test(line)) break; body.push(line); }
+      includes = [summaryText(body.join("\n").replace(/\n(?=[A-Z]\.\s)/g, "\n1. "), INCLUDES_LEAD)];
+    }
+  }
+  includes = includes.filter(Boolean); related = related.filter(Boolean);
+  const relatedText = related.length ? cut(related.join("; ").replace(/\bSection\s+(\d{2})\s?(\d{2})\s?(\d{2})\b/gi, "$1 $2 $3").replace(/["“”]/g, ""), SUMMARY_LIMITS.related) : "";
+  const room = SUMMARY_LIMITS.chars - (relatedText ? relatedText.length + 11 : 0);
+  const includesText = includes.length ? cut(includes.join("; "), room) : "";
+  return [includesText, relatedText ? `related: ${relatedText}` : ""].filter(Boolean).join("; ");
+}
+
 /** A section's paragraphs in requests of at most PARAGRAPH_LIMITS.perRequest paragraphs and .chars characters, in order. */
 export function paragraphBatches<T extends { text: string }>(paragraphs: T[]): T[][] {
   const out: T[][] = [];

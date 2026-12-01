@@ -105,8 +105,11 @@ export async function claudeToolTurn(key: string, request: { system: string; too
   };
 }
 
-/** Claude's JSON answer and the tokens every attempt used (what the reading cost, lib/ai-cost). */
-export async function claudeJson(key: string, messages: ChatMessage[], options: { model: string; maxTokens: number; budgetMs: number; effort?: ClaudeEffort; fetchImpl?: typeof fetch; signal?: AbortSignal }): Promise<{ output: unknown; usage: TokenUsage }> {
+/**
+ * Claude's JSON answer and the tokens every attempt used (what the reading cost, lib/ai-cost). `thinkingRoom`: tokens for
+ * Claude's thinking on top of the answer's max_tokens, for a job that thinks longer than THINKING_ROOM allows.
+ */
+export async function claudeJson(key: string, messages: ChatMessage[], options: { model: string; maxTokens: number; budgetMs: number; effort?: ClaudeEffort; thinkingRoom?: number; fetchImpl?: typeof fetch; signal?: AbortSignal }): Promise<{ output: unknown; usage: TokenUsage }> {
   const deadline = Date.now() + options.budgetMs;
   const client = new Anthropic({ apiKey: key, maxRetries: 2, ...(options.fetchImpl ? { fetch: options.fetchImpl } : {}) });
   const request = claudeRequest(messages);
@@ -120,7 +123,7 @@ export async function claudeJson(key: string, messages: ChatMessage[], options: 
     let message: Anthropic.Message;
     try {
       message = await client.messages.stream({
-        model: options.model, max_tokens: options.maxTokens + THINKING_ROOM, system: request.system, messages: request.messages,
+        model: options.model, max_tokens: options.maxTokens + (options.thinkingRoom ?? THINKING_ROOM), system: request.system, messages: request.messages,
         output_config: { effort: options.effort ?? "low" },
       }, { signal, timeout: left }).finalMessage();
     } catch (error) {

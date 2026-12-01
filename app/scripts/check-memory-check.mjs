@@ -115,4 +115,62 @@ assert.deepEqual(drafts.map(d => [d.key, d.title, d.source, d.citations[0].page,
 assert.deepEqual(K.lineCheckDrafts([{ request: plan.requests[1], found: [{ line: "L4", title: "Install FRP wall panels at janitor closets.", detail: "", page: 440, quote: "q" }] }], "dw", [frp]), [],
   "Nothing the reading already wrote");
 
-console.log("Memory check: the trade's lines from its bid forms and checklists, the pages each is looked for on (no AI for a line no page mentions), the AI's request and what it may answer (only what a cited page prints), and the lines that reach the bid form.");
+// ── The lines a trade's own pages don't settle, looked for on the rest of the project (Danial, 1 Dec) ──
+{
+  const page = (document, n, where, text) => ({ document, page: n, text, where, sheet: null });
+  const own = [page("Manual.pdf", 41, "09 21 16", "x")], some = [own[0], page("Manual.pdf", 70, "07 21 00", "y"), page("Manual.pdf", 41, "09 21 16", "same page, another copy")];
+  assert.deepEqual(K.otherPages(some, own).map(p => p.page), [70], "The project's pages the trade didn't read");
+  const lines = [{ id: "L1", text: "a" }, { id: "L2", text: "b" }, { id: "L3", text: "c" }, { id: "L4", text: "d" }];
+  assert.deepEqual(K.linesLeft(lines, { unplaced: [lines[0]], pagesOf: new Map([["L2", own], ["L3", own]]) }, new Set(["L3"])).map(l => l.id), ["L1", "L2"],
+    "Left: a line on none of the trade's pages, and one checked there and not found; not one found, nor one already written");
+
+  const F = await import("../lib/project-files.ts");
+  const { readTradeScope } = await import("../lib/scope-reading.ts");
+  const at = "2026-12-01T12:00:00.000Z";
+  const manual = { id: "man", projectId: "p", name: "Manual.pdf", category: "Specifications", kind: "manual", series: "man", revision: 1, size: 1, pageCount: 80, uploadedAt: at, sourcePath: "", sourceUrl: "", textChunk: 100, textChunks: 1, sheets: [],
+    sections: [{ section: "09 21 16", title: "Gypsum Board Assemblies", first: 40, last: 42 }, { section: "07 21 00", title: "Thermal Insulation", first: 70, last: 71 }] };
+  const text = {
+    40: "SECTION 092116 GYPSUM BOARD ASSEMBLIES\nPART 1 GENERAL\n1.1 SECTION INCLUDES\nA. Gypsum wallboard.\nB. Acoustic insulation in interior stud walls.\nC. Joint treatment.",
+    41: "PART 3 EXECUTION\n3.1 INSTALLATION\nA. Finish levels: Level 4 at gypsum board exposed to view.\nB. Install acoustic insulation in interior stud partitions.",
+    42: "3.2 CLEANING\nA. Remove debris daily.\nEND OF SECTION 092116",
+    70: "SECTION 072100 THERMAL INSULATION\n1.1 SECTION INCLUDES\nA. Batt insulation in exterior stud walls and ceilings.\nPART 2 PRODUCTS\n2.1 MATERIALS\nA. Batt insulation in exterior stud walls: mineral wool, R-21.",
+    71: "PART 3 EXECUTION\n3.1 INSTALLATION\nA. Install batts tight in the stud cavities.\nEND OF SECTION 072100",
+  };
+  const pool = Object.entries(text).map(([n, t]) => ({ document: "Manual.pdf", page: Number(n), text: t, where: Number(n) >= 70 ? "07 21 00" : "09 21 16", sheet: null }));
+  const memoryLines = [{ id: "L1", text: "Furnish and install batt insulation at exterior stud walls", detail: "" }, { id: "L2", text: "Provide a Level 4 finish at gypsum board exposed to view", detail: "" }];
+  const check = EXTRA_JOBS["memory-check"], paragraphsJob = EXTRA_JOBS["spec-paragraphs"];
+  const asked = [];
+  globalThis.fetch = async (url, init) => {
+    if (String(url).startsWith("/api/project-files/text")) return Response.json(Object.entries(text).map(([n, t]) => ({ page: Number(n), text: t })));
+    const body = JSON.parse(init.body);
+    if (body.job === "spec-paragraphs") {
+      const parsed = paragraphsJob.parse(body.input);
+      return Response.json({ model: "test", ...paragraphsJob.screen({ lines: [{ title: "Furnish and install gypsum wallboard.", paragraphs: [parsed.paragraphs[0].p] }], none: parsed.paragraphs.slice(1).map(x => x.p) }, parsed) });
+    }
+    if (body.job === "memory-check") {
+      const parsed = check.parse(body.input);
+      asked.push(parsed.pages.map(p => p.page));
+      // The insulation line is on 07 21 00's page only; the finish line on the trade's own.
+      const found = [];
+      if (parsed.pages.some(p => p.page === 70) && parsed.lines.some(l => l.id === "L1")) found.push({ line: "L1", title: "Furnish and install batt insulation at exterior stud walls.", detail: "Mineral wool, R-21.", page: 70, quote: "Batt insulation in exterior stud walls: mineral wool, R-21" });
+      if (parsed.pages.some(p => p.page === 41) && parsed.lines.some(l => l.id === "L2")) found.push({ line: "L2", title: "Provide a Level 4 finish at gypsum board exposed to view.", detail: "", page: 41, quote: "Level 4 at gypsum board exposed to view" });
+      return Response.json({ model: "test", ...check.screen({ found }, parsed) });
+    }
+    return Response.json({ error: `No answer for ${body.job}.` }, { status: 500 });
+  };
+  const read = projectPages => readTradeScope({ pkg: { id: "drywall", name: "Drywall", code: "09 21 16" }, sections: F.specificationSections([manual]).filter(s => s.section === "09 21 16"), sheets: [], memoryLines, ...(projectPages ? { projectPages } : {}), signal: new AbortController().signal, onProgress: () => {}, addFlipPages: () => null });
+
+  const wide = await read(async () => pool);
+  assert.deepEqual(asked, [[40, 41], [70, 71]], "First the trade's own pages that share a line's words; then, for what they didn't settle, the project's other pages");
+  assert.deepEqual(wide.input.drafts.filter(d => d.source.endsWith("your bid forms")).map(d => [d.title, d.source, d.citations[0].page]),
+    [["Provide a Level 4 finish at gypsum board exposed to view.", "09 21 16 · your bid forms", 41], ["Furnish and install batt insulation at exterior stud walls.", "07 21 00 · your bid forms", 70]],
+    "The insulation line found on 07 21 00's page, which this trade doesn't read, cites that page");
+  assert.match(wide.dropped.find(d => d.what === "Your bid-form lines").reason, /2 lines from your bid forms and scope checklists checked against this project's documents: 0 already written, 1 found on the pages this trade read and added with their quotes, 1 found elsewhere in the project and added, 0 not called for in the project's documents\./);
+
+  asked.length = 0;
+  const narrow = await read(null);
+  assert.deepEqual(asked, [[40, 41]], "Without the project's pages, only the trade's own, as before");
+  assert.match(narrow.dropped.find(d => d.what === "Your bid-form lines").reason, /checked against the pages read: 0 already written, 1 found on the pages this trade read and added with their quotes, 1 not called for on these pages\./);
+}
+
+console.log("Memory check: the trade's lines from its bid forms and checklists, the pages each is looked for on (no AI for a line no page mentions), the AI's request and what it may answer (only what a cited page prints), the lines that reach the bid form, and the lines a trade's own pages don't settle looked for on the rest of the project.");

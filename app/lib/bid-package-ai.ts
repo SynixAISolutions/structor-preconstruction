@@ -8,17 +8,26 @@
 // section goes to one package, and every section the AI left out is reported, never silently assigned.
 
 import { AiJobError, type ChatMessage, type Dropped } from "./ai-jobs";
+import { CLAUDE_PRICES } from "./ai-cost";
+import { ClaudeError, type ClaudeEffort } from "./claude";
 import { textModel } from "./deepseek";
 import { AI_BUDGET_MS, readJson } from "./drawing-reader";
 import { addPackage, STANDARD_TRADES, type Procurement, type TradePackage } from "./procurement";
-import { memoryField } from "./memory";
+import { memoryField, PLAN_REQUEST_CHARS } from "./memory";
+import { SUMMARY_LIMITS } from "./spec-paragraphs";
 
+/**
+ * `includes`: what a section covers and the related sections it names, from its own Summary article (lib/spec-paragraphs
+ * sectionSummary), when it has one. `effort`: how long Claude thinks over the plan, when the browser asks for another
+ * than PLAN_EFFORT (a test of the plan at other efforts).
+ */
 export type BidPackageJob = {
-  sections: { section: string; title: string }[];
+  sections: { section: string; title: string; includes?: string }[];
   sheets: { sheet: string; title: string; discipline: string }[];
   packages: { id: string; name: string; code: string }[];
   /** The contractor's approved trade split and exclusions (lib/memory planMemory), when there are any. */
   memory?: string;
+  effort?: ClaudeEffort;
 };
 /**
  * One package the AI set: an existing one by id, or a new one. `standard` is the contractor's standard trade it is (its
@@ -41,7 +50,16 @@ export const HOUSE_SPLITS = [
 ];
 export type BidPackagePlan = { packages: PlannedPackage[]; unassigned: string[]; dropped: Dropped[] };
 
-export const BID_PACKAGE_LIMITS = { sections: 1500, sheets: 1500, packages: 200, sheetsPerPackage: 8, chars: 300_000 };
+export const BID_PACKAGE_LIMITS = { sections: 1500, sheets: 1500, packages: 200, sheetsPerPackage: 8, chars: 450_000 };
+/**
+ * How long Claude thinks over the plan (lib/claude ClaudeEffort): above the jobs' usual "low", since every trade's reading
+ * follows from it and it is one request a project (Danial, 1 Dec). A plan that runs out of time or room is asked again
+ * at "low", which answered in about 36 seconds on 2 Nov.
+ */
+export const PLAN_EFFORT: ClaudeEffort = "medium";
+const PLAN_EFFORTS: readonly ClaudeEffort[] = ["low", "medium", "high"];
+/** The plan's answer, and the thinking before it, above the jobs' usual room. */
+export const PLAN_TOKENS = { answer: 16_000, thinking: 32_000 };
 const CODE = /^\d{2} \d{2} \d{2}(?:\.\d{2})?$/;
 const fail = (message: string): never => { throw new AiJobError(message); };
 const str = (v: unknown, max: number) => typeof v === "string" ? v.trim().slice(0, max) : "";
@@ -56,14 +74,18 @@ export function parseBidPackageJob(raw: unknown): BidPackageJob {
     if (v.length > max) fail(`Send at most ${max} ${what}.`);
     return v as Record<string, unknown>[];
   };
-  const sections = [...new Map(list(o.sections, BID_PACKAGE_LIMITS.sections, "sections").map(s => ({ section: str(s?.section, 20), title: str(s?.title, 200) }))
-    .filter(s => CODE.test(s.section) && !isGeneral(s.section)).map(s => [s.section, s])).values()];
+  const sections = [...new Map(list(o.sections, BID_PACKAGE_LIMITS.sections, "sections").map(s => {
+    const includes = str(s?.includes, SUMMARY_LIMITS.chars + 20).replace(/\s+/g, " ");
+    return { section: str(s?.section, 20), title: str(s?.title, 200), ...(includes ? { includes } : {}) };
+  }).filter(s => CODE.test(s.section) && !isGeneral(s.section)).map(s => [s.section, s])).values()];
   const sheets = [...new Map(list(o.sheets, BID_PACKAGE_LIMITS.sheets, "sheets").map(s => ({ sheet: str(s?.sheet, 40), title: str(s?.title, 200), discipline: str(s?.discipline, 60) }))
     .filter(s => s.sheet).map(s => [s.sheet, s])).values()];
   const packages = list(o.packages, BID_PACKAGE_LIMITS.packages, "packages").map(p => ({ id: str(p?.id, 100), name: str(p?.name, 200), code: str(p?.code, 40) })).filter(p => p.id && p.name);
   if (!sections.length && !sheets.length) fail("The project has no specification sections or drawing sheets to set bid packages from.");
-  const memory = memoryField(o.memory, fail);
-  return { sections, sheets, packages, ...(memory ? { memory } : {}) };
+  // The whole trade split (lib/memory PLAN_CHARS), not a scan's share of it.
+  const memory = memoryField(o.memory, fail, PLAN_REQUEST_CHARS);
+  if (o.effort !== undefined && !PLAN_EFFORTS.includes(o.effort as ClaudeEffort)) fail(`Choose the plan's effort: ${PLAN_EFFORTS.join(", ")}.`);
+  return { sections, sheets, packages, ...(memory ? { memory } : {}), ...(o.effort ? { effort: o.effort as ClaudeEffort } : {}) };
 }
 
 export function bidPackageMessages(job: BidPackageJob): ChatMessage[] {
@@ -73,6 +95,7 @@ export function bidPackageMessages(job: BidPackageJob): ChatMessage[] {
       "From the project manual's table of contents (specification sections) and the drawing index (sheets), divide the work into the bid packages the contractor will send to subcontractors: one package for each subcontract a trade contractor would price.",
       "Rules:",
       "- Every specification section listed goes in exactly one package. Divisions 00 and 01 are already left out: they apply to every trade.",
+      "- After a section's title comes what the section includes, from its own Summary article, and the related sections it names. Place a section by what it includes, not by its title alone: a Thermal Insulation section whose includes are the batts in metal stud walls is bought with the drywall where this contractor buys those batts from the drywall contractor.",
       "- Group the sections one subcontractor normally prices together, as US general contractors buy out work (door hardware with doors and frames; joint sealants with waterproofing; acoustical ceilings with drywall when the drywall contractor usually carries them). Don't make a package for a section a larger trade normally carries, and don't lump unrelated trades together.",
       "- A trade the drawings show but no section covers (civil, landscape, food service, geothermal wells) still gets a package when the drawing index shows its work.",
       "- Name packages only for work the lists show. No placeholder for documents still to come (no \"pending project manual\" package).",
@@ -93,7 +116,7 @@ export function bidPackageMessages(job: BidPackageJob): ChatMessage[] {
     { role: "user", content: [
       ...(job.memory ? [`The contractor's own trade split, approved by its estimators:\n${job.memory}`] : []),
       `Existing bid packages:\n${job.packages.length ? job.packages.map(p => `- id ${p.id}: ${p.name}${p.code ? ` (${p.code})` : ""}`).join("\n") : "(none yet)"}`,
-      `Specification sections (${job.sections.length}):\n${job.sections.map(s => `${s.section} ${s.title}`).join("\n") || "(no project manual)"}`,
+      `Specification sections (${job.sections.length}${job.sections.some(s => s.includes) ? "; after the title, what each section includes" : ""}):\n${job.sections.map(s => `${s.section} ${s.title}${s.includes ? ` | includes: ${s.includes}` : ""}`).join("\n") || "(no project manual)"}`,
       `Drawing index (${job.sheets.length} sheets: number | discipline | title):\n${job.sheets.map(s => `${s.sheet} | ${s.discipline || "-"} | ${s.title}`).join("\n") || "(no drawings)"}`,
     ].join("\n\n") },
   ];
@@ -127,10 +150,28 @@ export function screenBidPackages(output: unknown, job: BidPackageJob): BidPacka
   return { packages: out, unassigned: job.sections.map(s => s.section).filter(s => !taken.has(s)), dropped };
 }
 
-export async function bidPackagesJob(raw: unknown, key: string, signal: AbortSignal, env?: Record<string, string | undefined>) {
+/**
+ * The plan from Claude (lib/drawing-reader readJson) at PLAN_EFFORT, or the effort the request names. BID_PACKAGE_MODEL on
+ * the server reads the plan with another Claude model than the other jobs (one listed in lib/ai-cost); a model the request
+ * names wins over it (`requested`, api/ai). A plan that runs out of time or room is asked once more at "low" effort.
+ */
+export async function bidPackagesJob(raw: unknown, key: string, signal: AbortSignal, env: Record<string, string | undefined> = process.env, requested?: string) {
   const job = parseBidPackageJob(raw);
-  const { output, model, cost } = await readJson(bidPackageMessages(job), { deepseekKey: key, model: textModel("deepseek-v4-pro"), maxTokens: 12_000, budgetMs: AI_BUDGET_MS, signal, env });
-  return Response.json({ model, cost: cost ?? null, ...screenBidPackages(output, job) });
+  const planModel = env.BID_PACKAGE_MODEL?.trim();
+  const jobEnv = !requested && planModel && Object.hasOwn(CLAUDE_PRICES, planModel) ? { ...env, CLAUDE_MODEL: planModel } : env;
+  const messages = bidPackageMessages(job), started = Date.now();
+  const read = (effort: ClaudeEffort, budgetMs: number) => readJson(messages, { deepseekKey: key, model: textModel("deepseek-v4-pro"), maxTokens: PLAN_TOKENS.answer, thinkingRoom: PLAN_TOKENS.thinking, budgetMs, signal, env: jobEnv, effort });
+  const effort = job.effort ?? PLAN_EFFORT;
+  let answer: Awaited<ReturnType<typeof readJson>>, asked = effort;
+  try {
+    answer = await read(effort, effort === "low" ? AI_BUDGET_MS : AI_BUDGET_MS - 75_000);
+  } catch (error) {
+    const left = AI_BUDGET_MS - (Date.now() - started);
+    if (effort === "low" || !(error instanceof ClaudeError) || signal.aborted || left < 45_000) throw error;
+    answer = await read("low", left);
+    asked = "low";
+  }
+  return Response.json({ model: answer.model, cost: answer.cost ?? null, effort: asked, ...screenBidPackages(answer.output, job) });
 }
 
 /**

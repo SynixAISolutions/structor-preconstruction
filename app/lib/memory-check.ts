@@ -17,8 +17,11 @@ import type { DraftInput } from "./extraction";
  * under "Receive, Unload, Catalogue, Store and Install Only"), which decides the pages it is looked for on.
  */
 export type MemoryLine = { id: string; text: string; detail: string; focus?: string };
-/** A page the trade's reading read: its file, page, text, and where it is ("09 29 00", or the sheet "A-501"). */
-export type CheckPage = { document: string; page: number; text: string; where: string; sheet: string | null };
+/**
+ * A page the trade's reading read: its file, page, text, and where it is ("09 29 00", or the sheet "A-501").
+ * `discipline`: a drawing sheet's, from the drawing register ("Architectural", "Electrical"), when it is known.
+ */
+export type CheckPage = { document: string; page: number; text: string; where: string; sheet: string | null; discipline?: string };
 /** One AI request: some pages of one file, the lines that point at them, and what the bid form already has for them. */
 export type LineCheckRequest = { document: string; pages: CheckPage[]; lines: MemoryLine[]; existing: string[] };
 /** The AI's answer for one line: the line as it applies to this project, and the words on the page it relies on. */
@@ -50,6 +53,13 @@ const wordCounts = (s: string) => {
 };
 /** How much a heading's words count next to the item's own, when ranking a bullet's pages. */
 const CONTEXT_WEIGHT = 0.3;
+/** Each page's word counts, worked out once: the project's pages (lib/project-pages-client) are looked through for every trade. */
+const countsOfPage = new WeakMap<CheckPage, Map<string, number>>();
+const pageCounts = (page: CheckPage) => {
+  let counts = countsOfPage.get(page);
+  if (!counts) { counts = wordCounts(page.text); countsOfPage.set(page, counts); }
+  return counts;
+};
 
 /**
  * The lines the contractor's memory gives a trade on a project (its overrides applied, lib/memory projectMemory): the
@@ -90,7 +100,7 @@ const EXISTING_PER_REQUEST = 40;
  * this project's pages calls for them.
  */
 export function planLineCheck(lines: MemoryLine[], pages: CheckPage[], existing: ExistingLine[]): { requests: LineCheckRequest[]; checked: number; covered: number; unplaced: MemoryLine[]; pagesOf: Map<string, CheckPage[]> } {
-  const counts = pages.map(p => wordCounts(p.text));
+  const counts = pages.map(pageCounts);
   const words = counts.map(c => new Set(c.keys()));
   // A word on few pages says more than one on most ("parapet" over "gypsum"): each shared word counts by its rarity.
   const df = new Map<string, number>();
@@ -140,6 +150,51 @@ export function planLineCheck(lines: MemoryLine[], pages: CheckPage[], existing:
   }
   flush();
   return { requests, checked: lines.length - covered - unplaced.length, covered, unplaced, pagesOf };
+}
+
+/**
+ * The lines the trade's own pages didn't settle, to be looked for on the rest of the project (Danial, 1 Dec): those no
+ * page of its reading shared enough words with, and those checked there and not found. `found`: the ids an answer wrote.
+ * Lines already written, or found, are settled.
+ */
+export function linesLeft(lines: MemoryLine[], plan: { unplaced: MemoryLine[]; pagesOf: Map<string, CheckPage[]> }, found: Set<string>): MemoryLine[] {
+  const unplaced = new Set(plan.unplaced.map(l => l.id));
+  return lines.filter(l => !found.has(l.id) && (unplaced.has(l.id) || plan.pagesOf.has(l.id)));
+}
+
+/**
+ * Which part of the work a CSI division or a drawing discipline belongs to: the building (Divisions 02-14: structure,
+ * envelope, interiors, conveying), its services (21-28: fire suppression, plumbing, HVAC, electrical, communications,
+ * safety and their drawings) or the site (31-35, civil and landscape drawings). On 2626 Drywall's lines, looked for on
+ * every page, went mostly to electrical sleeves (26 05 44) and HVAC insulation (23 07 00): pages that share words like
+ * "insulation", "exterior" and "wall" with them and none of their work.
+ */
+export type WorkPart = "building" | "services" | "site";
+export function workPart(where: { section?: string; discipline?: string }): WorkPart | null {
+  if (where.section) {
+    const division = Number(where.section.slice(0, 2));
+    return division >= 2 && division <= 14 ? "building" : division >= 21 && division <= 28 ? "services" : division >= 31 && division <= 35 ? "site" : null;
+  }
+  const d = (where.discipline ?? "").toLowerCase();
+  return /electric|mechanic|plumb|fire protect|technolog|hvac|telecom|security|low voltage/.test(d) ? "services" : /civil|landscape|site/.test(d) ? "site" : "building";
+}
+
+/**
+ * The project's pages (lib/project-pages-client) the trade's reading didn't read (`read`), for the lines left: Division
+ * 01's pages (its green building, waste management and closeout apply to every trade), the reports, and the pages of the
+ * trade's own part of the work (`code`, the trade's CSI section: Drywall's lines on the building's sections and its
+ * architectural and structural sheets, not the electrical ones).
+ */
+export function otherPages(pool: CheckPage[], read: CheckPage[], code?: string): CheckPage[] {
+  const seen = new Set(read.map(p => `${p.document}#${p.page}`));
+  const part = code ? workPart({ section: code }) : null;
+  return pool.filter(p => {
+    if (seen.has(`${p.document}#${p.page}`)) return false;
+    if (!part) return true;
+    if (p.sheet) return workPart({ discipline: p.discipline }) === part;
+    if (!/^\d{2} \d{2} \d{2}/.test(p.where)) return true;
+    return p.where.startsWith("01") || workPart({ section: p.where }) === part;
+  });
 }
 
 /**

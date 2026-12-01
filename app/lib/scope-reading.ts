@@ -22,7 +22,7 @@ import { findInSheetImage } from "./sheet-ocr";
 import { checkImageQuotes, pinFindings, type TextBox } from "./text-anchor";
 import { NO_COUNTS, type TradeCounts } from "./run-time-left";
 import { checkScheduleTags, dropBorrowedTags, isFinishSchedule, leaveOthersItems, type ReadPage, type ScheduleSheet, type TagOwner } from "./finish-schedule";
-import { lineCheckDrafts, planLineCheck, type CheckPage, type ExistingLine, type MemoryLine } from "./memory-check";
+import { lineCheckDrafts, linesLeft, otherPages, planLineCheck, type CheckPage, type ExistingLine, type LineCheckRequest, type MemoryLine } from "./memory-check";
 import { greenBrief, greenFor, greenNote } from "./green-sections";
 import { pageFurniture, paragraphBatches, specParagraphs } from "./spec-paragraphs";
 import { readSpecParagraphs } from "./spec-paragraphs-client";
@@ -74,6 +74,11 @@ export async function readTradeScope(args: {
    * write is looked for on the pages it read, and written where a page calls for it.
    */
   memoryLines?: MemoryLine[];
+  /**
+   * Every page of the project's documents (lib/project-pages-client projectCheckPages): the memory lines the trade's own
+   * pages don't settle are looked for on the others. Without it they are looked for on the trade's pages only, as before.
+   */
+  projectPages?: () => Promise<CheckPage[]>;
   /**
    * The trade's notes from the AI's read of every sheet (lib/drawing-notes tradeNotes) on the sheets it doesn't read whole:
    * written into bid-form lines from their text, each highlighted on the note it quotes.
@@ -263,33 +268,48 @@ export async function readTradeScope(args: {
 
   /**
    * The contractor's lines for this trade (lib/memory-check), each the reading didn't write looked for on the pages it
-   * read: written where a page calls for it, with the page's words; the rest reported, never written.
+   * read, then each those pages didn't settle on the project's other pages (`projectPages`): written where a page calls
+   * for it, with the page's words; the rest reported, never written.
    */
   async function checkLines(outcome: ScopeRunResult): Promise<void> {
     const lines = args.memoryLines ?? [];
     if (!lines.length || (outcome.input.error && !outcome.input.drafts.length)) return;
-    const existing: ExistingLine[] = outcome.input.drafts.flatMap(d => d.kind === "scope" ? [{ text: `${d.title} ${d.detail}`, source: d.source, cites: d.citations.map(c => `${c.document}#${c.page}`) }] : []);
-    const plan = planLineCheck(lines, checkPages, existing);
-    let found = 0, failed = 0, leftToOthers = 0;
-    if (plan.requests.length) {
-      say("specification", "Checking your bid-form lines on this project…");
-      try {
-        const checked = await checkMemoryLines(pkg, plan.requests, signal, (done, total) => say("specification", `Checking your bid-form lines on this project: ${Math.min(done + 1, total)} of ${total}`));
-        const answered = lineCheckDrafts(checked.answers, pkg.id, existing);
-        // An item another trade carries here (toilet partitions on Whittier) is left to it (lib/finish-schedule).
-        const others = args.owners ? leaveOthersItems({ drafts: answered, pkg, reads: stored.map(s => s.section), owners: args.owners }) : { drafts: answered, dropped: [] };
-        const added = others.drafts;
-        found = added.length; failed = checked.failed; leftToOthers = others.dropped.length;
-        outcome.input = { ...outcome.input, drafts: [...outcome.input.drafts, ...added] };
-        outcome.dropped.push(...checked.dropped, ...others.dropped);
-      } catch (error) {
-        if (signal.aborted) return;
-        outcome.dropped.push({ what: "Your bid-form lines", reason: `Not checked on this project (${error instanceof Error ? error.message : "AI error"}).` });
-        return;
-      } finally { say("specification", ""); }
-    }
-    const notFound = lines.length - plan.covered - found - leftToOthers;
-    outcome.dropped.push({ what: "Your bid-form lines", reason: `${lines.length} lines from your bid forms and scope checklists checked against the pages read: ${plan.covered} already written, ${found} found and added with their quotes, ${leftToOthers ? `${leftToOthers} left to the trade that carries the item on this project, ` : ""}${notFound} not called for on these pages${plan.unplaced.length ? ` (${plan.unplaced.length} of them on no page at all)` : ""}${failed ? `; ${failed} check request(s) failed` : ""}.` });
+    const written = (): ExistingLine[] => outcome.input.drafts.flatMap(d => d.kind === "scope" ? [{ text: `${d.title} ${d.detail}`, source: d.source, cites: d.citations.map(c => `${c.document}#${c.page}`) }] : []);
+    const plan = planLineCheck(lines, checkPages, written());
+    const tally = { found: 0, elsewhere: 0, failed: 0, leftToOthers: 0 };
+    const answered = new Set<string>();
+    // One round: the lines found are added, except an item another trade carries here, which is left to it (toilet
+    // partitions on Whittier, lib/finish-schedule).
+    const check = async (requests: LineCheckRequest[], note: string): Promise<number> => {
+      if (!requests.length) return 0;
+      say("specification", `${note}…`);
+      const checked = await checkMemoryLines(pkg, requests, signal, (done, total) => say("specification", `${note}: ${Math.min(done + 1, total)} of ${total}`));
+      for (const answer of checked.answers) for (const f of answer.found) answered.add(f.line);
+      const drafts = lineCheckDrafts(checked.answers, pkg.id, written());
+      const others = args.owners ? leaveOthersItems({ drafts, pkg, reads: stored.map(s => s.section), owners: args.owners }) : { drafts, dropped: [] };
+      tally.failed += checked.failed; tally.leftToOthers += others.dropped.length;
+      outcome.input = { ...outcome.input, drafts: [...outcome.input.drafts, ...others.drafts] };
+      outcome.dropped.push(...checked.dropped, ...others.dropped);
+      return others.drafts.length;
+    };
+    let wider = false, unplaced = plan.unplaced.length;
+    try {
+      tally.found = await check(plan.requests, "Checking your bid-form lines on this project");
+      // What the trade's own pages didn't settle, on the project's other pages: a section another package reads (2626's
+      // insulation went to Waterproofing), Division 01's green building, the sheets this trade wasn't given.
+      const left = linesLeft(lines, plan, answered);
+      if (left.length && args.projectPages && !signal.aborted) {
+        const elsewhere = planLineCheck(left, otherPages(await args.projectPages(), checkPages, pkg.code), written());
+        wider = true; unplaced = elsewhere.unplaced.length;
+        tally.elsewhere = await check(elsewhere.requests, "Looking for your bid-form lines on the rest of the project");
+      }
+    } catch (error) {
+      if (signal.aborted) return;
+      outcome.dropped.push({ what: "Your bid-form lines", reason: `Not checked on this project (${error instanceof Error ? error.message : "AI error"}).` });
+      return;
+    } finally { say("specification", ""); }
+    const notFound = Math.max(0, lines.length - plan.covered - tally.found - tally.elsewhere - tally.leftToOthers);
+    outcome.dropped.push({ what: "Your bid-form lines", reason: `${lines.length} lines from your bid forms and scope checklists checked against ${wider ? "this project's documents" : "the pages read"}: ${plan.covered} already written, ${tally.found} found on the pages this trade read and added with their quotes, ${wider ? `${tally.elsewhere} found elsewhere in the project and added, ` : ""}${tally.leftToOthers ? `${tally.leftToOthers} left to the trade that carries the item on this project, ` : ""}${notFound} not called for ${wider ? "in the project's documents" : "on these pages"}${unplaced ? ` (${unplaced} of them on no page at all)` : ""}${tally.failed ? `; ${tally.failed} check request(s) failed` : ""}.` });
   }
 
   /**

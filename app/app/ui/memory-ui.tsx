@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { BrainCircuit, Check, CheckCheck, Eye, EyeOff, FileSpreadsheet, FileText, Pencil, Plus, RotateCcw, X } from "lucide-react";
 import { Badge, Button, Empty, Modal, PageHeader, Panel, SearchBox, Stats, Tabs, type ViewProps } from "./shared";
-import { contextPack, notHereText, planMemory, tradeTags, type MemoryEntry, type MemoryKind, type MemoryOrigin, type MemoryStatus } from "../../lib/memory";
+import { contextPack, notHereText, planMemory, PLAN_CHARS, tradeTags, type MemoryEntry, type MemoryKind, type MemoryOrigin, type MemoryStatus } from "../../lib/memory";
 import { LEFT_OUT_SHEETS_KEY, addMemory, changeMemory, fetchMemory, memoryCounts, memoryForScan, setMemoryStatus } from "../../lib/memory-client";
 import { ChecklistImport } from "./checklist-import";
 import { BidSheetImport } from "./memory-import";
@@ -186,7 +186,7 @@ function MemoryPreview({ projectId, projectLabel, packages, onClose }: { project
   useEffect(() => { memoryForScan(projectId).then(r => { if (r.error) setError(r.error); else { setEntries(r.entries); setSheets(r.sheets); } }); }, [projectId, leftOut]);
   const pkg = packages.find(p => p.id === tradeId);
   const pack = entries && pkg ? contextPack(entries, { projectId, code: pkg.code, name: pkg.name }) : "";
-  const plan = entries ? planMemory(entries, projectId) : "";
+  const plan = entries ? planMemory(entries, projectId, PLAN_CHARS) : "";
   return <Modal title="What the AI reads" subtitle="Exactly what a scan of this trade is given before the drawings and specifications." wide onClose={onClose}>
     <div className="memory-preview">
       {sheets.length > 0 && <fieldset className="memory-sheets"><legend>Bid sheets used on {projectLabel}</legend>{sheets.map(s => <label key={s.sheet}><input type="checkbox" checked={!leftOut.includes(s.sheet)} onChange={e => setLeftOut(current => e.target.checked ? current.filter(x => x !== s.sheet) : [...current, s.sheet])}/><span>{s.sheet}</span><small>{s.entries.toLocaleString()} entries</small></label>)}<small>Untick a sheet to keep its lines out of this project's scans, for example this project's own bid sheet when you want to check the AI against it. Saved for your team.</small></fieldset>}

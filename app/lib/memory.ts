@@ -139,10 +139,24 @@ export function bidSheets(entries: Pick<MemoryEntry, "events">[]): { sheet: stri
 export function leaveOutSheets(entries: MemoryEntry[], sheets: string[]): MemoryEntry[] {
   if (!sheets.length) return entries;
   const out = new Set(sheets);
-  return entries.filter(entry => {
+  return entries.flatMap(entry => {
     const from = (entry.events ?? []).map(eventSheet);
-    return entry.origin !== "import" || !from.length || from.some(sheet => sheet === null || !out.has(sheet));
+    if (entry.origin === "import" && from.length && from.every(sheet => sheet !== null && out.has(sheet))) return [];
+    // What stays keeps no trace of the left-out sheets, so nothing counts them: the forms behind a trade split (planMemory),
+    // the times an entry was seen.
+    const gone = from.filter(sheet => sheet !== null && out.has(sheet)).length;
+    return [gone ? { ...entry, events: entry.events.filter((_, i) => !(from[i] !== null && out.has(from[i]!))), seen: Math.max(1, entry.seen - gone) } : entry];
   });
+}
+
+/** How many of the contractor's bid sheets give these entries (an estimator's or a learned entry counts as one of its own). */
+export function formsBehind(entries: Pick<MemoryEntry, "id" | "origin" | "events">[]): number {
+  const forms = new Set<string>();
+  for (const e of entries) {
+    const sheets = e.origin === "import" ? (e.events ?? []).map(eventSheet).filter((s): s is string => !!s) : [];
+    for (const sheet of sheets.length ? sheets : [`own:${e.id}`]) forms.add(sheet);
+  }
+  return forms.size;
 }
 
 export function projectMemory(entries: MemoryEntry[], projectId: string): MemoryEntry[] {
@@ -228,10 +242,10 @@ export function sortingLessons(entries: MemoryEntry[], projectId: string, maxCha
 export const MEMORY_REQUEST_CHARS = 8_000;
 /** The system line a reading job adds when its request carries the contractor's memory; nothing when it doesn't. */
 export const MEMORY_PROMPT_RULE = "If the contractor's memory is supplied, follow it: which trade carries what, what to leave out, and how lines are worded on this contractor's bid forms. It came from this contractor's estimators. Where an entry for this project differs from the company-wide ones, follow this project's. A specific line the contractor's bid forms give a trade (glass integrated in wood doors) wins over a general exclusion of the same work (glass lites in doors). It never replaces evidence: every item still needs its quote from the source, and work the source doesn't require is still left out.";
-/** The memory as the request carries it, checked: a string of at most MEMORY_REQUEST_CHARS, or undefined. */
-export function memoryField(raw: unknown, fail: (message: string) => never): string | undefined {
+/** The memory as the request carries it, checked: a string of at most `max` characters (a scan's MEMORY_REQUEST_CHARS), or undefined. */
+export function memoryField(raw: unknown, fail: (message: string) => never, max = MEMORY_REQUEST_CHARS): string | undefined {
   if (raw === undefined || raw === null || raw === "") return undefined;
-  if (typeof raw !== "string" || raw.length > MEMORY_REQUEST_CHARS) fail("The contractor's memory sent with this reading is too long.");
+  if (typeof raw !== "string" || raw.length > max) fail("The contractor's memory sent with this reading is too long.");
   return (raw as string).trim() || undefined;
 }
 /** The memory's place in the request, before the source it is read with. */
@@ -339,17 +353,44 @@ export function tradeMemory(entries: MemoryEntry[], target: { id: string; code: 
 }
 
 /**
+ * The trade split the bid-package plan reads (lib/bid-package-ai): all of it and every trade's rules (Danial, 1 Dec: "send
+ * all of it"; six bid forms and the scope checklists give some 40,000 characters, and PACK_CHARS kept the first 6,000).
+ * One request a project, so the length costs little. The read of every sheet keeps a scan's share (PACK_CHARS).
+ */
+export const PLAN_CHARS = 60_000;
+/** The longest memory the bid-package request carries: PLAN_CHARS and its header lines. */
+export const PLAN_REQUEST_CHARS = PLAN_CHARS + 2_000;
+
+/**
  * The trade split and the trades' exclusions as the AI reads them when it sets a project's bid packages: one line per
- * trade with the sections it carries, then what trades leave to others. Empty when there is none.
+ * trade with the sections it carries (with how many of the contractor's bid forms give it the section, when more than
+ * one), then the sections the forms give to more than one trade with each trade's count, then what trades leave to
+ * others. Empty when there is none.
  */
 export function planMemory(entries: MemoryEntry[], projectId: string, maxChars = PACK_CHARS): string {
   const live = projectMemory(entries, projectId);
   const label = (e: MemoryEntry) => e.source.trade || e.trades.find(t => !/^\d/.test(t)) || e.trades[0] || "Every trade";
+  // Each section's trades, with the entries that give it to each (several forms can give a trade the same section).
+  const bySection = new Map<string, Map<string, MemoryEntry[]>>();
+  for (const e of live.filter(e => e.kind === "assignment" && e.section)) {
+    const trades = bySection.get(e.section!) ?? new Map<string, MemoryEntry[]>();
+    trades.set(label(e), [...(trades.get(label(e)) ?? []), e]);
+    bySection.set(e.section!, trades);
+  }
+  const sections = [...bySection].sort((a, b) => a[0].localeCompare(b[0]));
   const byTrade = new Map<string, string[]>();
-  for (const e of live.filter(e => e.kind === "assignment" && e.section)) byTrade.set(label(e), [...(byTrade.get(label(e)) ?? []), e.section!]);
+  for (const [section, trades] of sections) for (const [trade, list] of trades) {
+    const forms = formsBehind(list);
+    byTrade.set(trade, [...(byTrade.get(trade) ?? []), forms > 1 ? `${section} (${forms} forms)` : section]);
+  }
   const lines: string[] = [];
   if (byTrade.size) lines.push("Trades this contractor buys, with the specification sections each carries (its own bid forms; follow this split over the general rules):",
-    ...[...byTrade].sort((a, b) => a[0].localeCompare(b[0])).map(([trade, sections]) => `- ${trade}: ${[...new Set(sections)].sort().join(", ")}`));
+    ...[...byTrade].sort((a, b) => a[0].localeCompare(b[0])).map(([trade, list]) => `- ${trade}: ${list.join(", ")}`));
+  // A section its forms give to two trades (insulation to Drywall on one job, to Waterproofing on another) goes in one
+  // package all the same: the counts say which way the contractor usually buys it.
+  const shared = sections.filter(([, trades]) => trades.size > 1);
+  if (shared.length) lines.push("Sections its bid forms give to more than one trade, with how many forms give each trade the section (a section goes in one package: put it with the trade most forms give it to, unless what the section includes says otherwise):",
+    ...shared.map(([section, trades]) => `- ${section}: ${[...trades].map(([trade, list]) => ({ trade, forms: formsBehind(list) })).sort((a, b) => b.forms - a.forms || a.trade.localeCompare(b.trade)).map(t => `${t.trade} ${t.forms}`).join(", ")}`));
   const rules = live.filter(e => e.kind === "rule" && e.trades.length);
   if (rules.length) lines.push("What trades carry or leave to others:", ...rules.sort(bidFormsFirst).map(e => `- ${e.text}`));
   let out = lines.join("\n");

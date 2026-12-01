@@ -62,7 +62,7 @@ export async function POST(request: Request) {
     }
     // A reading with tools (lib/scope-agent): one turn of its conversation per request.
     if (body.job === "scope-agent") return await scopeAgentJob(body.input, request.signal, env);
-    if (body.job === "bid-packages") return await bidPackagesJob(body.input, key, request.signal, env);
+    if (body.job === "bid-packages") return await bidPackagesJob(body.input, key, request.signal, env, typeof body.model === "string" ? body.model : undefined);
     if (body.job === "sheet-references") return await sheetReferencesJob(body.input, key, request.signal, env);
     if (body.job === "contract-scope") return await contractScopeJob(body.input, key, request.signal);
     if (body.job === "value-engineering") return await veJob(body.input, key, request.signal);

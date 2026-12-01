@@ -13,6 +13,7 @@ import { addPage, DrawingFlipRuleError, type DrawingFlipState } from "./drawing-
 import { addPackage, type Procurement } from "./procurement";
 import { drawingRegister, specificationSections, type StoredDocument } from "./project-files";
 import { readStoredText, storedDocuments, uploadsSettleIn, useProjectDocuments } from "./project-files-client";
+import { projectCheckPages } from "./project-pages-client";
 import { readersBySection, sectionOwners, sectionsByTrade, sheetsByTrade, tradesToAdd } from "./project-scopes";
 import { applyBidPackagePlan } from "./bid-package-ai";
 import { planBidPackages } from "./bid-package-client";
@@ -26,7 +27,7 @@ import { AI_REQUESTS_AT_ONCE, aiTimes } from "./ai-pool";
 import { OCR_WORKERS, ocrWork } from "./sheet-ocr";
 import { blendPace, checkShare, FIRST_PACE, measurePace, secondsLeft, steadyLeft, tradesLeft, type Pace, type TradeLeft } from "./run-time-left";
 import { readTradeScope } from "./scope-reading";
-import { leftOut, planMemory, rememberedSections, tradeMemory } from "./memory";
+import { leftOut, planMemory, PLAN_CHARS, rememberedSections, tradeMemory } from "./memory";
 import { borrowedTags, tagFamilies } from "./finish-schedule";
 import { memoryForScan } from "./memory-client";
 import { tradeLines } from "./memory-check";
@@ -282,7 +283,7 @@ async function start(projectId: string, documents: StoredDocument[], target: { k
     if (prior) setupFrom = Date.now();
     emit({ run: { id: "", projectId, key: target.key, documents: target.documents.map(d => d.name), status: "running", startedAt: at(), finishedAt: null, newTrades: [], trades: [], added: 0, duplicates: 0, update } });
     try {
-      const plan = await planBidPackages(documents, procurement.packages, controller.signal, planMemory(memory.entries, projectId));
+      const plan = await planBidPackages(documents, procurement.packages, controller.signal, planMemory(memory.entries, projectId, PLAN_CHARS));
       // The latest copy: the team may have changed the packages while the AI read.
       const applied = applyBidPackagePlan(readDraft<Procurement>(projectId, "procurement", sampleProcurement), plan);
       procurement = applied.procurement; newTrades = applied.added;
@@ -371,6 +372,8 @@ async function start(projectId: string, documents: StoredDocument[], target: { k
         const outcome = await readTradeScope({
           pkg, sections, sheets, notes: sheetNotes, partOnly: split.partial.get(pkg.id) ?? [], signal: controller.signal, memory: tradeMemory(memory.entries, pkg, projectId, sections, readers, split.partial.get(pkg.id), handed.get(pkg.id)),
           owners, leavesOut: leaves(pkg), borrowed, printed, memoryLines: tradeLines(memory.entries, pkg, projectId),
+          // The lines its own pages don't settle are looked for on every other page of the project (Danial, 1 Dec).
+          projectPages: () => projectCheckPages(storedDocuments(projectId) ?? documents),
           onProgress: p => {
             const left = ledger.get(pkg.id);
             if (left) left.counts = p.counts;

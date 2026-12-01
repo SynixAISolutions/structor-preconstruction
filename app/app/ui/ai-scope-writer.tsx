@@ -12,7 +12,7 @@ import { applyBidPackagePlan, type BidPackagePlan } from "../../lib/bid-package-
 import { planBidPackages } from "../../lib/bid-package-client";
 import { CONFIRM_ABOVE, dollars, estimateCost } from "../../lib/ai-cost";
 import { useAiReader } from "../../lib/ai-reader-client";
-import { leftOut, planMemory, rememberedSections, tradeMemory, type MemoryEntry } from "../../lib/memory";
+import { leftOut, planMemory, PLAN_CHARS, rememberedSections, tradeMemory, type MemoryEntry } from "../../lib/memory";
 import { borrowedTags, tagFamilies } from "../../lib/finish-schedule";
 import { AI_REFERENCES_KEY, findReferencesWithAi, loadSheetTexts, type AiReferences } from "../../lib/sheet-reference-client";
 import { tradeNotes } from "../../lib/drawing-notes";
@@ -25,6 +25,7 @@ import { agentCostCap } from "../../lib/scope-agent";
 import { readTradeWithTools } from "../../lib/scope-agent-client";
 import { greenSections, greenWork } from "../../lib/green-sections";
 import { getActiveProjectId, useActiveProject } from "../../lib/project-scope";
+import { projectCheckPages } from "../../lib/project-pages-client";
 import type { useExtraction } from "../../lib/use-extraction";
 import { Button, Modal } from "./shared";
 
@@ -66,7 +67,7 @@ export function AiScopeWriter({ review, notify, onOpenFiles, onReview }: { revie
   const [planning, setPlanning] = useState<{ reading: boolean; error: string }>({ reading: false, error: "" });
   async function askForPackages() {
     setPlan(null); setPlanning({ reading: true, error: "" });
-    try { setPlan(await planBidPackages(documents, packages, undefined, planMemory(remembered, activeProject ?? ""))); setPlanning({ reading: false, error: "" }); }
+    try { setPlan(await planBidPackages(documents, packages, undefined, planMemory(remembered, activeProject ?? "", PLAN_CHARS))); setPlanning({ reading: false, error: "" }); }
     catch (error) { setPlanning({ reading: false, error: error instanceof Error ? error.message : "The AI could not set the bid packages." }); }
   }
   function applyPlan() {
@@ -144,6 +145,7 @@ export function AiScopeWriter({ review, notify, onOpenFiles, onReview }: { revie
       : await readTradeScope({
         pkg, sections, sheets: sheetsFor(id), green, notes: notesFor(id), partOnly: split.partial.get(id) ?? [], signal, memory: tradeText,
         owners, leavesOut: leftOut(memory, pkg, projectId), ...tags, memoryLines: tradeLines(memory, pkg, projectId), onProgress,
+        projectPages: () => projectCheckPages(documents),
         addFlipPages: pages => { const errors = latest.current.runFlip(current => pages.reduce((state, page) => state.pages.some(x => x.sheet === page.sheet) ? state : addPage(state, page), current)); return errors ? Object.values(errors)[0] ?? "A sheet could not be added to Drawing Flip." : null; },
       });
     const message = record(outcome);

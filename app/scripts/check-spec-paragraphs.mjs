@@ -132,4 +132,32 @@ assert.equal(new Set(answer.drafts.map(d => d.key)).size, answer.drafts.length);
   assert.deepEqual([Math.max(...progress.map(p => p.counts.parts)), progress.some(p => p.note === "Reading part 2 of 2")], [2, true], "progress counts both sections' requests");
 }
 
-console.log("Specification paragraphs checked: page furniture, every lettered paragraph with its items under its article (across pages, without the sections before and after), sections with no numbering left to the old reading, whole sections a request, every paragraph decided or asked again, lines citing the paragraphs they were written from, and a trade reading numbered sections this way and only the rest a few pages at a time, merged.");
+// ── What a section covers, from its Summary article (the bid packages read it with each section's title) ──
+{
+  const masterSpec = [{ page: 40, text: [
+    "SECTION 092900 - GYPSUM BOARD", "PART 1 - GENERAL", "1.1 RELATED DOCUMENTS",
+    "A. Drawings and general provisions of the Contract, including General and Supplementary Conditions and Division 01",
+    "Specification Sections, apply to this Section.", "1.2 SUMMARY", "A. Section Includes:", "1. Interior gypsum board.", "2. Tile backing panels.",
+    "B. Related Requirements:", "1. Section 061600 \"Sheathing\" for gypsum sheathing for exterior walls.",
+    "2. Section 092216 \"Non-Structural Metal Framing\" for non-structural framing and suspension systems that support gypsum board panels.",
+    "1.3 ACTION SUBMITTALS", "A. Product Data: For each type of product.",
+  ].join("\n") }];
+  const summary = S.sectionSummary(masterSpec, "09 29 00");
+  assert(summary.startsWith("Interior gypsum board; Tile backing panels; related: 06 16 00 Sheathing for gypsum sheathing for exterior walls; 09 22 16"), `"1.2 SUMMARY" with "Section Includes:" items and related sections: ${summary}`);
+  assert(summary.length <= S.SUMMARY_LIMITS.chars && !/Drawings and general provisions|Product Data/.test(summary), "Within its limit, without the boilerplate or the next article");
+  // 2626's manual: "1.1 SECTION INCLUDES" with its items as lettered paragraphs.
+  const penn = [{ page: 269, text: [
+    "Bonstra I Haresign 2626 Pennsylvania Ave. NW", "THERMAL INSULATION 072100 - 1", "SECTION 072100", "THERMAL INSULATION", "PART 1 GENERAL", "1.1 SECTION INCLUDES",
+    "A. Board insulation at perimeter foundation wall, underside of floor slabs, exterior wall behind", "exterior wall finish.",
+    "B. Batt insulation in exterior wall and ceiling construction .", "1.2 SUBMITTALS", "A. Product Data: Provide data on product characteristics.",
+  ].join("\n") }];
+  assert.equal(S.sectionSummary(penn, "07 21 00"), "Board insulation at perimeter foundation wall, underside of floor slabs, exterior wall behind exterior wall finish; Batt insulation in exterior wall and ceiling construction", "\"1.1 SECTION INCLUDES\" with lettered items, joined across lines");
+  // A section whose text isn't numbered: the lines after its heading, up to the next one.
+  const plain = [{ page: 7, text: "SECTION 081113\nHOLLOW METAL DOORS AND FRAMES\nSECTION INCLUDES\nHollow metal doors and frames at interior openings.\nBorrowed lite frames.\nSUBMITTALS\nShop drawings for each opening." }];
+  assert.equal(S.sectionSummary(plain, "08 11 13"), "Hollow metal doors and frames at interior openings. Borrowed lite frames", "Unnumbered: the lines under the heading, to the next heading");
+  assert.equal(S.sectionSummary([{ page: 1, text: "SECTION 099123\nINTERIOR PAINTING\nPART 1 GENERAL\n1.1 SUBMITTALS\nA. Product data.\nB. Samples.\nC. Warranty." }], "09 91 23"), "", "No Summary article: nothing, and the section goes by its title");
+  const long = [{ page: 2, text: ["1.1 SECTION INCLUDES", ...Array.from({ length: 30 }, (_, i) => `${String.fromCharCode(65 + (i % 26))}. Item number ${i} of a very long list of things this section covers.`)].join("\n") }];
+  assert(S.sectionSummary(long).length <= S.SUMMARY_LIMITS.chars && S.sectionSummary(long).endsWith("…"), "A long list is cut, and says so");
+}
+
+console.log("Specification paragraphs checked: what a section includes from its Summary article (2626's and MasterSpec's layouts, unnumbered text, none), page furniture, every lettered paragraph with its items under its article (across pages, without the sections before and after), sections with no numbering left to the old reading, whole sections a request, every paragraph decided or asked again, lines citing the paragraphs they were written from, and a trade reading numbered sections this way and only the rest a few pages at a time, merged.");
