@@ -120,6 +120,13 @@ assert.deepEqual(K.lineCheckDrafts([{ request: plan.requests[1], found: [{ line:
   const page = (document, n, where, text) => ({ document, page: n, text, where, sheet: null });
   const own = [page("Manual.pdf", 41, "09 21 16", "x")], some = [own[0], page("Manual.pdf", 70, "07 21 00", "y"), page("Manual.pdf", 41, "09 21 16", "same page, another copy")];
   assert.deepEqual(K.otherPages(some, own).map(p => p.page), [70], "The project's pages the trade didn't read");
+  // The trade's own part of the work: Division 01 and the building's sections and sheets for a building trade. A sheet the
+  // register reads as "Other" goes by its number (2626's civil set, C-001…).
+  const sheet = (n, number, discipline) => ({ document: "Drawings.pdf", page: n, text: "t", where: number, sheet: number, discipline });
+  const mixed = [page("Manual.pdf", 5, "01 81 13", "g"), page("Manual.pdf", 80, "26 05 44", "e"), page("Manual.pdf", 90, "32 17 13", "s"), page("Manual.pdf", 70, "07 21 00", "y"),
+    sheet(1, "C-001", "Other"), sheet(2, "E-101", "Electrical"), sheet(3, "A-501", "Architectural"), sheet(4, "ID-013", "Other"), sheet(5, "CS0001", "Other"), sheet(6, "L-100", "Landscape"), sheet(7, "M-201", "Other")];
+  assert.deepEqual(K.otherPages(mixed, own, "09 21 16").map(p => p.where), ["01 81 13", "07 21 00", "A-501", "ID-013", "CS0001"], "Drywall's lines go to Division 01, the building's sections and its sheets; not electrical, site, civil or mechanical ones");
+  assert.deepEqual(K.otherPages(mixed, own, "26 05 00").map(p => p.where), ["01 81 13", "26 05 44", "E-101", "M-201"], "An electrical trade's go to Division 01 and the services' sections and sheets");
   const lines = [{ id: "L1", text: "a" }, { id: "L2", text: "b" }, { id: "L3", text: "c" }, { id: "L4", text: "d" }];
   assert.deepEqual(K.linesLeft(lines, { unplaced: [lines[0]], pagesOf: new Map([["L2", own], ["L3", own]]) }, new Set(["L3"])).map(l => l.id), ["L1", "L2"],
     "Left: a line on none of the trade's pages, and one checked there and not found; not one found, nor one already written");
@@ -136,8 +143,12 @@ assert.deepEqual(K.lineCheckDrafts([{ request: plan.requests[1], found: [{ line:
     70: "SECTION 072100 THERMAL INSULATION\n1.1 SECTION INCLUDES\nA. Batt insulation in exterior stud walls and ceilings.\nPART 2 PRODUCTS\n2.1 MATERIALS\nA. Batt insulation in exterior stud walls: mineral wool, R-21.",
     71: "PART 3 EXECUTION\n3.1 INSTALLATION\nA. Install batts tight in the stud cavities.\nEND OF SECTION 072100",
   };
-  const pool = Object.entries(text).map(([n, t]) => ({ document: "Manual.pdf", page: Number(n), text: t, where: Number(n) >= 70 ? "07 21 00" : "09 21 16", sheet: null }));
-  const memoryLines = [{ id: "L1", text: "Furnish and install batt insulation at exterior stud walls", detail: "" }, { id: "L2", text: "Provide a Level 4 finish at gypsum board exposed to view", detail: "" }];
+  // The project's pages: the manual's, and sheets of a drawing set the reading doesn't open (a civil one too, never searched).
+  const pool = [...Object.entries(text).map(([n, t]) => ({ document: "Manual.pdf", page: Number(n), text: t, where: Number(n) >= 70 ? "07 21 00" : "09 21 16", sheet: null, documentPages: 80 })),
+    { document: "Drawings.pdf", page: 12, text: "ID-605 STONE FINISH DETAILS\n1. PROVIDE CEMENT BOARD IN LIEU OF GYPSUM BOARD BEHIND ST-3 STONE FINISH", where: "ID-605", sheet: "ID-605", discipline: "Other", documentPages: 40 },
+    { document: "Civil.pdf", page: 3, text: "C-301 GRADING PLAN\nCEMENT BOARD SIDEWALK FORMS AT THE STONE PLAZA", where: "C-301", sheet: "C-301", discipline: "Other", documentPages: 30 }];
+  const memoryLines = [{ id: "L1", text: "Furnish and install batt insulation at exterior stud walls", detail: "" }, { id: "L2", text: "Provide a Level 4 finish at gypsum board exposed to view", detail: "" },
+    { id: "L3", text: "Provide cement board behind stone finishes", detail: "" }];
   const check = EXTRA_JOBS["memory-check"], paragraphsJob = EXTRA_JOBS["spec-paragraphs"];
   const asked = [];
   globalThis.fetch = async (url, init) => {
@@ -154,6 +165,8 @@ assert.deepEqual(K.lineCheckDrafts([{ request: plan.requests[1], found: [{ line:
       const found = [];
       if (parsed.pages.some(p => p.page === 70) && parsed.lines.some(l => l.id === "L1")) found.push({ line: "L1", title: "Furnish and install batt insulation at exterior stud walls.", detail: "Mineral wool, R-21.", page: 70, quote: "Batt insulation in exterior stud walls: mineral wool, R-21" });
       if (parsed.pages.some(p => p.page === 41) && parsed.lines.some(l => l.id === "L2")) found.push({ line: "L2", title: "Provide a Level 4 finish at gypsum board exposed to view.", detail: "", page: 41, quote: "Level 4 at gypsum board exposed to view" });
+      if (parsed.document === "Drawings.pdf" && parsed.lines.some(l => l.id === "L3")) found.push({ line: "L3", title: "Provide cement board behind the ST-3 stone finish.", detail: "In lieu of gypsum board, ID-605.", page: 12, quote: "PROVIDE CEMENT BOARD IN LIEU OF GYPSUM BOARD BEHIND ST-3 STONE FINISH" });
+      if (parsed.document === "Civil.pdf") found.push({ line: parsed.lines[0].id, title: "Never asked: the civil set isn't the building's.", detail: "", page: 3, quote: "CEMENT BOARD SIDEWALK FORMS AT THE STONE PLAZA" });
       return Response.json({ model: "test", ...check.screen({ found }, parsed) });
     }
     return Response.json({ error: `No answer for ${body.job}.` }, { status: 500 });
@@ -161,22 +174,27 @@ assert.deepEqual(K.lineCheckDrafts([{ request: plan.requests[1], found: [{ line:
   const read = projectPages => readTradeScope({ pkg: { id: "drywall", name: "Drywall", code: "09 21 16" }, sections: F.specificationSections([manual]).filter(s => s.section === "09 21 16"), sheets: [], memoryLines, ...(projectPages ? { projectPages } : {}), signal: new AbortController().signal, onProgress: () => {}, addFlipPages: () => null });
 
   const wide = await read(async () => pool);
-  assert.deepEqual(asked, [[40, 41], [70, 71]], "First the trade's own pages that share a line's words; then, for what they didn't settle, the project's other pages");
-  assert.deepEqual(wide.input.drafts.filter(d => d.source.endsWith("your bid forms")).map(d => [d.title, d.source, d.citations[0].page]),
-    [["Provide a Level 4 finish at gypsum board exposed to view.", "09 21 16 · your bid forms", 41], ["Furnish and install batt insulation at exterior stud walls.", "07 21 00 · your bid forms", 70]],
-    "The insulation line found on 07 21 00's page, which this trade doesn't read, cites that page");
+  assert.deepEqual(asked.map(String).sort(), ["12", "40,41", "70,71"], "First the trade's own pages that share a line's words; then, for what they didn't settle, the project's other pages: never the civil sheet");
+  assert.deepEqual(wide.input.drafts.filter(d => d.source.endsWith("your bid forms")).map(d => [d.title, d.source, d.citations[0].document, d.citations[0].page]),
+    [["Provide a Level 4 finish at gypsum board exposed to view.", "09 21 16 · your bid forms", "Manual.pdf", 41],
+     ["Provide cement board behind the ST-3 stone finish.", "ID-605 · your bid forms", "Drawings.pdf", 12],
+     ["Furnish and install batt insulation at exterior stud walls.", "07 21 00 · your bid forms", "Manual.pdf", 70]],
+    "The insulation line found on 07 21 00's page and the cement board line on a sheet this trade doesn't read cite those pages");
+  assert.deepEqual(wide.input.documents.find(d => d.name === "Drawings.pdf"), { name: "Drawings.pdf", pages: 40 }, "The sheet's file joins the run's documents, with its page count");
+  assert(!wide.input.documents.some(d => d.name === "Civil.pdf"), "Never the civil set's");
   // One run holds both rounds' lines, and a run refuses two findings with one key (it failed on 2626, 1 Dec: both rounds
   // numbered their lines from 1). Recorded here as the app records it.
   assert.equal(new Set(wide.input.drafts.map(d => d.key)).size, wide.input.drafts.length, "Every finding of the reading has its own key");
   const E = await import("../lib/extraction.ts"), R = await import("../lib/procurement.ts");
   const procurement = { ...R.EMPTY_PROCUREMENT ?? { packages: [] }, packages: [{ id: "drywall", name: "Drywall", code: "09 21 16", division: "09", owner: "", due: "" }] };
   assert.doesNotThrow(() => E.recordRun({ runs: [], drafts: [] }, procurement, wide.input), "The reading is recorded");
-  assert.match(wide.dropped.find(d => d.what === "Your bid-form lines").reason, /2 lines from your bid forms and scope checklists checked against this project's documents: 0 already written, 1 found on the pages this trade read and added with their quotes, 1 found elsewhere in the project and added, 0 not called for in the project's documents\./);
+  assert.match(wide.dropped.find(d => d.what === "Your bid-form lines").reason, /3 lines from your bid forms and scope checklists checked against this project's documents: 0 already written, 1 found on the pages this trade read and added with their quotes, 2 found elsewhere in the project and added, 0 not called for in the project's documents\./);
 
   asked.length = 0;
   const narrow = await read(null);
   assert.deepEqual(asked, [[40, 41]], "Without the project's pages, only the trade's own, as before");
-  assert.match(narrow.dropped.find(d => d.what === "Your bid-form lines").reason, /checked against the pages read: 0 already written, 1 found on the pages this trade read and added with their quotes, 1 not called for on these pages\./);
+  assert.match(narrow.dropped.find(d => d.what === "Your bid-form lines").reason, /checked against the pages read: 0 already written, 1 found on the pages this trade read and added with their quotes, 2 not called for on these pages \(1 of them on no page at all\)\./);
+  assert.deepEqual(narrow.input.documents.map(d => d.name), ["Manual.pdf"]);
 }
 
 console.log("Memory check: the trade's lines from its bid forms and checklists, the pages each is looked for on (no AI for a line no page mentions), the AI's request and what it may answer (only what a cited page prints), the lines that reach the bid form, and the lines a trade's own pages don't settle looked for on the rest of the project.");

@@ -20,8 +20,10 @@ export type MemoryLine = { id: string; text: string; detail: string; focus?: str
 /**
  * A page the trade's reading read: its file, page, text, and where it is ("09 29 00", or the sheet "A-501").
  * `discipline`: a drawing sheet's, from the drawing register ("Architectural", "Electrical"), when it is known.
+ * `documentPages`: its file's page count, for a page of the project the reading didn't otherwise open: a line citing it
+ * adds the file to the run's documents, which must list every file a finding cites (lib/extraction recordRun).
  */
-export type CheckPage = { document: string; page: number; text: string; where: string; sheet: string | null; discipline?: string };
+export type CheckPage = { document: string; page: number; text: string; where: string; sheet: string | null; discipline?: string; documentPages?: number };
 /** One AI request: some pages of one file, the lines that point at them, and what the bid form already has for them. */
 export type LineCheckRequest = { document: string; pages: CheckPage[]; lines: MemoryLine[]; existing: string[] };
 /** The AI's answer for one line: the line as it applies to this project, and the words on the page it relies on. */
@@ -170,13 +172,20 @@ export function linesLeft(lines: MemoryLine[], plan: { unplaced: MemoryLine[]; p
  * "insulation", "exterior" and "wall" with them and none of their work.
  */
 export type WorkPart = "building" | "services" | "site";
-export function workPart(where: { section?: string; discipline?: string }): WorkPart | null {
+export function workPart(where: { section?: string; discipline?: string; sheet?: string | null }): WorkPart | null {
   if (where.section) {
     const division = Number(where.section.slice(0, 2));
     return division >= 2 && division <= 14 ? "building" : division >= 21 && division <= 28 ? "services" : division >= 31 && division <= 35 ? "site" : null;
   }
   const d = (where.discipline ?? "").toLowerCase();
-  return /electric|mechanic|plumb|fire protect|technolog|hvac|telecom|security|low voltage/.test(d) ? "services" : /civil|landscape|site/.test(d) ? "site" : "building";
+  if (/electric|mechanic|plumb|fire protect|technolog|hvac|telecom|security|low voltage/.test(d)) return "services";
+  if (/civil|landscape|site/.test(d)) return "site";
+  // A sheet the register gives no discipline (2626's civil set is numbered C-001, which it reads as "Other"): its number's
+  // prefix. Cover sheets (CS0001) and the rest stay with the building.
+  const sheet = (where.sheet ?? "").toUpperCase();
+  if (/^(?:C|CIV|CG|CU|L)[-\d.]/.test(sheet)) return "site";
+  if (/^(?:E|M|P|FP|FA|T|TE|LV)[-\d.]/.test(sheet)) return "services";
+  return "building";
 }
 
 /**
@@ -191,7 +200,7 @@ export function otherPages(pool: CheckPage[], read: CheckPage[], code?: string):
   return pool.filter(p => {
     if (seen.has(`${p.document}#${p.page}`)) return false;
     if (!part) return true;
-    if (p.sheet) return workPart({ discipline: p.discipline }) === part;
+    if (p.sheet) return workPart({ discipline: p.discipline, sheet: p.sheet }) === part;
     if (!/^\d{2} \d{2} \d{2}/.test(p.where)) return true;
     return p.where.startsWith("01") || workPart({ section: p.where }) === part;
   });

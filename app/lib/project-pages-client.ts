@@ -36,15 +36,17 @@ async function loadPages(docs: StoredDocument[]): Promise<CheckPage[]> {
   const read = await Promise.all(wanted.map(doc => readStoredText(doc).catch(() => [])));
   return wanted.flatMap((doc, i) => read[i].flatMap((p): CheckPage[] => {
     if (p.text.trim().length < MIN_TEXT) return [];
+    // Its file's page count, so a line citing the page can add the file to the run's documents (lib/memory-check).
+    const documentPages = doc.pageCount;
     if (doc.kind === "drawings") {
       const row = sheets.get(`${doc.id}:${p.page}`);
-      return row ? [{ document: doc.name, page: p.page, text: p.text, where: row.sheet, sheet: row.sheet, ...(row.discipline ? { discipline: row.discipline } : {}) }] : [];
+      return row ? [{ document: doc.name, page: p.page, text: p.text, where: row.sheet, sheet: row.sheet, documentPages, ...(row.discipline ? { discipline: row.discipline } : {}) }] : [];
     }
     if (doc.kind === "manual") {
       // The narrowest section holding the page, as the trades' readings name it ("07 21 00").
       const section = doc.sections.filter(s => p.page >= s.first && p.page <= s.last).sort((a, b) => (a.last - a.first) - (b.last - b.first))[0];
-      return section ? [{ document: doc.name, page: p.page, text: p.text, where: section.section, sheet: null }] : [];
+      return section ? [{ document: doc.name, page: p.page, text: p.text, where: section.section, sheet: null, documentPages }] : [];
     }
-    return [{ document: doc.name, page: p.page, text: p.text, where: `${doc.name.replace(/\.pdf$/i, "").slice(0, 44)} p. ${p.page}`, sheet: null }];
+    return [{ document: doc.name, page: p.page, text: p.text, where: `${doc.name.replace(/\.pdf$/i, "").slice(0, 44)} p. ${p.page}`, sheet: null, documentPages }];
   }));
 }

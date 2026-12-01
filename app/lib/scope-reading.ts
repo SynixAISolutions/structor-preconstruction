@@ -288,9 +288,16 @@ export async function readTradeScope(args: {
       const drafts = lineCheckDrafts(checked.answers, pkg.id, written());
       const others = args.owners ? leaveOthersItems({ drafts, pkg, reads: stored.map(s => s.section), owners: args.owners }) : { drafts, dropped: [] };
       tally.failed += checked.failed; tally.leftToOthers += others.dropped.length;
-      outcome.input = { ...outcome.input, drafts: [...outcome.input.drafts, ...others.drafts] };
+      // A run lists every file its findings cite (lib/extraction recordRun refuses the run otherwise: 2626, 1 Dec, a line
+      // citing a sheet of the civil set): a line from a page of the rest of the project brings its file in, with its page count.
+      const listed = new Set(outcome.input.documents.map(d => d.name));
+      const fileSize = new Map(requests.flatMap(r => r.pages).flatMap(p => p.documentPages ? [[p.document, p.documentPages] as const] : []));
+      const citable = others.drafts.filter(d => d.citations.every(c => listed.has(c.document) || fileSize.has(c.document)));
+      for (const d of others.drafts.filter(d => !citable.includes(d))) outcome.dropped.push({ what: (d.kind === "scope" ? d.title : "A finding").slice(0, 80), reason: "It cites a file this reading can't list, so it isn't on the bid form." });
+      const files = [...new Set(citable.flatMap(d => d.citations.map(c => c.document)))].filter(name => !listed.has(name)).map(name => ({ name, pages: fileSize.get(name)! }));
+      outcome.input = { ...outcome.input, documents: [...outcome.input.documents, ...files], drafts: [...outcome.input.drafts, ...citable] };
       outcome.dropped.push(...checked.dropped, ...others.dropped);
-      return others.drafts.length;
+      return citable.length;
     };
     let wider = false, unplaced = plan.unplaced.length;
     try {
