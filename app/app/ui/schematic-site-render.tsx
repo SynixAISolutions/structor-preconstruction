@@ -1,21 +1,28 @@
 "use client";
 
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Move, RotateCcw, RotateCw } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { useLocalDraft } from "../../lib/use-local-draft";
 import { Button, Panel } from "./shared";
 import { HAS_GOOGLE_3D_MAP, SiteMap, type Coordinates, type GoogleScene } from "./site-map";
 import { geocodeSite, type SiteLocation } from "./site-context";
+import { offsetSitePosition, radians, siteDragProjection, wrapHeading } from "./schematic-site-drag";
 import "./schematic-site-render.css";
 
 type BuildModel = () => Promise<ArrayBuffer>;
 type Placement = Coordinates & { heading: number; heightFt: number };
 type SavedPlacement = { site: string; position: Placement };
-type PlacementTool = "move" | "rotate";
-type MapClick = Event & { position?: Coordinates };
-
-const radians = Math.PI / 180;
-const wrapHeading = (degrees: number) => ((degrees % 360) + 360) % 360;
+type PlacementTool = "move" | "place" | "rotate";
+type MapClick = Event & { position?: Coordinates & { altitude?: number } };
+type SiteDrag = {
+  id: number;
+  x: number;
+  y: number;
+  origin: Coordinates;
+  at: (x: number, y: number) => Coordinates | null;
+  frame: number | null;
+  next: Coordinates | null;
+};
 
 function headingToward(origin: Coordinates, point: Coordinates): number | null {
   const from = origin.lat * radians, to = point.lat * radians;
@@ -72,6 +79,11 @@ function LocatedSiteRender({ site, buildModel }: { site: Coordinates; buildModel
   const [saved, save] = useLocalDraft<SavedPlacement | null>("site-model-placement", null);
   const [preview, setPreview] = useState<Placement | null>(null);
   const [tool, setTool] = useState<PlacementTool | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const drag = useRef<SiteDrag | null>(null);
+  const dragSurface = useRef<HTMLDivElement>(null);
+  const modelHover = useRef<{ altitude?: number } | null>(null);
+  const modelHitAltitude = useRef<number | undefined>(undefined);
   const [scene, setScene] = useState<GoogleScene | null>(null);
   const [building, setBuilding] = useState<{ build: BuildModel; url?: string; error?: string } | null>(null);
   const [modelError, setModelError] = useState("");
@@ -94,15 +106,17 @@ function LocatedSiteRender({ site, buildModel }: { site: Coordinates; buildModel
   }, [baseline]);
 
   useEffect(() => {
-    if (!scene || !ready || !tool) return;
+    if (!scene || !ready || (tool !== "place" && tool !== "rotate")) return;
     const map = scene.map;
     const pickPoint = (event: Event) => {
       const point = (event as MapClick).position;
       if (!point || !Number.isFinite(point.lat) || !Number.isFinite(point.lng) ||
         Math.abs(point.lat) > 90 || Math.abs(point.lng) > 180) return;
       event.preventDefault();
-      if (tool === "move") stagePlacement({ lat: point.lat, lng: point.lng });
-      else {
+      if (tool === "place") {
+        stagePlacement({ lat: point.lat, lng: point.lng });
+        setTool("move");
+      } else {
         const heading = headingToward({ lat, lng }, point);
         if (heading !== null) stagePlacement({ heading: Math.round(heading) % 360 });
       }
@@ -126,7 +140,8 @@ function LocatedSiteRender({ site, buildModel }: { site: Coordinates; buildModel
     if (!scene || !url) return;
     setModelError("");
     try {
-      model.current = new scene.Model3D({
+      const Model = scene.InteractiveModel3D ?? scene.Model3D;
+      model.current = new Model({
         src: url, altitudeMode: "CLAMP_TO_GROUND",
         position: { lat: site.lat, lng: site.lng, altitude: 0 },
         orientation: { heading: 0, tilt: 270 },
@@ -149,6 +164,83 @@ function LocatedSiteRender({ site, buildModel }: { site: Coordinates; buildModel
       if (lat !== site.lat || lng !== site.lng) scene.map.center = { lat, lng, altitude: 0 };
     }
   }, [scene, url, lat, lng, heading, heightFt, site.lat, site.lng]);
+
+  useEffect(() => {
+    const object = model.current;
+    if (!object || !scene?.InteractiveModel3D) return;
+    const rememberHit = (event: Event) => {
+      modelHover.current = { altitude: (event as MapClick).position?.altitude };
+    };
+    const clearHit = () => { modelHover.current = null; };
+    const selectBuilding = (event: Event) => {
+      if (tool === "place" || tool === "rotate") return;
+      event.stopPropagation();
+      modelHitAltitude.current = (event as MapClick).position?.altitude;
+      setTool("move");
+    };
+    object.addEventListener("gmp-pointerover", rememberHit);
+    object.addEventListener("gmp-pointermove", rememberHit);
+    object.addEventListener("gmp-pointerout", clearHit);
+    object.addEventListener("gmp-click", selectBuilding);
+    return () => {
+      object.removeEventListener("gmp-pointerover", rememberHit);
+      object.removeEventListener("gmp-pointermove", rememberHit);
+      object.removeEventListener("gmp-pointerout", clearHit);
+      object.removeEventListener("gmp-click", selectBuilding);
+      clearHit();
+    };
+  }, [scene, url, tool]);
+
+  useEffect(() => () => {
+    const frame = drag.current?.frame;
+    if (frame != null) cancelAnimationFrame(frame);
+  }, []);
+
+  function startDrag(event: PointerEvent<HTMLDivElement>) {
+    if (!ready || !scene || drag.current || !event.isPrimary || event.button !== 0 ||
+      event.altKey || event.ctrlKey || event.shiftKey || event.metaKey || tool === "place" || tool === "rotate") return;
+    const onDragSurface = event.target === dragSurface.current;
+    if (!onDragSurface && !modelHover.current) return;
+    const x = event.clientX, y = event.clientY, origin = { lat, lng };
+    const altitude = modelHover.current?.altitude ?? modelHitAltitude.current;
+    const projection = siteDragProjection(scene.map, origin, x, y, altitude);
+    if (!projection) return;
+    modelHitAltitude.current = altitude;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = { id: event.pointerId, x, y, origin, at: projection, frame: null, next: null };
+    setTool("move");
+    setDragging(true);
+  }
+
+  function trackDrag(event: PointerEvent<HTMLDivElement>) {
+    const active = drag.current;
+    if (!active || event.pointerId !== active.id) return;
+    if (!active.next && Math.hypot(event.clientX - active.x, event.clientY - active.y) < 3) return;
+    const next = active.at(event.clientX, event.clientY);
+    if (!next) return;
+    active.next = next;
+    if (active.frame !== null) return;
+    active.frame = requestAnimationFrame(() => {
+      active.frame = null;
+      if (active.next) stagePlacement(active.next);
+    });
+  }
+
+  function endDrag(event: PointerEvent<HTMLDivElement>, canceled = false) {
+    const active = drag.current;
+    if (!active || event.pointerId !== active.id) return;
+    drag.current = null;
+    if (active.frame !== null) cancelAnimationFrame(active.frame);
+    if (event.currentTarget.hasPointerCapture(active.id)) event.currentTarget.releasePointerCapture(active.id);
+    if (canceled) stagePlacement(active.origin);
+    else if (active.next || Math.hypot(event.clientX - active.x, event.clientY - active.y) >= 3) {
+      const next = active.at(event.clientX, event.clientY) ?? active.next;
+      if (next) stagePlacement(next);
+    }
+    setDragging(false);
+  }
 
   const cameraTarget = { lat, lng, altitude: 0 };
 
@@ -174,10 +266,7 @@ function LocatedSiteRender({ site, buildModel }: { site: Coordinates; buildModel
   }
 
   function nudgeBuilding(north: number, east: number) {
-    const oneFoot = .3048 / 6371008.8 / radians;
-    const nextLat = Math.max(-90, Math.min(90, lat + north * oneFoot));
-    const nextLng = wrapHeading(lng + 180 + east * oneFoot / Math.max(.0001, Math.cos(lat * radians))) - 180;
-    stagePlacement({ lat: nextLat, lng: nextLng });
+    stagePlacement(offsetSitePosition({ lat, lng }, east * .3048, north * .3048));
   }
 
   function finishPlacement(keep: boolean) {
@@ -186,7 +275,10 @@ function LocatedSiteRender({ site, buildModel }: { site: Coordinates; buildModel
     setTool(null);
   }
 
-  const notice = tool === "move" ? "Click or tap where the center of the building should sit."
+  const moving = tool === "move" || tool === "place";
+  const notice = dragging ? "Release to preview the new position."
+    : tool === "move" ? "Drag the building to reposition it."
+    : tool === "place" ? "Click or tap where the center of the building should sit."
     : tool === "rotate" ? "Pick a direction on the map or drag the rotation slider."
     : preview ? "Placement preview. Save it to use these settings next time."
     : savedForSite ? "Saved site placement. Check it against the site survey."
@@ -196,41 +288,47 @@ function LocatedSiteRender({ site, buildModel }: { site: Coordinates; buildModel
   return <>
     {ready && <div className="sm-site-toolbar">
       <div className="sm-site-tool-group" role="group" aria-label="Building placement">
-        <button type="button" className={`ui-btn ${tool === "move" ? "primary" : "secondary"}`} aria-pressed={tool === "move"}
-          onClick={() => setTool(current => current === "move" ? null : "move")}><Move size={16} aria-hidden="true"/>Move building</button>
-        <button type="button" className={`ui-btn ${tool === "rotate" ? "primary" : "secondary"}`} aria-pressed={tool === "rotate"}
+        <button type="button" className={`ui-btn ${moving ? "primary" : "secondary"}`} aria-pressed={moving} disabled={dragging}
+          onClick={() => setTool(moving ? null : "move")}><Move size={16} aria-hidden="true"/>Move building</button>
+        <button type="button" className={`ui-btn ${tool === "rotate" ? "primary" : "secondary"}`} aria-pressed={tool === "rotate"} disabled={dragging}
           onClick={() => setTool(current => current === "rotate" ? null : "rotate")}><RotateCw size={16} aria-hidden="true"/>Rotate building</button>
       </div>
       <div className="sm-site-tool-group" role="group" aria-label="Site camera">
-        <button type="button" className="ui-btn secondary sm-site-icon" aria-label="Orbit view left" title="Orbit view left" onClick={() => orbitBuilding(-30)}><RotateCcw size={16} aria-hidden="true"/></button>
-        <button type="button" className="ui-btn secondary sm-site-icon" aria-label="Orbit view right" title="Orbit view right" onClick={() => orbitBuilding(30)}><RotateCw size={16} aria-hidden="true"/></button>
-        <Button onClick={topView}>Top view</Button>
-        <Button onClick={centerOnBuilding}>Center on building</Button>
+        <button type="button" className="ui-btn secondary sm-site-icon" aria-label="Orbit view left" title="Orbit view left" disabled={dragging} onClick={() => orbitBuilding(-30)}><RotateCcw size={16} aria-hidden="true"/></button>
+        <button type="button" className="ui-btn secondary sm-site-icon" aria-label="Orbit view right" title="Orbit view right" disabled={dragging} onClick={() => orbitBuilding(30)}><RotateCw size={16} aria-hidden="true"/></button>
+        <Button disabled={dragging} onClick={topView}>Top view</Button>
+        <Button disabled={dragging} onClick={centerOnBuilding}>Center on building</Button>
       </div>
     </div>}
     <div className="sm-site-status">
       <p className="site-note" role="status">{notice}</p>
-      {ready && preview && <div className="sm-site-tool-group">
-        <Button onClick={() => finishPlacement(false)}>Discard preview</Button>
-        <Button variant="primary" onClick={() => finishPlacement(true)}>Save placement</Button>
+      {ready && <div className="sm-site-tool-group">
+        <Button disabled={!preview || dragging} onClick={() => finishPlacement(false)}>Discard preview</Button>
+        <Button variant="primary" disabled={!preview || dragging} onClick={() => finishPlacement(true)}>Save placement</Button>
       </div>}
     </div>
-    {ready && tool === "move" && <div className="sm-site-nudge" role="group" aria-label="Nudge building by one foot">
-      <span>Nudge 1 ft</span>
-      <button type="button" className="ui-btn secondary sm-site-icon" aria-label="Move building north 1 foot" title="North" onClick={() => nudgeBuilding(1, 0)}><ArrowUp size={16} aria-hidden="true"/></button>
-      <button type="button" className="ui-btn secondary sm-site-icon" aria-label="Move building west 1 foot" title="West" onClick={() => nudgeBuilding(0, -1)}><ArrowLeft size={16} aria-hidden="true"/></button>
-      <button type="button" className="ui-btn secondary sm-site-icon" aria-label="Move building south 1 foot" title="South" onClick={() => nudgeBuilding(-1, 0)}><ArrowDown size={16} aria-hidden="true"/></button>
-      <button type="button" className="ui-btn secondary sm-site-icon" aria-label="Move building east 1 foot" title="East" onClick={() => nudgeBuilding(0, 1)}><ArrowRight size={16} aria-hidden="true"/></button>
-    </div>}
     {ready && tool === "rotate" && <label className="sm-site-rotation">
       <span>Building rotation</span>
       <input type="range" min="0" max="359" step="1" value={rotation} aria-valuetext={rotation + " degrees clockwise from north"}
         onChange={event => stagePlacement({ heading: event.currentTarget.valueAsNumber })}/>
       <output aria-hidden="true">{rotation}°</output>
     </label>}
-    <div className={tool ? "sm-site-targeting" : undefined}>
+    <div className={`sm-site-map-stage ${tool ? "sm-site-targeting" : ""} ${dragging ? "is-dragging" : ""}`}
+      onPointerDownCapture={startDrag} onPointerMove={trackDrag} onPointerUp={endDrag}
+      onPointerCancel={event => endDrag(event, true)} onLostPointerCapture={event => endDrag(event, true)}
+      onPointerLeave={() => { modelHover.current = null; }}>
       <SiteMap lat={site.lat} lng={site.lng} label="Building in its photorealistic surroundings" mode="SATELLITE" onReady={setScene}/>
+      {ready && tool === "move" && <div className="sm-site-drag-surface" ref={dragSurface} aria-hidden="true"/>}
     </div>
+    {ready && moving && <div className="sm-site-nudge" role="group" aria-label="Adjust building position">
+      <button type="button" className="ui-btn secondary" aria-pressed={tool === "place"}
+        onClick={() => setTool(tool === "place" ? "move" : "place")}>Pick a spot</button>
+      <span>Nudge 1 ft</span>
+      <button type="button" className="ui-btn secondary sm-site-icon" aria-label="Move building north 1 foot" title="North" onClick={() => nudgeBuilding(1, 0)}><ArrowUp size={16} aria-hidden="true"/></button>
+      <button type="button" className="ui-btn secondary sm-site-icon" aria-label="Move building west 1 foot" title="West" onClick={() => nudgeBuilding(0, -1)}><ArrowLeft size={16} aria-hidden="true"/></button>
+      <button type="button" className="ui-btn secondary sm-site-icon" aria-label="Move building south 1 foot" title="South" onClick={() => nudgeBuilding(-1, 0)}><ArrowDown size={16} aria-hidden="true"/></button>
+      <button type="button" className="ui-btn secondary sm-site-icon" aria-label="Move building east 1 foot" title="East" onClick={() => nudgeBuilding(0, 1)}><ArrowRight size={16} aria-hidden="true"/></button>
+    </div>}
     {(buildError || modelError) && <p className="site-error" role="alert">{buildError || modelError}</p>}
     {sceneReady && !url && !buildError && <p className="site-note sm-site-loading" role="status">Preparing the drawing model for the site…</p>}
     {ready && <details className="sm-site-height">
