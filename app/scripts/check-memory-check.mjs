@@ -109,9 +109,9 @@ const drafts = K.lineCheckDrafts([
   { request: plan.requests[1], found: [...screened.found, { line: "L1", title: "Provide Level 4 finish again.", detail: "", page: 440, quote: "x" }] },
 ], "dw", [frp]);
 assert.deepEqual(drafts.map(d => [d.key, d.title, d.source, d.citations[0].page, d.citations[0].sheet]), [
-  ["memory-1", "Provide Level 5 finish at lobby walls.", "A-501 · your bid forms", 12, "A-501"],
-  ["memory-2", "Install access doors and frames furnished by others in gypsum board partitions.", "09 29 00 · your bid forms", 442, null],
-], "Each line once, its first answer; written as this project's pages say it, citing the page and where it is");
+  ["memory-L1", "Provide Level 5 finish at lobby walls.", "A-501 · your bid forms", 12, "A-501"],
+  ["memory-L3", "Install access doors and frames furnished by others in gypsum board partitions.", "09 29 00 · your bid forms", 442, null],
+], "Each line once, its first answer, keyed by the line; written as this project's pages say it, citing the page and where it is");
 assert.deepEqual(K.lineCheckDrafts([{ request: plan.requests[1], found: [{ line: "L4", title: "Install FRP wall panels at janitor closets.", detail: "", page: 440, quote: "q" }] }], "dw", [frp]), [],
   "Nothing the reading already wrote");
 
@@ -165,6 +165,12 @@ assert.deepEqual(K.lineCheckDrafts([{ request: plan.requests[1], found: [{ line:
   assert.deepEqual(wide.input.drafts.filter(d => d.source.endsWith("your bid forms")).map(d => [d.title, d.source, d.citations[0].page]),
     [["Provide a Level 4 finish at gypsum board exposed to view.", "09 21 16 · your bid forms", 41], ["Furnish and install batt insulation at exterior stud walls.", "07 21 00 · your bid forms", 70]],
     "The insulation line found on 07 21 00's page, which this trade doesn't read, cites that page");
+  // One run holds both rounds' lines, and a run refuses two findings with one key (it failed on 2626, 1 Dec: both rounds
+  // numbered their lines from 1). Recorded here as the app records it.
+  assert.equal(new Set(wide.input.drafts.map(d => d.key)).size, wide.input.drafts.length, "Every finding of the reading has its own key");
+  const E = await import("../lib/extraction.ts"), R = await import("../lib/procurement.ts");
+  const procurement = { ...R.EMPTY_PROCUREMENT ?? { packages: [] }, packages: [{ id: "drywall", name: "Drywall", code: "09 21 16", division: "09", owner: "", due: "" }] };
+  assert.doesNotThrow(() => E.recordRun({ runs: [], drafts: [] }, procurement, wide.input), "The reading is recorded");
   assert.match(wide.dropped.find(d => d.what === "Your bid-form lines").reason, /2 lines from your bid forms and scope checklists checked against this project's documents: 0 already written, 1 found on the pages this trade read and added with their quotes, 1 found elsewhere in the project and added, 0 not called for in the project's documents\./);
 
   asked.length = 0;

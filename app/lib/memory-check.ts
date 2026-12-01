@@ -209,7 +209,9 @@ export function lineCheckDrafts(answers: { request: LineCheckRequest; found: Lin
     if (!page || lineCovered(f.title, have)) continue;
     done.add(f.line);
     have.push(`${f.title} ${f.detail}`);
-    out.push({ kind: "scope", key: `memory-${out.length + 1}`, packageId, title: f.title, detail: f.detail, source: `${page.where} · your bid forms`,
+    // Keyed by the line it answers, which is unique in a trade's reading: the lines found on the trade's own pages and
+    // those found later on the rest of the project are recorded as one run, which refuses two findings with one key.
+    out.push({ kind: "scope", key: `memory-${f.line}`, packageId, title: f.title, detail: f.detail, source: `${page.where} · your bid forms`,
       citations: [{ document: page.document, page: page.page, sheet: page.sheet, quote: f.quote }] });
   }
   return out;
