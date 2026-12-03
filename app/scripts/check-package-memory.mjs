@@ -128,7 +128,7 @@ const plainJob = { sections: [{ section: "06 16 43", title: "Gypsum Sheathing" }
 assert.equal(B.bidPackageMessages(B.parseBidPackageJob(plainJob))[1].content.includes("what each section includes"), false, "Without includes the list reads as before");
 assert.equal(B.parseBidPackageJob({ ...plainJob, effort: "high" }).effort, "high");
 assert.throws(() => B.parseBidPackageJob({ ...plainJob, effort: "max" }), /Choose the plan's effort: low, medium, high/);
-assert.equal(B.PLAN_EFFORT, "medium", "The plan thinks at medium effort unless the request asks otherwise");
+assert.equal(B.PLAN_EFFORT, "low", "The plan thinks at low effort unless the request asks otherwise (medium measured no better on 2626, and slower)");
 assert.equal(M.planMemory([entry({ text: "x", section: "06 16 00", trades: drywallTags, source: { trade: "Drywall" } })], "p1").split("\n")[1], "- Drywall: 06 16 00", "The trade's own name when the entry carries it");
 assert.equal(M.planMemory([], "p1"), "");
 const job = { sections: [{ section: "06 16 43", title: "Gypsum Sheathing" }], sheets: [], packages: [] };

@@ -52,11 +52,11 @@ export type BidPackagePlan = { packages: PlannedPackage[]; unassigned: string[];
 
 export const BID_PACKAGE_LIMITS = { sections: 1500, sheets: 1500, packages: 200, sheetsPerPackage: 8, chars: 450_000 };
 /**
- * How long Claude thinks over the plan (lib/claude ClaudeEffort): above the jobs' usual "low", since every trade's reading
- * follows from it and it is one request a project (Danial, 1 Dec). A plan that runs out of time or room is asked again
- * at "low", which answered in about 36 seconds on 2 Nov.
+ * How long Claude thinks over the plan (lib/claude ClaudeEffort). Measured on 2626 Penn (1 Dec), against Marcel's own split
+ * of its 68 sections: low 55 and 55, medium 53 and 54, Sonnet 53, Opus 55; medium took 100 seconds to low's 60 to 85. So
+ * "low", as the other jobs; a request may ask for more (a test). A plan that runs out of time or room is asked again at "low".
  */
-export const PLAN_EFFORT: ClaudeEffort = "medium";
+export const PLAN_EFFORT: ClaudeEffort = "low";
 const PLAN_EFFORTS: readonly ClaudeEffort[] = ["low", "medium", "high"];
 /** The plan's answer, and the thinking before it, above the jobs' usual room. */
 export const PLAN_TOKENS = { answer: 16_000, thinking: 32_000 };
