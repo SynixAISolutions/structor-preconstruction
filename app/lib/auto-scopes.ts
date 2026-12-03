@@ -13,7 +13,7 @@ import { addPage, DrawingFlipRuleError, type DrawingFlipState } from "./drawing-
 import { addPackage, type Procurement } from "./procurement";
 import { drawingRegister, specificationSections, type StoredDocument } from "./project-files";
 import { readStoredText, storedDocuments, uploadsSettleIn, useProjectDocuments } from "./project-files-client";
-import { projectCheckPages } from "./project-pages-client";
+import { projectCheckPages, SEARCH_REST_OF_PROJECT } from "./project-pages-client";
 import { readersBySection, sectionOwners, sectionsByTrade, sheetsByTrade, tradesToAdd } from "./project-scopes";
 import { applyBidPackagePlan } from "./bid-package-ai";
 import { planBidPackages } from "./bid-package-client";
@@ -372,8 +372,8 @@ async function start(projectId: string, documents: StoredDocument[], target: { k
         const outcome = await readTradeScope({
           pkg, sections, sheets, notes: sheetNotes, partOnly: split.partial.get(pkg.id) ?? [], signal: controller.signal, memory: tradeMemory(memory.entries, pkg, projectId, sections, readers, split.partial.get(pkg.id), handed.get(pkg.id)),
           owners, leavesOut: leaves(pkg), borrowed, printed, memoryLines: tradeLines(memory.entries, pkg, projectId),
-          // The lines its own pages don't settle are looked for on every other page of the project (Danial, 1 Dec).
-          projectPages: () => projectCheckPages(storedDocuments(projectId) ?? documents),
+          // The lines its own pages don't settle, on the rest of the project: off until measured further (lib/project-pages-client).
+          ...(SEARCH_REST_OF_PROJECT ? { projectPages: () => projectCheckPages(storedDocuments(projectId) ?? documents) } : {}),
           onProgress: p => {
             const left = ledger.get(pkg.id);
             if (left) left.counts = p.counts;

@@ -25,7 +25,7 @@ import { agentCostCap } from "../../lib/scope-agent";
 import { readTradeWithTools } from "../../lib/scope-agent-client";
 import { greenSections, greenWork } from "../../lib/green-sections";
 import { getActiveProjectId, useActiveProject } from "../../lib/project-scope";
-import { projectCheckPages } from "../../lib/project-pages-client";
+import { projectCheckPages, SEARCH_REST_OF_PROJECT } from "../../lib/project-pages-client";
 import type { useExtraction } from "../../lib/use-extraction";
 import { Button, Modal } from "./shared";
 
@@ -145,7 +145,7 @@ export function AiScopeWriter({ review, notify, onOpenFiles, onReview }: { revie
       : await readTradeScope({
         pkg, sections, sheets: sheetsFor(id), green, notes: notesFor(id), partOnly: split.partial.get(id) ?? [], signal, memory: tradeText,
         owners, leavesOut: leftOut(memory, pkg, projectId), ...tags, memoryLines: tradeLines(memory, pkg, projectId), onProgress,
-        projectPages: () => projectCheckPages(documents),
+        ...(SEARCH_REST_OF_PROJECT ? { projectPages: () => projectCheckPages(documents) } : {}),
         addFlipPages: pages => { const errors = latest.current.runFlip(current => pages.reduce((state, page) => state.pages.some(x => x.sheet === page.sheet) ? state : addPage(state, page), current)); return errors ? Object.values(errors)[0] ?? "A sheet could not be added to Drawing Flip." : null; },
       });
     const message = record(outcome);

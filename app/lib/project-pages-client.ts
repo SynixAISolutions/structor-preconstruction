@@ -9,6 +9,14 @@ import { drawingRegister, latestDocuments, type StoredDocument } from "./project
 import { readStoredText } from "./project-files-client";
 import type { CheckPage } from "./memory-check";
 
+/**
+ * Whether a trade's reading looks for the lines its own pages don't settle on the rest of the project. Off (Danial, 3 Dec,
+ * "Switch it off"): on 2626 Penn Drywall it added 10 lines for about $0.03, of which one was a line of Marcel's bid form no
+ * reading had found (CFMF kickers and boxes, on S0307), four were work 2626 gives to other trades (blocking, firestopping of
+ * penetrations, door installs) and five were of little use. Turn it on when it has been measured on another trade or project.
+ */
+export const SEARCH_REST_OF_PROJECT = false;
+
 /** Pages with less text than this say nothing a line could rest on (a blank or a title page). */
 const MIN_TEXT = 40;
 const loaded = new Map<string, Promise<CheckPage[]>>();

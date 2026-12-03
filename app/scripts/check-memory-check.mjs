@@ -190,6 +190,11 @@ assert.deepEqual(K.lineCheckDrafts([{ request: plan.requests[1], found: [{ line:
   assert.doesNotThrow(() => E.recordRun({ runs: [], drafts: [] }, procurement, wide.input), "The reading is recorded");
   assert.match(wide.dropped.find(d => d.what === "Your bid-form lines").reason, /3 lines from your bid forms and scope checklists checked against this project's documents: 0 already written, 1 found on the pages this trade read and added with their quotes, 2 found elsewhere in the project and added, 0 not called for in the project's documents\./);
 
+  // The app's readings leave the rest of the project alone for now (Danial, 3 Dec: one real line and four of other trades' work
+  // on 2626 Drywall); the round above runs only when a caller passes the project's pages.
+  const { SEARCH_REST_OF_PROJECT } = await import("../lib/project-pages-client.ts");
+  assert.equal(SEARCH_REST_OF_PROJECT, false, "The wider search is switched off until it is measured on another trade or project");
+
   asked.length = 0;
   const narrow = await read(null);
   assert.deepEqual(asked, [[40, 41]], "Without the project's pages, only the trade's own, as before");
