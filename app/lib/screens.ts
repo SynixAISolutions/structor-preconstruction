@@ -13,7 +13,7 @@ export type Screen =
   | "packages" | "bidders" | "portal" | "leveling" | "budget" | "allowances" | "unit-costs"
   | "contracts" | "contract-compare" | "schedule" | "drawings" | "revisions" | "checks" | "specs"
   | "turnover" | "settings" | "model" | "specifications" | "value-engineering"
-  | "architect" | "ratings" | "prequalification" | "drawing-flip" | "buyout" | "model-mep" | "model-structural" | "model-exterior"
+  | "architect" | "ratings" | "prequalification" | "drawing-flip" | "buyout" | "model-mep" | "model-structural" | "model-exterior" | "model-site"
   | "rfp-requirements" | "compliance" | "assumptions" | "workload" | "exhibits" | "memory";
 
 export type ViewProps = { navigate: (screen: Screen) => void; notify: (message: string) => void; projectName: string };
@@ -30,8 +30,9 @@ export type ScreenScope = "global" | "project" | "subcontractor" | "architect";
  */
 /**
  * `availability`: where a screen is offered (Danial, 25 Nov: "clean up the misleading pages"). "hidden": not built yet, so
- * it is off the menu and quick find; "sample": only on the sample project (Project 1), whose MEP, structural and exterior
- * models were traced for it. On any other project those pages showed the same generated model as Interior finishes.
+ * it is off the menu and quick find; "sample": only on the sample project (Project 1), whose MEP and structural models were
+ * traced for it. On any other project those pages showed the same generated model as Interior finishes. (The Exterior model
+ * was one of them until it showed every project's facade from its elevations, 4 Dec 2026.)
  * A link to a screen that isn't offered opens `fallback`.
  */
 export type ScreenDef = { id: Screen; label: string; icon: string; count?: string; section?: string; keywords?: string[]; availability?: "hidden" | "sample"; fallback?: Screen };
@@ -86,7 +87,10 @@ export const SCREEN_GROUPS: ScreenGroup[] = [
     { id: "model", label: "Interior finishes", icon: "Box", section: MODEL, keywords: ["3d model studio", "3d model", "interiors", "finishes", "doors", "walkthrough"] },
     { id: "model-mep", label: "MEP coordination", icon: "Box", section: MODEL, keywords: ["3d mep", "mechanical", "electrical", "plumbing", "fire protection", "bim", "clash"], availability: "sample", fallback: "model" },
     { id: "model-structural", label: "Structural model", icon: "Box", section: MODEL, keywords: ["3d structure", "concrete", "steel", "framing", "columns"], availability: "sample", fallback: "model" },
-    { id: "model-exterior", label: "Exterior model", icon: "Box", section: MODEL, keywords: ["3d exterior", "facade", "envelope", "roof", "storefront"], availability: "sample", fallback: "model" },
+    // Marcel, 4 Dec 2026 (item 4): the Exterior model is every project's building from its drawings with its facade materials,
+    // and Site render places that building on the map.
+    { id: "model-exterior", label: "Exterior model", icon: "Box", section: MODEL, keywords: ["3d exterior", "facade", "envelope", "elevations", "cladding", "precast", "brick", "storefront"] },
+    { id: "model-site", label: "Site render", icon: "Box", section: MODEL, keywords: ["google maps", "3d map", "site", "surroundings", "place the building", "location"] },
   ]},
   // Marcel's issues log, item 18 (18 Nov): "Create a main header titled contracts and procurement, let scope review and buy
   // out be under there, contracts & exhibits be titled contracts, and have one for exhibits, and have list of drawings and

@@ -512,6 +512,32 @@ export async function renderStoredRegion(doc: StoredDocument, pageNumber: number
   }, behind);
 }
 
+/**
+ * One part of a page as gray pixels, 0 black to 255 white, drawn at `pxPerPt` pixels per page point: what the facade reader
+ * (lib/facade-regions) splits into areas. No JPEG in between, which would blur the thin lines it follows. Drawn in its turn
+ * like renderStoredRegion; nothing is kept.
+ */
+export async function renderStoredGray(doc: StoredDocument, pageNumber: number, box: Box, pxPerPt: number, behind = false): Promise<{ width: number; height: number; data: Uint8Array }> {
+  const pdf = await openStoredPdf(doc);
+  return pageTurn(async () => {
+    const page = await pdf.getPage(pageNumber);
+    const original = page.getViewport({ scale: 1 });
+    const [x, y, w, h] = box;
+    const viewport = page.getViewport({ scale: pxPerPt, offsetX: -x * original.width * pxPerPt, offsetY: -y * original.height * pxPerPt });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.ceil(w * original.width * pxPerPt); canvas.height = Math.ceil(h * original.height * pxPerPt);
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) throw new Error("This browser cannot render a drawing page.");
+    try {
+      await paintPage(page, canvas, context, viewport);
+      page.cleanup();
+      const rgba = context.getImageData(0, 0, canvas.width, canvas.height).data, data = new Uint8Array(canvas.width * canvas.height);
+      for (let i = 0; i < data.length; i++) data[i] = (rgba[i * 4] * 299 + rgba[i * 4 + 1] * 587 + rgba[i * 4 + 2] * 114) / 1000;
+      return { width: canvas.width, height: canvas.height, data };
+    } finally { freeCanvas(canvas); }
+  }, behind);
+}
+
 /** A part of a page cut from a strip (renderStoredRow): the JPEG, its size in pixels, and the box it shows, as drawn. */
 export type RowPart = { image: string; width: number; height: number; box: Box };
 

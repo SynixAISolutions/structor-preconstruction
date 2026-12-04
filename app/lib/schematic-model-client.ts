@@ -35,6 +35,8 @@ import { addTaggedDoorOpenings, printedDoorTags } from "./tagged-door-openings";
 import { consensusMarkers, feetPerInch, floorPlanArea, heightSheets, levelHeights, levelName, contentTiles, levelColumns, levelDoors, levelGlazing, levelOpenings, levelPartitions, levelFlights, levelPlanSheets, levelTags, levelWalls, stairsArriving, type LevelFlights, partitionTypeSheet, tagTiles, toFeet, type Marker, type SchematicLevel, type PlanSource, type SchematicModel, type SchematicRoom } from "./schematic-model";
 import { printedSectionDatums, resolveSectionDatums, sectionDatumLevel, type SourcedDatum } from "./section-datums";
 import { useLocalDraft } from "./use-local-draft";
+import { exteriorElevationSheets, type FacadeReading } from "./facade-materials";
+import { readFacade } from "./facade-reading-client";
 
 async function pageSize(doc: StoredDocument, page: number) {
   const viewport = (await (await openStoredPdf(doc)).getPage(page)).getViewport({ scale: 1 });
@@ -404,7 +406,17 @@ export async function buildSchematicModel(args: { documents: StoredDocument[]; p
   if (unknown.length) warnings.push("Wall types awaiting a unique detail match: " + unknown.join(", ") + ".");
   const sheets = new Set(partitionTypes.map(type => type.source?.sheet).filter(Boolean));
   const partitionSheet = sheets.size === 1 ? [...sheets][0] : undefined;
-  return { levels, warnings, builtAt: new Date().toISOString(), ...(floorFinishes.length ? { floorFinishes } : {}),
+  // The facade from the exterior elevations (Marcel, 4 Dec 2026): read last, on the levels just built. A set without
+  // elevations, or one that can't be read, still builds; the Exterior model then offers to read it on its own.
+  let facade: FacadeReading | undefined;
+  if (exteriorElevationSheets(register).length) {
+    try { facade = await readFacade({ documents: args.documents, model: { levels, warnings: [], builtAt: "" }, signal: args.signal, onProgress: args.onProgress }); }
+    catch (error) {
+      if (args.signal?.aborted) throw error;
+      warnings.push(`The facade couldn't be read from the exterior elevations: ${error instanceof Error ? error.message : "unknown error"}`);
+    }
+  }
+  return { levels, warnings, builtAt: new Date().toISOString(), ...(floorFinishes.length ? { floorFinishes } : {}), ...(facade ? { facade } : {}),
     ...(partitionTypes.length ? { partitionTypes, partitionSheet } : {}), ...(floorDetails.length ? { floorDetails } : {}),
     ...(symbolLegend.length ? { symbolTypes: storedSymbolTypes(symbolLegend) } : {}) };
 }
