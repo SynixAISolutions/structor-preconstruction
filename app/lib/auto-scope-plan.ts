@@ -7,6 +7,7 @@ import type { TradePackage } from "./procurement";
 import { greenSections, greenWork } from "./green-sections";
 import { sectionsByTrade, sheetsByTrade } from "./project-scopes";
 import { dollars } from "./ai-cost";
+import type { MemoryTier } from "./device-memory";
 
 /**
  * Files uploaded from this moment start a run by themselves. Drawings and manuals stored before it were
@@ -45,6 +46,8 @@ export type AutoRun = {
   /** The browser tab reading, and when it last said it still was: with shared saving (3 Nov) another person's browser
    * sees the run and leaves it to that tab instead of reading the same files again. */
   tab?: string; browser?: string; beat?: string;
+  /** The computer reading, as its browser reports its memory (lib/device-memory, 4 Dec): a smaller one reads with lighter settings. */
+  device?: { memoryGb: number | null; tier: MemoryTier };
   trades: AutoTrade[];
   /** Scope lines added to bid forms for approval, and lines skipped as already there. */
   added: number; duplicates: number;

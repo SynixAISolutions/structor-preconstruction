@@ -17,7 +17,8 @@ import { pageTextBoxes, type TextBox } from "./text-anchor";
 import { paintPage } from "./pdf-paint";
 import { compactFloorPlanFromText, compactFloorPlanTitle } from "./floor-plan-label";
 import { eachPageInRuns, freeCanvas, openLocalPdf, PAGES_PER_OPEN, pdfDecoders, readersFor } from "./local-pdf";
-import { pageTurn } from "./page-turns";
+import { drawingPages, pageTurn } from "./page-turns";
+import { documentKeeper, SWEEP_EVERY_MS } from "./pdf-keeper";
 import { keepPageImage, keepPageWords, keptPageImage, keptPageWords, pageImageKey, pageWordsKey } from "./page-image-cache";
 import { fetchWholeRange } from "./range-fetch";
 import {
@@ -348,12 +349,44 @@ export async function savePageOcrText(doc: StoredDocument, page: number, text: s
 }
 
 type PdfDoc = { getPage: (n: number) => Promise<any>; numPages: number };
-const opened = new Map<string, Promise<PdfDoc>>();
+type OpenPdf = PdfDoc & { destroy: () => Promise<void> };
 
-/** Opens a stored PDF without downloading it: pdf.js asks for the byte ranges each page needs. */
+/** The stored PDFs open now: each is closed once idle while no page is being drawn in the tab (lib/pdf-keeper). */
+const keeper = documentKeeper<OpenPdf>({ busy: drawingPages });
+let sweeping: ReturnType<typeof setInterval> | null = null;
+const handles = new Map<string, Promise<PdfDoc>>();
+
+/** The open document behind a stored PDF, opened again if it was closed; asking for it counts as using it. */
+function liveStoredPdf(doc: StoredDocument): Promise<OpenPdf> {
+  const pdf = keeper.use(doc.id, () => loadStoredPdf(doc));
+  sweeping ??= setInterval(() => {
+    keeper.sweep();
+    if (!keeper.open().length && sweeping) { clearInterval(sweeping); sweeping = null; }
+  }, SWEEP_EVERY_MS);
+  return pdf;
+}
+
+/** Ids of the stored PDFs open in this tab now, for the memory checks. */
+export const storedPdfsOpen = () => keeper.open();
+
+/**
+ * Opens a stored PDF without downloading it: pdf.js asks for the byte ranges each page needs. What comes back can be
+ * kept and used for the life of the tab: the document behind it is closed when the tab stops using it (lib/pdf-keeper),
+ * giving back the memory as large as the file that pdf.js holds for it, and opened again for the next page asked of it.
+ */
 export function openStoredPdf(doc: StoredDocument): Promise<PdfDoc> {
-  if (opened.has(doc.id)) return opened.get(doc.id)!;
-  const promise = (async () => {
+  let handle = handles.get(doc.id);
+  if (!handle) {
+    const made = liveStoredPdf(doc).then(pdf => ({ numPages: pdf.numPages, getPage: (n: number) => liveStoredPdf(doc).then(open => open.getPage(n)) }));
+    made.catch(() => { if (handles.get(doc.id) === made) handles.delete(doc.id); });
+    handles.set(doc.id, made);
+    handle = made;
+  }
+  return handle;
+}
+
+function loadStoredPdf(doc: StoredDocument): Promise<OpenPdf> {
+  return (async () => {
     const pdfjs = await import("pdfjs-dist");
     pdfjs.GlobalWorkerOptions.workerSrc = (await import("./pdf-worker")).pdfWorkerSrc();
     const transport = new pdfjs.PDFDataRangeTransport(doc.size, null);
@@ -363,11 +396,11 @@ export function openStoredPdf(doc: StoredDocument): Promise<PdfDoc> {
     transport.requestDataRange = (begin: number, end: number) => {
       fetchWholeRange(url, begin, end, MAX_RANGE_BYTES).then(bytes => transport.onDataRange(begin, bytes), error => console.error(error));
     };
-    return pdfjs.getDocument({ ...pdfDecoders(pdfjs.version), range: transport, rangeChunkSize: 1 << 20, disableAutoFetch: true, disableStream: true }).promise as Promise<PdfDoc>;
+    const task = pdfjs.getDocument({ ...pdfDecoders(pdfjs.version), range: transport, rangeChunkSize: 1 << 20, disableAutoFetch: true, disableStream: true });
+    const pdf = await task.promise;
+    // Closing ends the document's pdf.js worker, with the buffer it keeps as long as the file.
+    return { numPages: pdf.numPages, getPage: (n: number) => pdf.getPage(n), destroy: () => task.destroy() };
   })();
-  promise.catch(() => opened.delete(doc.id));
-  opened.set(doc.id, promise);
-  return promise;
 }
 
 const textBoxes = new Map<string, Promise<TextBox[]>>();
