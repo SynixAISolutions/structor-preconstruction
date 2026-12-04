@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { ChevronRight, CloudUpload, File, FileText, Folder, FolderInput, FolderOpen, FolderPlus, GitBranchPlus, LayoutGrid, Link2, List, MoreHorizontal, Pencil, Plus, Tag, Trash2, Upload, X } from "lucide-react";
 import { Button, Empty, Modal, PageHeader, Panel, SearchBox, type ViewProps } from "./shared";
 import { useActiveProject } from "../../lib/project-scope";
+import { uploadFailure } from "../../lib/local-pdf";
 import { displayDate } from "../../lib/format";
 import { DOCUMENT_CATEGORIES, drawingLog, revisionLabel, revisionsOf, withSheetNumbers, type LogSheet, type StoredDocument } from "../../lib/project-files";
 import { removeProjectDocument, removeProjectFile, renameProjectDocument, updateProjectDocument, uploadProjectPdf, useProjectDocuments, type UploadProgress, uploadProgressText } from "../../lib/project-files-client";
@@ -150,7 +151,7 @@ export function ProjectFilesScreen({ projectName, notify, navigate }: ViewProps)
         setPending(prev => prev.map((p, n) => n === i ? { ...p, done: true } : p));
       } catch (error) {
         if (doc?.kind === "drawings") checked.push(doc.id);
-        const message = `${doc ? "the file is stored, but its sheet details weren't saved: " : ""}${error instanceof Error ? error.message : "The upload failed."}`;
+        const message = `${doc ? "the file is stored, but its sheet details weren't saved: " : ""}${uploadFailure(error)}`;
         failed.push({ name: item.file.name, error: message });
         setPending(prev => prev.map((p, n) => n === i ? { ...p, storedDoc: doc, error: message } : p));
       }

@@ -8,6 +8,7 @@
 
 import { useSyncExternalStore } from "react";
 import { uploadProjectPdf } from "./project-files-client";
+import { uploadFailure } from "./local-pdf";
 import type { StoredDocument } from "./project-files";
 
 export type UploadNotice = {
@@ -79,7 +80,7 @@ export async function uploadInBackground(projectId: string, items: { file: File;
       stored.push(file.name);
       if (doc.kind === "drawings") checkIds.push(doc.id);
     } catch (error) {
-      failed.push({ name: file.name, error: error instanceof Error ? error.message : "The upload failed." });
+      failed.push({ name: file.name, error: uploadFailure(error) });
     }
   }
   return addUploadNotice({ projectId, stored, failed, checkIds });
