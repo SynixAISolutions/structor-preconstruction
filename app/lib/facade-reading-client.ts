@@ -10,7 +10,7 @@ import type { ElevationLegendRead, ElevationLevelRead, ElevationNoteRead, Elevat
 import { exteriorElevationSheets, separateViews, type FacadeElevation, type FacadeMaterial, type FacadeReading } from "./facade-materials";
 import { readElevationView } from "./facade-reading";
 import { hatchOf, type Hatch } from "./facade-regions";
-import { viewTextTags } from "./facade-text-tags";
+import { textLegend, viewTextTags } from "./facade-text-tags";
 import { pageTurn } from "./page-turns";
 import { vectorsFromOperators } from "./plan-vectors";
 import { drawingRegister, type StoredDocument } from "./project-files";
@@ -62,15 +62,19 @@ export async function readFacade(args: { documents: StoredDocument[]; model: Sch
       const { image } = await renderStoredPage(row.doc, row.page, 1800, true);
       const read = await ask<{ views: ElevationViewRead[]; legend: ElevationLegendRead[] }>("elevation-views", { sheet: row.sheet, title: row.title, image });
       views = read.views;
+      // Where the sheet has text, its legend comes from it: Haiku misreads codes (WD1 for WDS on 2626) and gives no swatch.
+      const textBoxes = await pageTurn(() => readPageTextBoxes(row.doc, row.page), true).catch(() => []);
+      const printed = textLegend(textBoxes, views.map(v => v.box));
+      const sheetLegend: ElevationLegendRead[] = printed.length ? printed : read.legend;
       // Each legend swatch is measured once, at the views' resolution: the middle 70% of its box, clear of its outline.
-      for (const entry of read.legend) {
+      for (const entry of sheetLegend) {
         if (!entry.swatch || swatches.some(s => s.tag ? s.tag === entry.tag : s.name === entry.name)) continue;
         const [x0, y0, x1, y1] = entry.swatch, w = x1 - x0, h = y1 - y0;
         const sample = await renderStoredGray(row.doc, row.page, [x0 + .15 * w, y0 + .15 * h, .7 * w, .7 * h], 2, true).catch(() => null);
         if (sample) swatches.push({ tag: entry.tag, name: entry.name, hatch: hatchOf(sample) });
       }
       // One legend for the set: a sheet that repeats it adds nothing; a tag first seen here is added.
-      legend = [...legend, ...read.legend.filter(entry => !legend.some(known => known.tag && known.tag === entry.tag || known.name === entry.name))];
+      legend = [...legend, ...sheetLegend.filter(entry => !legend.some(known => known.tag && known.tag === entry.tag || known.name === entry.name))];
     } catch (error) {
       if (args.signal?.aborted) throw error;
       warnings.push(`${row.sheet}: its elevation views could not be read.`);

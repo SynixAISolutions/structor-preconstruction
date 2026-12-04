@@ -234,3 +234,16 @@ console.log("Facade checked: material kinds, sheets and views, plan to elevation
   const onCoping = view([[150 / Wc, 27 / Hc]]).elevation;
   assert(onCoping.areas.some(a => a.material === "CAST STONE COPING"), "on the coping it names the coping");
 }
+
+// ── A legend in the sheet's own text: code, its name to the left, the swatch left of that; a title block's pairs aren't one ──
+{
+  const { textLegend } = await import("../lib/facade-text-tags.ts");
+  const row = (name, code, y) => [{ str: name, x: .835, y, w: .04, h: .006 }, { str: code, x: .885, y, w: .012, h: .006 }];
+  const boxes = [...row("PRECAST CONCRETE PANEL", "PCP", .23), ...row("WOOD SIDING", "WDS", .26), ...row("EIFS", "EFS", .29), ...row("MECHANICAL SCREEN WALL", "MTL1", .35),
+    { str: "CIVIL", x: .93, y: .37, w: .01, h: .005 }, { str: "CIP FINISHED", x: .9, y: .37, w: .025, h: .005 }, { str: "PCP", x: .5, y: .5, w: .01, h: .005 }];
+  const read = textLegend(boxes, [[.2, .1, .78, .8]]);
+  assert.deepEqual(read.map(e => `${e.tag}=${e.name}`), ["PCP=PRECAST CONCRETE PANEL", "WDS=WOOD SIDING", "EFS=EIFS", "MTL1=MECHANICAL SCREEN WALL"], "the legend's column, EIFS's own name kept, the title block left out");
+  assert(read[0].swatch[2] < .835 && read[0].swatch[0] > .8, "the swatch sits left of the name");
+  assert.deepEqual(textLegend([{ str: "PCP", x: .5, y: .5, w: .01, h: .005 }], [[0, 0, 1, 1]]), [], "codes on the view are not a legend");
+}
+console.log("Facade legend in text checked.");
