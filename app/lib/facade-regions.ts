@@ -351,18 +351,23 @@ export function nameRegions(regions: Region[], seeds: Seed[], seeded: number[], 
   for (const r of regions) {
     if (material[r.id] >= 0 || !usable(r)) continue;
     if (r.ink >= BLANK_INK) {
-      let best = -1, bestDistance = match(r);
-      for (const n of hatched) { const d = hatchDistance(r, n); if (d < bestDistance) { bestDistance = d; best = n.id; } }
-      if (best >= 0) { material[r.id] = material[best]; basis[r.id] = "hatch"; continue; }
-      // The legend's swatches: a hatch no tag or note reached, matched to the sample the legend draws of it.
-      let swatch = -1;
-      bestDistance = match(r) * .85;
+      // Every named area with a like hatch votes, the nearer by far the louder (1 / distance squared): one stray name on the
+      // brick is outvoted by the brick's own notes, and a close match (Flemish bond to Flemish bond) beats several looser ones.
+      const votes = new Map<number, number>();
+      for (const n of hatched) {
+        const d = hatchDistance(r, n);
+        if (d < match(r)) votes.set(material[n.id], (votes.get(material[n.id]) ?? 0) + 1 / (d + .02) ** 2);
+      }
+      if (votes.size) { material[r.id] = [...votes].sort((p, q) => q[1] - p[1])[0][0]; basis[r.id] = "hatch"; continue; }
+      // Samples: the legend's swatches and the hatches other views named. A hatch no tag or note on this view reached takes
+      // the material its samples vote for, the same way, a little stricter.
+      const sampled = new Map<number, number>();
       for (const sample of options.swatches ?? []) {
         if (sample.hatch.ink < BLANK_INK || !spreads(sample.material)) continue;
         const d = hatchDistance(r, sample.hatch);
-        if (d < bestDistance) { bestDistance = d; swatch = sample.material; }
+        if (d < match(r) * .85) sampled.set(sample.material, (sampled.get(sample.material) ?? 0) + 1 / (d + .02) ** 2);
       }
-      if (swatch >= 0) { material[r.id] = swatch; basis[r.id] = "legend"; }
+      if (sampled.size) { material[r.id] = [...sampled].sort((p, q) => q[1] - p[1])[0][0]; basis[r.id] = "legend"; }
       continue;
     }
     // Blank: the same height band (a cast stone band, a row of storefront panes), else the same column with a like

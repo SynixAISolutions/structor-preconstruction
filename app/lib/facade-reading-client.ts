@@ -47,6 +47,8 @@ export async function readFacade(args: { documents: StoredDocument[]; model: Sch
   const materials: FacadeMaterial[] = [], elevations: FacadeElevation[] = [], warnings: string[] = [];
   let legend: ElevationLegendRead[] = [], cost = 0;
   const swatches: { tag: string; name: string; hatch: Hatch }[] = [];
+  /** Hatches named on the views read so far, by material index: for the views read after them. */
+  const exemplars: { material: number; hatch: Hatch }[] = [];
   const ask = async <T>(job: string, input: unknown): Promise<T> => {
     const read = await aiJob<T & { cost?: number }>(job, input, args.signal);
     cost += typeof read.cost === "number" ? read.cost : 0;
@@ -84,33 +86,49 @@ export async function readFacade(args: { documents: StoredDocument[]; model: Sch
     const boxes = await pageTurn(() => readPageTextBoxes(row.doc, row.page), true).catch(() => []);
     const sheetScale = views.map(v => feetPerInch(v.scale)).find(scale => scale) ?? null;
     const padded = separateViews(views.map(v => [Math.max(0, v.box[0] - .01), Math.max(0, v.box[1] - .01), Math.min(1, v.box[2] + .01), Math.min(1, v.box[3] + .01)]));
+    // First every view's notes and level lines (the AI); then the views drawn and split, those with the most notes first,
+    // so the hatches they name can name the same materials on views whose notes weren't read.
+    const prepared: { title: string; view: Box; scale: number; notes: ElevationNoteRead[]; levels: ElevationLevelRead[] }[] = [];
     for (const [n, v] of views.entries()) {
       args.signal?.throwIfAborted();
       const scale = feetPerInch(v.scale) ?? sheetScale;
       if (!scale) { warnings.push(`${row.sheet} ${v.title}: no printed scale was read, so it was left out.`); continue; }
       // A little room round the AI's box, which is only approximate, but none into a neighbouring view's.
       const [x0, y0, x1, y1] = padded[n], view: Box = [x0, y0, x1 - x0, y1 - y0];
-      args.onProgress?.(`Reading the ${v.title.toLowerCase()} on ${row.sheet}…`);
+      args.onProgress?.(`Reading the notes on the ${v.title.toLowerCase()} (${row.sheet})…`);
+      const notes: ElevationNoteRead[] = [], levels: ElevationLevelRead[] = [];
       try {
-        const notes: ElevationNoteRead[] = [], levels: ElevationLevelRead[] = [];
         for (const tile of noteTiles(view, page)) {
           const image = await renderStoredRegion(row.doc, row.page, tile, 2000, true);
-          const read = await ask<{ levels: ElevationLevelRead[]; notes: ElevationNoteRead[] }>("elevation-notes",
+          const read = await ask<{ levels: ElevationLevelRead[]; notes: ElevationNoteRead[]; unread?: string }>("elevation-notes",
             { sheet: row.sheet, title: v.title, image, tags: legend.map(entry => entry.tag).filter(Boolean) });
+          if (read.unread) console.info(`Facade: nothing read on part of ${row.sheet} ${v.title}:`, read.unread);
           levels.push(...read.levels.map(level => ({ ...level, at: onView(tile, view, level.at) })));
           notes.push(...read.notes.map(note => ({ ...note, points: note.points.map(point => onView(tile, view, point)) })));
         }
+      } catch (error) {
+        if (args.signal?.aborted) throw error;
+        warnings.push(`${row.sheet} ${v.title}: its notes could not be read (${error instanceof Error ? error.message : "unknown error"}).`);
+      }
+      prepared.push({ title: v.title, view, scale, notes, levels });
+    }
+    prepared.sort((a, b) => b.notes.length - a.notes.length);
+    for (const { title, view, scale, notes, levels } of prepared) {
+      args.signal?.throwIfAborted();
+      args.onProgress?.(`Finding the materials on the ${title.toLowerCase()} (${row.sheet})…`);
+      try {
         const area = view[2] * page.width * view[3] * page.height, pxPerPt = Math.min(2, Math.sqrt(MAX_PIXELS / area));
         const image = await renderStoredGray(row.doc, row.page, view, pxPerPt, true);
         const read = readElevationView({
-          title: v.title, source: { documentId: row.doc.id, sheet: row.sheet, page: row.page }, view, feetPerInch: scale, page,
-          strokes, fills, image, pxPerPt, levels, notes, textTags: viewTextTags(boxes, view, legend), legend, swatches,
+          title, source: { documentId: row.doc.id, sheet: row.sheet, page: row.page }, view, feetPerInch: scale, page,
+          strokes, fills, image, pxPerPt, levels, notes, textTags: viewTextTags(boxes, view, legend), legend, swatches: [...swatches, ...exemplars],
         }, materials, modelLevels);
         warnings.push(...read.warnings);
+        exemplars.push(...read.exemplars);
         if (read.elevation) elevations.push(read.elevation);
       } catch (error) {
         if (args.signal?.aborted) throw error;
-        warnings.push(`${row.sheet} ${v.title}: it could not be read (${error instanceof Error ? error.message : "unknown error"}).`);
+        warnings.push(`${row.sheet} ${title}: it could not be read (${error instanceof Error ? error.message : "unknown error"}).`);
       }
     }
   }

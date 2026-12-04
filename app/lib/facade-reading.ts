@@ -3,7 +3,7 @@
 // it has some, name them and set their heights. Pure, so scripts/score-facade.mjs runs exactly what the browser runs
 // (lib/facade-reading-client gathers the inputs).
 
-import { dashedStrokes, isOutlineStroke, landsIn, materialCells, materialPixels, nameRegions, outlineMask, regionAt, regionsOf, withThinBands, type Gray, type Hatch, type PixelStroke, type Seed } from "./facade-regions";
+import { BLANK_INK, dashedStrokes, HATCH_MAX, isOutlineStroke, landsIn, materialCells, materialPixels, nameRegions, OUTLINE_MAX, outlineMask, regionAt, regionsOf, withThinBands, type Gray, type Hatch, type PixelStroke, type Seed } from "./facade-regions";
 import { elevationFacing, encodeGrid, materialKey, materialKind, materialName, type FacadeElevation, type FacadeMaterial } from "./facade-materials";
 import type { PlanSource } from "./schematic-model";
 import { sectionDatumLevel } from "./section-datums";
@@ -31,9 +31,15 @@ export type ElevationViewInput = {
   /** Tags in the PDF's own text inside the view (2626 has them; Project 1's text is drawn as lines). */
   textTags: { tag: string; at: At }[];
   legend: { tag: string; name: string; note: string }[];
-  /** The legend's swatches, each measured as a hatch (lib/facade-regions hatchOf), by the entry they illustrate. */
-  swatches?: { tag: string; name: string; hatch: Hatch }[];
+  /**
+   * Samples of hatch: the legend's swatches (lib/facade-regions hatchOf) by the entry they illustrate, and hatches the views
+   * read before this one named (their `exemplars`), by material index.
+   */
+  swatches?: ({ tag: string; name: string; hatch: Hatch } | { material: number; hatch: Hatch })[];
 };
+
+/** Words that make an "other" note a material all the same: a panel, cladding or finish whose kind isn't listed. */
+const MATERIAL_WORDS = /PANEL|CLADDING|VENEER|TILE|TERRA\s*COTTA|GFRC|\bGRC\b|PHENOLIC|\bHPL\b|FINISH|BOARD|SHINGLE|SOFFIT|FASCIA/;
 
 /** A window tag: W1, W12A. Its material is that window type's glazing. */
 const WINDOW_TAG = /^W\d{1,3}[A-Z]?$/;
@@ -83,6 +89,8 @@ export function noteMaterial(materials: FacadeMaterial[], legend: ElevationViewI
   const found = materials.findIndex(m => m.id === id);
   if (found >= 0) return found;
   const kind = WINDOW_TAG.test(id) ? "glass" : materialKind(`${name} ${note ?? ""}`);
+  // A note that names no material (REF. ELECTRICAL FOR LIGHTING, a control joint, a downspout, a sign) names nothing.
+  if (!entry && kind === "other" && !MATERIAL_WORDS.test(name)) return -1;
   materials.push({ id, name, ...(entry?.tag || WINDOW_TAG.test(id) ? { tag: id } : {}), ...(note ? { note } : {}), kind, source: { ...source, quote: entry ? `${entry.tag} ${entry.name}` : text } });
   return materials.length - 1;
 }
@@ -94,11 +102,11 @@ const RUN = 12, CLOSE = 4, SPACING = 24;
  * Reads one elevation view. `materials` is shared across the views of a reading (one list for the whole facade); `levels`
  * are the model's floors (lib/schematic-model order and elevation), which the view's level lines are matched to by name.
  */
-export function readElevationView(input: ElevationViewInput, materials: FacadeMaterial[], modelLevels: { order: number; elevation: number }[]): { elevation: FacadeElevation | null; warnings: string[] } {
+export function readElevationView(input: ElevationViewInput, materials: FacadeMaterial[], modelLevels: { order: number; elevation: number }[]): { elevation: FacadeElevation | null; warnings: string[]; exemplars: { material: number; hatch: Hatch }[] } {
   const warnings: string[] = [];
   const at = `${input.source.sheet} ${input.title}`;
   const facing = elevationFacing(input.title);
-  if (!facing) return { elevation: null, warnings: [`${at}: its title names no direction, so it can't be placed on the model.`] };
+  if (!facing) return { elevation: null, warnings: [`${at}: its title names no direction, so it can't be placed on the model.`], exemplars: [] };
   const { image, pxPerPt } = input, { width, height } = image;
   const k = pxPerPt / 2, pxPerFt = pxPerPt * 72 / input.feetPerInch;
   // The sheet's strokes in the view's pixels: dark ones are outlines; dashed annotation lines (grids, levels) are wiped.
@@ -147,9 +155,25 @@ export function readElevationView(input: ElevationViewInput, materials: FacadeMa
   // own little outline (a hexagon), so it is always looked round, and it names the panel round it.
   for (const seed of seeds) if (seed.basis === "note" && !landsIn(labels, regions, width, height, seed.at, minArea / 4)) { seed.weight /= 2; seed.loose = true; }
   const seeded = seeds.map(seed => regionAt(labels, regions, width, height, seed.at, minArea / 4));
+  // An arrow on a blank spot inside a hatched area points at something drawn there without outlines of its own (a cast
+  // stone header in the brick, a light fixture): it doesn't name the area round it.
+  const radius = Math.max(3, Math.round(pxPerFt * .6));
+  seeds.forEach((seed, i) => {
+    const region = regions[seeded[i]];
+    if (seed.basis !== "note" || !region || region.ink < .06) return;
+    let ink = 0, count = 0;
+    for (let dy = -radius; dy <= radius; dy++) for (let dx = -radius; dx <= radius; dx++) {
+      const x = Math.round(seed.at[0]) + dx, y = Math.round(seed.at[1]) + dy;
+      if (x < 0 || y < 0 || x >= width || y >= height || labels[y * width + x] !== seeded[i]) continue;
+      count++;
+      const v = image.data[y * width + x];
+      if (v >= OUTLINE_MAX && v < HATCH_MAX) ink += (255 - v) / 255;
+    }
+    if (count && ink / count < .35 * region.ink) seeded[i] = -1;
+  });
   const discrete = new Set(["railing", "glass", "spandrel", "door", "louver"]);
   const swatches = (input.swatches ?? []).flatMap(swatch => {
-    const material = noteMaterial(materials, input.legend, swatch.tag || swatch.name, swatch.tag, input.source);
+    const material = "material" in swatch ? swatch.material : noteMaterial(materials, input.legend, swatch.tag || swatch.name, swatch.tag, input.source);
     return material >= 0 ? [{ material, hatch: swatch.hatch }] : [];
   });
   const naming = nameRegions(regions, seeds, seeded, { minArea, band: pxPerFt, spreads: index => !discrete.has(materials[index].kind), swatches });
@@ -193,7 +217,7 @@ export function readElevationView(input: ElevationViewInput, materials: FacadeMa
   const enough = pxPerFt / 2;
   let first = counts.findIndex(c => c >= enough), last = -1;
   for (let x = width - 1; x >= 0; x--) if (counts[x] >= enough) { last = x; break; }
-  if (first < 0) return { elevation: null, warnings: [...warnings, `${at}: no facade areas could be named on it.`] };
+  if (first < 0) return { elevation: null, warnings: [...warnings, `${at}: no facade areas could be named on it.`], exemplars: [] };
 
   const cellPx = Math.max(2, Math.round(pxPerFt / 2));
   const { cells, cols, rows } = materialCells(pixels, width, height, cellPx);
@@ -208,7 +232,10 @@ export function readElevationView(input: ElevationViewInput, materials: FacadeMa
     levels: input.levels.map(level => ({ name: level.name, elevation: level.elevation })),
     named: { tags: regionsNamed(["tag"]), notes: regionsNamed(["note"]), hatch: regionsNamed(["hatch", "band"]), legend: regionsNamed(["legend"]), unnamed: regions.filter(r => !r.open && r.area >= minArea && naming.material[r.id] < 0).length },
   };
-  return { elevation, warnings };
+  // The hatches its tags and notes named, for the views read after it: the same brick on a side whose notes weren't read.
+  const exemplars = regions.filter(r => !r.open && r.area >= minArea && r.ink >= BLANK_INK && (naming.basis[r.id] === "tag" || naming.basis[r.id] === "note") && !discrete.has(materials[naming.material[r.id]].kind))
+    .map(r => ({ material: naming.material[r.id], hatch: { ink: r.ink, across: r.across, down: r.down, diagonal: r.diagonal } }));
+  return { elevation, warnings, exemplars };
 }
 
 const round = (value: number, places = 2) => Math.round(value * 10 ** places) / 10 ** places;
