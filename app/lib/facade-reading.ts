@@ -1,0 +1,207 @@
+// One exterior elevation view read into facade materials (Marcel, 4 Dec 2026, item 4): the view's pixels and the sheet's
+// strokes give the areas (lib/facade-regions); the AI's reading of its notes and level lines, and the PDF's own text where
+// it has some, name them and set their heights. Pure, so scripts/score-facade.mjs runs exactly what the browser runs
+// (lib/facade-reading-client gathers the inputs).
+
+import { dashedStrokes, isOutlineStroke, landsIn, materialCells, materialPixels, nameRegions, outlineMask, regionAt, regionsOf, withThinBands, type Gray, type PixelStroke, type Seed } from "./facade-regions";
+import { elevationFacing, encodeGrid, materialKey, materialKind, materialName, type FacadeElevation, type FacadeMaterial } from "./facade-materials";
+import type { PlanSource } from "./schematic-model";
+import { sectionDatumLevel } from "./section-datums";
+
+type Stroke = { a: [number, number]; b: [number, number]; width: number; color: string };
+type At = [number, number];
+
+export type ElevationViewInput = {
+  title: string;
+  source: PlanSource;
+  /** The view on the sheet, page fractions [x, y, width, height]. */
+  view: [number, number, number, number];
+  feetPerInch: number;
+  /** The page's size in points, and its strokes (pdf.js, lib/plan-vectors) in page points. */
+  page: { width: number; height: number };
+  strokes: Stroke[];
+  /** The page's small filled shapes (lib/plan-vectors fills), page points: the arrowheads on notes' leaders among them. */
+  fills?: At[][];
+  /** The view drawn at `pxPerPt` (renderStoredGray). */
+  image: Gray;
+  pxPerPt: number;
+  /** The AI's reading of the view: points as fractions of the view. */
+  levels: { name: string; elevation: number; at: At }[];
+  notes: { text: string; tag: string; points: At[] }[];
+  /** Tags in the PDF's own text inside the view (2626 has them; Project 1's text is drawn as lines). */
+  textTags: { tag: string; at: At }[];
+  legend: { tag: string; name: string; note: string }[];
+};
+
+/** A window tag: W1, W12A. Its material is that window type's glazing. */
+const WINDOW_TAG = /^W\d{1,3}[A-Z]?$/;
+
+/**
+ * The arrowheads among a page's small filled shapes: triangles 2 to 20 points long with one sharp corner (under 50°). Each
+ * gives its tip and the way it points, from the middle of its back to the tip.
+ */
+export function arrowTips(fills: At[][]): { tip: At; dir: At }[] {
+  return fills.flatMap(shape => {
+    const corners = shape.filter((p, i) => i === 0 || Math.hypot(p[0] - shape[i - 1][0], p[1] - shape[i - 1][1]) > .05);
+    if (corners.length !== 3) return [];
+    const sides = corners.map((p, i) => Math.hypot(corners[(i + 1) % 3][0] - p[0], corners[(i + 1) % 3][1] - p[1]));
+    if (Math.max(...sides) > 20 || Math.min(...sides) < .3) return [];
+    const angle = (i: number) => {
+      const p = corners[i], q = corners[(i + 1) % 3], r = corners[(i + 2) % 3];
+      const u = [q[0] - p[0], q[1] - p[1]], v = [r[0] - p[0], r[1] - p[1]];
+      return Math.acos(Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1]) / (Math.hypot(u[0], u[1]) * Math.hypot(v[0], v[1])))));
+    };
+    const sharp = [0, 1, 2].sort((i, j) => angle(i) - angle(j))[0];
+    if (angle(sharp) > 50 * Math.PI / 180) return [];
+    const tip = corners[sharp], back = corners.filter((_, i) => i !== sharp), mid = [(back[0][0] + back[1][0]) / 2, (back[0][1] + back[1][1]) / 2];
+    const length = Math.hypot(tip[0] - mid[0], tip[1] - mid[1]) || 1;
+    return [{ tip, dir: [(tip[0] - mid[0]) / length, (tip[1] - mid[1]) / length] as At }];
+  });
+}
+
+/** How far (points) the AI's place for a note's arrow may be from the arrowhead drawn there. */
+const SNAP_PT = 60;
+/** How far (points) the AI's place for a level line may be from the dashed level line drawn there. */
+const LEVEL_SNAP_PT = 15;
+
+/**
+ * The material a note or tag names, added to `materials` the first time: a legend tag gives the legend's name; a window
+ * tag its own; a note its words (so "CAST STONE, TYP" on two views is one material). -1 when the words name nothing.
+ */
+export function noteMaterial(materials: FacadeMaterial[], legend: ElevationViewInput["legend"], text: string, tag: string, source: PlanSource): number {
+  const code = (tag || (/^[A-Z]{1,4}\d{0,3}[A-Z]?$/.test(text.trim().toUpperCase()) ? text.trim().toUpperCase() : "")).toUpperCase();
+  const entry = code ? legend.find(l => l.tag.toUpperCase() === code) : undefined;
+  let id: string, name: string, note: string | undefined;
+  if (entry) { id = code; name = entry.name.toUpperCase(); note = entry.note || undefined; }
+  else if (code && WINDOW_TAG.test(code)) { id = code; name = `WINDOW TYPE ${code}`; }
+  else {
+    id = materialKey(text); name = materialName(text);
+    if (!id || id.length < 3) return -1;
+  }
+  const found = materials.findIndex(m => m.id === id);
+  if (found >= 0) return found;
+  const kind = WINDOW_TAG.test(id) ? "glass" : materialKind(`${name} ${note ?? ""}`);
+  materials.push({ id, name, ...(entry?.tag || WINDOW_TAG.test(id) ? { tag: id } : {}), ...(note ? { note } : {}), kind, source: { ...source, quote: entry ? `${entry.tag} ${entry.name}` : text } });
+  return materials.length - 1;
+}
+
+/** Tuning, in pixels at 2 pixels per point; scaled for other resolutions. */
+const RUN = 12, CLOSE = 4, SPACING = 24;
+
+/**
+ * Reads one elevation view. `materials` is shared across the views of a reading (one list for the whole facade); `levels`
+ * are the model's floors (lib/schematic-model order and elevation), which the view's level lines are matched to by name.
+ */
+export function readElevationView(input: ElevationViewInput, materials: FacadeMaterial[], modelLevels: { order: number; elevation: number }[]): { elevation: FacadeElevation | null; warnings: string[] } {
+  const warnings: string[] = [];
+  const at = `${input.source.sheet} ${input.title}`;
+  const facing = elevationFacing(input.title);
+  if (!facing) return { elevation: null, warnings: [`${at}: its title names no direction, so it can't be placed on the model.`] };
+  const { image, pxPerPt } = input, { width, height } = image;
+  const k = pxPerPt / 2, pxPerFt = pxPerPt * 72 / input.feetPerInch;
+  // The sheet's strokes in the view's pixels: dark ones are outlines; dashed annotation lines (grids, levels) are wiped.
+  const left = input.view[0] * input.page.width, top = input.view[1] * input.page.height;
+  const toPx = ([x, y]: [number, number]): [number, number] => [(x - left) * pxPerPt, (y - top) * pxPerPt];
+  const inView = (s: Stroke) => [s.a, s.b].some(([x, y]) => x >= left - 20 && y >= top - 20 && x <= left + width / pxPerPt + 20 && y <= top + height / pxPerPt + 20);
+  const near = input.strokes.filter(inView), dashed = dashedStrokes(near);
+  const pixel = (s: Stroke): PixelStroke => ({ a: toPx(s.a), b: toPx(s.b), width: s.width * pxPerPt });
+  const outlines = near.filter((s, i) => !dashed.has(i) && isOutlineStroke(s)).map(pixel), erase = near.filter((_, i) => dashed.has(i)).map(pixel);
+  const mask = outlineMask(image, outlines, Math.round(RUN * k), Math.max(2, Math.round(CLOSE * k)), Math.round(SPACING * k), erase);
+  const fine = regionsOf(image, outlineMask(image, outlines, Math.round(RUN * k), 1, Math.round(SPACING * k), erase));
+  const { labels, regions } = withThinBands(regionsOf(image, mask), fine, 1.5 * pxPerFt, pxPerFt ** 2);
+
+  const seeds: Seed[] = [];
+  const minArea = pxPerFt ** 2;
+  const atPx = ([x, y]: At): At => [x * width, y * height];
+  for (const tag of input.textTags) {
+    const material = noteMaterial(materials, input.legend, tag.tag, tag.tag, input.source);
+    if (material >= 0) seeds.push({ material, at: atPx(tag.at), weight: 2, basis: "tag" });
+  }
+  // A note's arrow, as the AI places it, moves to the nearest arrowhead drawn within SNAP_PT, just past its tip: the AI's
+  // places are a few percent off, and a cast stone band is a few inches tall. A tag on the facade stays where it is read.
+  const tips = arrowTips(input.fills ?? []).filter(({ tip }) => tip[0] >= left && tip[1] >= top && tip[0] <= left + width / pxPerPt && tip[1] <= top + height / pxPerPt);
+  const snapped = ([x, y]: At): { at: At; loose: boolean } => {
+    const page: At = [left + x * width / pxPerPt, top + y * height / pxPerPt];
+    let best: { tip: At; dir: At } | null = null, nearest = SNAP_PT;
+    for (const arrow of tips) { const d = Math.hypot(arrow.tip[0] - page[0], arrow.tip[1] - page[1]); if (d < nearest) { nearest = d; best = arrow; } }
+    if (!best) return { at: atPx([x, y]), loose: true };
+    // The arrowhead and its leader are dark themselves: walk on from the tip until the arrow is inside an area.
+    for (let step = .5; step <= 4; step += .5) {
+      const at = toPx([best.tip[0] + best.dir[0] * step, best.tip[1] + best.dir[1] * step]);
+      if (landsIn(labels, regions, width, height, at, minArea / 4)) return { at, loose: false };
+    }
+    return { at: toPx([best.tip[0] + best.dir[0] * 1.5, best.tip[1] + best.dir[1] * 1.5]), loose: true };
+  };
+  for (const note of input.notes) {
+    const material = noteMaterial(materials, input.legend, note.text, note.tag, input.source);
+    if (material < 0) continue;
+    for (const point of note.points) {
+      if (note.tag) seeds.push({ material, at: atPx(point), weight: 1, basis: "tag" });
+      else seeds.push({ material, ...snapped(point), weight: 1, basis: "note" });
+    }
+  }
+  // A point that reaches its area only by looking round it (it fell on an outline or in the paper) counts half and doesn't
+  // spread: a cap's arrow falling just off the cap would otherwise name the brick below.
+  for (const seed of seeds) if (!landsIn(labels, regions, width, height, seed.at, minArea / 4)) { seed.weight /= 2; seed.loose = true; }
+  const seeded = seeds.map(seed => regionAt(labels, regions, width, height, seed.at, minArea / 4));
+  const discrete = new Set(["railing", "glass", "spandrel", "door", "louver"]);
+  const naming = nameRegions(regions, seeds, seeded, { minArea, band: pxPerFt, spreads: index => !discrete.has(materials[index].kind) });
+  const pixels = materialPixels(labels, naming, width, height, Math.max(2, Math.round(CLOSE * k)) + 2);
+  if (!seeds.length) warnings.push(`${at}: no material notes or tags were read on it.`);
+
+  // Heights: the level lines read on the view, matched to the model's floors by name ("LEVEL 02 - SECOND FLOOR" is the
+  // model's level 2). Each says what model elevation sits at the view's top edge; the middle value is kept.
+  // A level line is drawn dashed across the view: the AI's height for it moves to the nearest such line within LEVEL_SNAP_PT.
+  const levelLines = new Map<number, number>();
+  near.forEach((s, i) => {
+    if (!dashed.has(i) || Math.abs(s.a[1] - s.b[1]) > .5) return;
+    const y = Math.round((s.a[1] + s.b[1]) / 2 * 2) / 2;
+    levelLines.set(y, (levelLines.get(y) ?? 0) + Math.abs(s.b[0] - s.a[0]));
+  });
+  const long = [...levelLines].filter(([, length]) => length >= .2 * width / pxPerPt).map(([y]) => y);
+  const levelY = (fraction: number) => {
+    const y = top + fraction * height / pxPerPt;
+    const line = long.reduce<number | null>((best, candidate) => Math.abs(candidate - y) <= LEVEL_SNAP_PT && (best === null || Math.abs(candidate - y) < Math.abs(best - y)) ? candidate : best, null);
+    return ((line ?? y) - top) * pxPerPt;
+  };
+  const tops = input.levels.flatMap(level => {
+    const order = sectionDatumLevel(level.name.replace(/\s+[-–—]\s+.*$/, "")) ?? sectionDatumLevel(level.name);
+    const floor = order !== null && Number.isFinite(order) ? modelLevels.find(m => m.order === order) : undefined;
+    return floor ? [floor.elevation + levelY(level.at[1]) / pxPerFt] : [];
+  }).sort((a, b) => a - b);
+  let viewTop: number;
+  if (tops.length) viewTop = tops[Math.floor(tops.length / 2)];
+  else {
+    // No level line matched a floor: the lowest named area stands on the lowest floor.
+    let bottom = -1;
+    for (let i = pixels.length - 1; i >= 0 && bottom < 0; i--) if (pixels[i] >= 0) bottom = Math.floor(i / width);
+    const lowest = modelLevels.length ? Math.min(...modelLevels.map(m => m.elevation)) : 0;
+    viewTop = lowest + Math.max(0, bottom + 1) / pxPerFt;
+    warnings.push(`${at}: its level lines weren't matched to the model's floors, so its base is set on the lowest floor.`);
+  }
+
+  // The building's ends: the first and last columns with half a foot of named facade in them.
+  const counts = new Int32Array(width), sf = new Map<number, number>();
+  for (let i = 0; i < pixels.length; i++) if (pixels[i] >= 0) { counts[i % width]++; sf.set(pixels[i], (sf.get(pixels[i]) ?? 0) + 1); }
+  const enough = pxPerFt / 2;
+  let first = counts.findIndex(c => c >= enough), last = -1;
+  for (let x = width - 1; x >= 0; x--) if (counts[x] >= enough) { last = x; break; }
+  if (first < 0) return { elevation: null, warnings: [...warnings, `${at}: no facade areas could be named on it.`] };
+
+  const cellPx = Math.max(2, Math.round(pxPerFt / 2));
+  const { cells, cols, rows } = materialCells(pixels, width, height, cellPx);
+  const regionsNamed = (basis: string[]) => regions.filter(r => basis.includes(naming.basis[r.id]) && r.area >= minArea).length;
+  const elevation: FacadeElevation = {
+    title: input.title, facing: facing.facing, angled: facing.angled, source: { ...input.source, quote: input.title },
+    view: input.view, feetPerInch: input.feetPerInch,
+    width: round(width / pxPerFt), height: round(height / pxPerFt), top: round(viewTop),
+    building: [round(first / pxPerFt), round((last + 1) / pxPerFt)],
+    cell: round(cellPx / pxPerFt, 3), cols, rows, runs: encodeGrid(cells, cols, rows),
+    areas: [...sf].map(([index, count]) => ({ material: materials[index].id, sf: Math.round(count / pxPerFt ** 2) })).filter(a => a.sf > 0).sort((a, b) => b.sf - a.sf),
+    levels: input.levels.map(level => ({ name: level.name, elevation: level.elevation })),
+    named: { tags: regionsNamed(["tag"]), notes: regionsNamed(["note"]), hatch: regionsNamed(["hatch", "band"]), unnamed: regions.filter(r => !r.open && r.area >= minArea && naming.material[r.id] < 0).length },
+  };
+  return { elevation, warnings };
+}
+
+const round = (value: number, places = 2) => Math.round(value * 10 ** places) / 10 ** places;

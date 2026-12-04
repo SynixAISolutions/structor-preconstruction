@@ -8,6 +8,7 @@
 // it the outline is sized so the floor areas add up to the project's building area, and says so.
 // People can correct the outline and heights afterwards. Pure functions.
 
+import type { FacadeReading } from "./facade-materials";
 import { parseInches } from "./wall-assemblies";
 import { doorsFromSwings, swingArcs } from "./door-detection";
 import { floorOpenings } from "./floor-openings";
@@ -158,7 +159,8 @@ export function levelSpaces(level: Pick<SchematicLevel, "walls" | "doors" | "gla
  * `partitionTypes`: the wall types the partition type sheet lists (read by AI), to describe and check wall types.
  * `symbolTypes`: the symbols the drawings' legends define (lib/plan-symbols), which the levels' `symbols` are copies of.
  */
-export type SchematicModel = { levels: SchematicLevel[]; warnings: string[]; builtAt: string; partitionTypes?: PartitionType[]; partitionSheet?: string; floorFinishes?: FloorFinishNote[]; floorDetails?: FloorAssemblyDetail[]; symbolTypes?: SymbolType[] };
+/** `facade`: the outside walls' materials read from the exterior elevations (lib/facade-materials), kept through rebuilds. */
+export type SchematicModel = { levels: SchematicLevel[]; warnings: string[]; builtAt: string; partitionTypes?: PartitionType[]; partitionSheet?: string; floorFinishes?: FloorFinishNote[]; floorDetails?: FloorAssemblyDetail[]; symbolTypes?: SymbolType[]; facade?: FacadeReading };
 
 /** The sheet that schedules the partition (wall) types, by its title; null when the set has none. */
 export function partitionTypeSheet<T extends Pick<RegisterRow, "title" | "discipline">>(register: T[]): T | null {
@@ -680,6 +682,12 @@ export function longestWallOfType(level: SchematicLevel, type: string): number {
 }
 
 /** The partition types read again from their sheet (now with each type's layers), in place of those read at build. Walls keep their types. */
+/** The facade read from the exterior elevations, put on the model (or taken off with null). */
+export function setFacade(model: SchematicModel, facade: FacadeReading | null): SchematicModel {
+  const { facade: _old, ...rest } = model;
+  return facade ? { ...rest, facade } : rest;
+}
+
 export function setPartitionTypes(model: SchematicModel, partitionTypes: PartitionType[], partitionSheet: string): SchematicModel {
   if (!partitionTypes.length) throw new Error(`No wall types were read on ${partitionSheet}.`);
   return { ...model, partitionTypes, partitionSheet };

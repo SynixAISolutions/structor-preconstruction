@@ -1,0 +1,111 @@
+"use client";
+
+// Reads a project's facade from its exterior elevation sheets in the browser (Marcel, 4 Dec 2026, item 4): the AI finds
+// each sheet's elevation views and legend, then reads each view's level lines and material notes; the views are drawn and
+// split into areas by lib/facade-reading. About two AI readings per view (Haiku), a cent or two per sheet.
+
+import type { PDFPageProxy } from "pdfjs-dist";
+import { aiJob } from "./ai-more-client";
+import type { ElevationLegendRead, ElevationLevelRead, ElevationNoteRead, ElevationViewRead } from "./ai-jobs-more";
+import { exteriorElevationSheets, type FacadeElevation, type FacadeMaterial, type FacadeReading } from "./facade-materials";
+import { readElevationView } from "./facade-reading";
+import { viewTextTags } from "./facade-text-tags";
+import { pageTurn } from "./page-turns";
+import { vectorsFromOperators } from "./plan-vectors";
+import { drawingRegister, type StoredDocument } from "./project-files";
+import { openStoredPdf, readPageTextBoxes, renderStoredGray, renderStoredPage, renderStoredRegion } from "./project-files-client";
+import { feetPerInch, type SchematicModel } from "./schematic-model";
+
+type Box = [number, number, number, number];
+/** The most pixels a view is drawn at for reading (8 million: 2626's tallest elevation at 2 pixels a point is 7.9). */
+const MAX_PIXELS = 8_000_000;
+/** A view wider than this (width / height) is read by the AI in parts, so its notes stay legible. */
+const WIDE = 2.2;
+
+/** The pieces of a view the AI reads, as page fractions: the whole view, or overlapping parts of a wide one. */
+export function noteTiles(view: Box, page: { width: number; height: number }): Box[] {
+  const [x, y, w, h] = view, aspect = (w * page.width) / (h * page.height);
+  if (aspect <= WIDE) return [view];
+  const parts = Math.ceil(aspect / 1.8), overlap = .08 * w, width = (w + overlap * (parts - 1)) / parts;
+  return Array.from({ length: parts }, (_, i) => [x + i * (width - overlap), y, width, h] as Box);
+}
+
+/** A point read on a part of a view, as a fraction of the whole view. */
+const onView = (tile: Box, view: Box, [px, py]: [number, number]): [number, number] =>
+  [(tile[0] + px * tile[2] - view[0]) / view[2], (tile[1] + py * tile[3] - view[1]) / view[3]];
+
+/**
+ * The facade of the project's model from its exterior elevations. `model` gives the floors the views' level lines are
+ * matched to. Throws when no elevation sheet is uploaded; views that can't be read become warnings.
+ */
+export async function readFacade(args: { documents: StoredDocument[]; model: SchematicModel; signal?: AbortSignal; onProgress?: (text: string) => void }): Promise<FacadeReading> {
+  const register = drawingRegister(args.documents);
+  const sheets = exteriorElevationSheets(register);
+  if (!sheets.length) throw new Error("No exterior elevation sheets were found. Upload the architectural drawings with the exterior elevations in Project files.");
+  const modelLevels = args.model.levels.map(level => ({ order: level.order, elevation: level.elevation }));
+  const materials: FacadeMaterial[] = [], elevations: FacadeElevation[] = [], warnings: string[] = [];
+  let legend: ElevationLegendRead[] = [], cost = 0;
+  const ask = async <T>(job: string, input: unknown): Promise<T> => {
+    const read = await aiJob<T & { cost?: number }>(job, input, args.signal);
+    cost += typeof read.cost === "number" ? read.cost : 0;
+    return read;
+  };
+  for (const row of sheets) {
+    args.signal?.throwIfAborted();
+    args.onProgress?.(`Finding the elevations on ${row.sheet}…`);
+    let views: ElevationViewRead[];
+    try {
+      const { image } = await renderStoredPage(row.doc, row.page, 1800, true);
+      const read = await ask<{ views: ElevationViewRead[]; legend: ElevationLegendRead[] }>("elevation-views", { sheet: row.sheet, title: row.title, image });
+      views = read.views;
+      // One legend for the set: a sheet that repeats it adds nothing; a tag first seen here is added.
+      legend = [...legend, ...read.legend.filter(entry => !legend.some(known => known.tag && known.tag === entry.tag || known.name === entry.name))];
+    } catch (error) {
+      if (args.signal?.aborted) throw error;
+      warnings.push(`${row.sheet}: its elevation views could not be read.`);
+      continue;
+    }
+    if (!views.length) { warnings.push(`${row.sheet}: no exterior elevation views were found on it.`); continue; }
+    const pdfjs = await import("pdfjs-dist"), pdf = await openStoredPdf(row.doc), pdfPage: PDFPageProxy = await pdf.getPage(row.page);
+    const viewport = pdfPage.getViewport({ scale: 1 }), page = { width: viewport.width, height: viewport.height };
+    const operators = await pageTurn(() => pdfPage.getOperatorList(), true).catch(() => null);
+    const vectors = operators ? vectorsFromOperators(operators, pdfjs.OPS as unknown as Record<string, number>, viewport.transform) : null;
+    const strokes = vectors?.segments ?? [], fills = vectors?.fills ?? [];
+    pdfPage.cleanup();
+    const boxes = await pageTurn(() => readPageTextBoxes(row.doc, row.page), true).catch(() => []);
+    const sheetScale = views.map(v => feetPerInch(v.scale)).find(scale => scale) ?? null;
+    for (const v of views) {
+      args.signal?.throwIfAborted();
+      const scale = feetPerInch(v.scale) ?? sheetScale;
+      if (!scale) { warnings.push(`${row.sheet} ${v.title}: no printed scale was read, so it was left out.`); continue; }
+      // A little room round the AI's box, which is only approximate.
+      const pad = .01, view: Box = [Math.max(0, v.box[0] - pad), Math.max(0, v.box[1] - pad), 0, 0];
+      view[2] = Math.min(1, v.box[2] + pad) - view[0]; view[3] = Math.min(1, v.box[3] + pad) - view[1];
+      args.onProgress?.(`Reading the ${v.title.toLowerCase()} on ${row.sheet}…`);
+      try {
+        const notes: ElevationNoteRead[] = [], levels: ElevationLevelRead[] = [];
+        for (const tile of noteTiles(view, page)) {
+          const image = await renderStoredRegion(row.doc, row.page, tile, 2000, true);
+          const read = await ask<{ levels: ElevationLevelRead[]; notes: ElevationNoteRead[] }>("elevation-notes",
+            { sheet: row.sheet, title: v.title, image, tags: legend.map(entry => entry.tag).filter(Boolean) });
+          levels.push(...read.levels.map(level => ({ ...level, at: onView(tile, view, level.at) })));
+          notes.push(...read.notes.map(note => ({ ...note, points: note.points.map(point => onView(tile, view, point)) })));
+        }
+        const area = view[2] * page.width * view[3] * page.height, pxPerPt = Math.min(2, Math.sqrt(MAX_PIXELS / area));
+        const image = await renderStoredGray(row.doc, row.page, view, pxPerPt, true);
+        const read = readElevationView({
+          title: v.title, source: { documentId: row.doc.id, sheet: row.sheet, page: row.page }, view, feetPerInch: scale, page,
+          strokes, fills, image, pxPerPt, levels, notes, textTags: viewTextTags(boxes, view, legend), legend,
+        }, materials, modelLevels);
+        warnings.push(...read.warnings);
+        if (read.elevation) elevations.push(read.elevation);
+      } catch (error) {
+        if (args.signal?.aborted) throw error;
+        warnings.push(`${row.sheet} ${v.title}: it could not be read (${error instanceof Error ? error.message : "unknown error"}).`);
+      }
+    }
+  }
+  if (!elevations.length) throw new Error(warnings.length ? warnings.join(" ") : "No elevation could be read.");
+  // Every material stays in the list, read or not: the elevations' grids point into it by position.
+  return { elevations, materials, readAt: new Date().toISOString(), warnings, cost: Math.round(cost * 10000) / 10000 };
+}

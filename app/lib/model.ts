@@ -48,7 +48,9 @@ export const MODEL_VIEWS: { id: ModelView; screen: Screen; label: string; discip
   { id: "structural", screen: "model-structural", label: "Structural model", disciplines: ["structural"] },
   { id: "exterior", screen: "model-exterior", label: "Exterior model", disciplines: ["architectural"] },
 ];
-export const modelViewForScreen = (screen: Screen): ModelView | null => MODEL_VIEWS.find(v => v.screen === screen)?.id ?? null;
+/** What a 3D screen shows: one of the model views, or Site render (the building on the map; Marcel, 4 Dec 2026). */
+export type StudioView = ModelView | "site";
+export const modelViewForScreen = (screen: Screen): StudioView | null => screen === "model-site" ? "site" : MODEL_VIEWS.find(v => v.screen === screen)?.id ?? null;
 
 /** An assembly or material type, shared by every object made of it. */
 export type MaterialInfo = {
