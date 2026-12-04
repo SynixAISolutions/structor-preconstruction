@@ -74,6 +74,11 @@ export const blobRoot = (projectId: string) => `project-files/${projectId}`;
 export const indexPath = (projectId: string) => `${blobRoot(projectId)}/index.json`;
 export const sourcePath = (projectId: string, docId: string) => `${blobRoot(projectId)}/${docId}/source.pdf`;
 export const textPath = (projectId: string, docId: string, chunk: number) => `${blobRoot(projectId)}/${docId}/text-${chunk}.json`;
+/**
+ * A drawing set's pages laid out in blocks (lib/sheet-blocks), in the same chunks as its page text and beside it, for the
+ * read of every sheet. `version`: the layout rules they were made with (BLOCKS_VERSION); a new version is laid out again.
+ */
+export const blocksPath = (projectId: string, docId: string, chunk: number, version: number) => `${blobRoot(projectId)}/${docId}/blocks${version}-${chunk}.json`;
 /** Which stored copy a PDF's fingerprint points to (lib/project-files-store findCopy). */
 export const hashPath = (hash: string) => `file-hashes/${hash}.json`;
 export const isHash = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);

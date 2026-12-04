@@ -42,10 +42,13 @@ const job = EXTRA_JOBS["drawing-notes"];
 const input = job.parse({ pkg: { id: "demolition", name: "Demolition", code: "02 41 19" }, document: "Set Vol 1.pdf", existing: ["Demolish the 1926 wing in its entirety."], memory: "This contractor's memory: rules.\n- Demolition doesn't carry: Site Demo.",
   sheets: demo.map(n => ({ sheet: n.sheet, title: n.title, page: n.page, lines: n.lines })) });
 const [system, user] = job.messages(input);
-assert.match(system.content, /One line per distinct piece of work\. When the same work is noted on several sheets, write it once and cite each sheet/);
+// One line per note (30 Nov: on 2626 Drywall's 224 notes had become 14 lines); the bid form joins repeats itself.
+assert.match(system.content, /Write a line for every note that is this trade's work: one line per note/);
+assert.match(system.content, /The same note printed on several sheets is one line citing each sheet/);
+assert.doesNotMatch(system.content, /covers the same work, even in other words/, "a note isn't dropped because a similar line is already on the bid form");
 assert.match(system.content, /Never write work, a product or a value the notes don't state/);
 assert.match(user.content, /\[\[sheet AD-111 \| DEMOLITION PLAN - LEVEL 01\]\]\n- D\.62 DEMOLISH EXISTING SLAB\./, "Each sheet's notes, under its sheet");
-assert.match(user.content, /Already on this bid form \(don't write this work again\):\n- Demolish the 1926 wing/, "The lines already written");
+assert.match(user.content, /Already on this bid form \(this contractor's wording\):\n- Demolish the 1926 wing/, "The lines already written, for their wording");
 assert.match(user.content, /Demolition doesn't carry: Site Demo/, "The trade's memory");
 assert.throws(() => job.parse({ pkg: { id: "demolition", name: "Demolition" }, document: "x.pdf", sheets: [] }), /Send 1 to 25 sheets/);
 assert.throws(() => job.parse({ pkg: { id: "demolition", name: "Demolition" }, document: "x.pdf", sheets: Array.from({ length: 26 }, (_, i) => ({ sheet: `S${i}`, title: "", page: i + 1, lines: ["a"] })) }), /Send 1 to 25 sheets/);

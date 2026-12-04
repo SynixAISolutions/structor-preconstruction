@@ -1,8 +1,9 @@
 "use client";
 
 // Reading one trade's scope with the AI (Marcel, 15 Oct: from the project manual and the drawings): its
-// specification sections, merged into bid-form lines when the findings run long, then up to six of its
-// drawing sheets with their highlights, the quotes the AI read from a sheet's image checked on it with OCR.
+// specification sections, merged into bid-form lines when the findings run long, and the project's green-building
+// sections for its own part (Danial, 27 Nov), then up to six of its drawing sheets with their highlights, the quotes
+// the AI read from a sheet's image checked on it with OCR.
 // Shared by Write scopes with AI and the automatic run after an upload (lib/auto-scopes), so both read a
 // trade the same way.
 
@@ -21,7 +22,10 @@ import { findInSheetImage } from "./sheet-ocr";
 import { checkImageQuotes, pinFindings, type TextBox } from "./text-anchor";
 import { NO_COUNTS, type TradeCounts } from "./run-time-left";
 import { checkScheduleTags, dropBorrowedTags, isFinishSchedule, leaveOthersItems, type ReadPage, type ScheduleSheet, type TagOwner } from "./finish-schedule";
-import { lineCheckDrafts, planLineCheck, type CheckPage, type ExistingLine, type MemoryLine } from "./memory-check";
+import { lineCheckDrafts, linesLeft, otherPages, planLineCheck, type CheckPage, type ExistingLine, type LineCheckRequest, type MemoryLine } from "./memory-check";
+import { greenBrief, greenFor, greenNote } from "./green-sections";
+import { pageFurniture, paragraphBatches, specParagraphs } from "./spec-paragraphs";
+import { readSpecParagraphs } from "./spec-paragraphs-client";
 
 /** `counts` says how far the reading is in requests and sheets, for the automatic run's time left (lib/run-time-left). */
 export type TradeReadProgress = { note: string; done: number; total: number; counts: TradeCounts };
@@ -71,57 +75,106 @@ export async function readTradeScope(args: {
    */
   memoryLines?: MemoryLine[];
   /**
+   * Every page of the project's documents (lib/project-pages-client projectCheckPages): the memory lines the trade's own
+   * pages don't settle are looked for on the others. Without it they are looked for on the trade's pages only, as before.
+   */
+  projectPages?: () => Promise<CheckPage[]>;
+  /**
    * The trade's notes from the AI's read of every sheet (lib/drawing-notes tradeNotes) on the sheets it doesn't read whole:
    * written into bid-form lines from their text, each highlighted on the note it quotes.
    */
   notes?: TradeNote<StoredDocument>[];
   /** Sections the trade reads only for its part (lib/memory rememberedSections partial): its lines there are install lines (lib/part-scope). */
   partOnly?: string[];
+  /**
+   * The project's Division 01 green-building sections (lib/green-sections greenSections), read after the trade's own
+   * with greenBrief, so its bid form gets its own part of them (Drywall: recycled content of the board, low-VOC joint
+   * compound, sorting its scrap), each line citing its page and checked like the rest. A trade they ask nothing of
+   * writes nothing from them.
+   */
+  green?: VolumeSection[];
 }): Promise<ScopeRunResult> {
   const { pkg, sections: stored, sheets, signal, memory } = args;
+  const green = greenFor(args.green ?? [], stored);
   // Every specification page and drawing sheet the reading read, with its text, for checkTags.
   const readPages: ReadPage[] = [];
   // The same pages with where each is (its section, or its sheet), for the memory check.
   const checkPages: CheckPage[] = [];
   // Both halves report at once: "Reading part 3 of 46 · Reading drawing sheet 2 of 6".
-  const notes = { specification: stored.length ? "Loading section text…" : "", sheets: sheets.length ? "Reading drawing sheets…" : "" };
-  const counts: TradeCounts = { ...NO_COUNTS, specDone: !stored.length };
+  const notes = { specification: stored.length || green.length ? "Loading section text…" : "", sheets: sheets.length ? "Reading drawing sheets…" : "" };
+  const counts: TradeCounts = { ...NO_COUNTS, specDone: !stored.length && !green.length };
   const say = (half: keyof typeof notes, note: string) => { notes[half] = note; args.onProgress({ note: [notes.specification, notes.sheets].filter(Boolean).join(" · "), done: 0, total: 0, counts: { ...counts } }); };
   say("specification", notes.specification);
 
   async function readSpecification(): Promise<ScopeRunResult | null> {
-    let outcome: ScopeRunResult | null = null;
-    // One reading per volume, so every finding cites the file its words are in.
-    const volumes = await Promise.all([...Map.groupBy(stored, s => s.doc.id).values()].map(async group => {
+    let outcome: ScopeRunResult | null = null, greenRun: ScopeRunResult | null = null;
+    // One reading per volume, so every finding cites the file its words are in: the trade's own sections, then the
+    // green-building sections with their brief, for its own part of them (lib/green-sections). A section whose text has
+    // its numbered paragraphs is read paragraph by paragraph, every paragraph decided (lib/spec-paragraphs: the same
+    // requirements come out every run); one that hasn't (a scan without numbering) is read a few pages at a time, as before.
+    const inVolumes = (list: VolumeSection[], brief?: string) => Promise.all([...Map.groupBy(list, s => s.doc.id).values()].map(async group => {
       const doc = group[0].doc;
       const text = await readStoredText(doc, { first: Math.min(...group.map(s => s.first)), last: Math.max(...group.map(s => s.last)) });
       const sections: ManualSection[] = group.map(s => ({ section: s.section, title: s.title, firstPage: s.first, lastPage: s.last, pages: text.filter(p => p.page >= s.first && p.page <= s.last && p.text.trim()) })).filter(s => s.pages.length);
-      return { doc, sections, chunks: sections.reduce((n, s) => n + chunkPages(s.pages).length, 0) };
+      // The architect's and project's lines on every page of the volume, and each section's own header lines.
+      const furniture = pageFurniture(text.filter(p => p.text.trim()));
+      const split = sections.map(s => ({ s, paragraphs: specParagraphs(s.pages, new Set([...furniture, ...pageFurniture(s.pages)]), s.section) }));
+      const byParagraph = split.filter(x => x.paragraphs.length).map(x => ({ section: x.s.section, title: x.s.title, paragraphs: x.paragraphs }));
+      const asBefore = split.filter(x => !x.paragraphs.length).map(x => x.s);
+      const chunks = byParagraph.reduce((n, s) => n + paragraphBatches(s.paragraphs).length, 0) + asBefore.reduce((n, s) => n + chunkPages(s.pages).length, 0);
+      return { doc, sections, byParagraph, asBefore, chunks, brief };
     }));
+    const volumes = (await Promise.all([inVolumes(stored), inVolumes(green, greenBrief(pkg.name))])).flat();
     for (const { doc, sections } of volumes) for (const s of sections) for (const p of s.pages) {
       readPages.push({ document: doc.name, page: p.page, text: p.text });
       checkPages.push({ document: doc.name, page: p.page, text: p.text, where: s.section, sheet: null });
     }
-    const total = volumes.reduce((n, v) => n + v.chunks, 0);
+    let total = volumes.reduce((n, v) => n + v.chunks, 0);
     counts.parts = total;
-    let before = 0;
-    for (const { doc, sections, chunks } of volumes) {
+    let before = 0, asBeforeRun: ScopeRunResult | null = null;
+    const mergeInto = (run: ScopeRunResult | null, read: ScopeRunResult) => run ? mergeRuns(run, read) : read;
+    for (const { doc, sections, byParagraph, asBefore, chunks, brief } of volumes) {
       if (!sections.length || signal.aborted) continue;
-      const read = await extractTradeScope({ pkg, manual: { name: doc.name, pageCount: doc.pageCount }, sections, memory, signal, onProgress: done => { counts.partsDone = before + done; say("specification", `Reading part ${Math.min(before + done + 1, total)} of ${total}`); } });
-      before += chunks;
-      outcome = outcome ? mergeRuns(outcome, read) : read;
+      const progress = (done: number) => { counts.partsDone = before + done; say("specification", `Reading part ${Math.min(before + done + 1, total)} of ${total}`); };
+      // Asking again about paragraphs an answer left undecided adds requests: the part count follows.
+      const asked = byParagraph.reduce((n, s) => n + paragraphBatches(s.paragraphs).length, 0);
+      let again = 0;
+      if (byParagraph.length && !signal.aborted) {
+        const read = await readSpecParagraphs({ pkg, document: { name: doc.name, pages: doc.pageCount }, sections: byParagraph, brief, memory, signal, onProgress: (done, requests) => {
+          if (requests - asked > again) { total += requests - asked - again; again = requests - asked; counts.parts = total; }
+          progress(done);
+        } });
+        if (brief) greenRun = mergeInto(greenRun, read); else outcome = mergeInto(outcome, read);
+      }
+      if (asBefore.length && !signal.aborted) {
+        const read = await extractTradeScope({ pkg, manual: { name: doc.name, pageCount: doc.pageCount }, sections: asBefore, brief, memory, signal, onProgress: done => progress(asked + again + done) });
+        if (brief) greenRun = mergeInto(greenRun, read); else asBeforeRun = mergeInto(asBeforeRun, read);
+      }
+      before += chunks + again;
     }
-    // One finding per paragraph → one line per thing the subcontractor prices. Specification findings
-    // only: drawing findings are already one per item, and their highlights point at their keys.
-    if (outcome && outcome.input.drafts.length > 12 && !signal.aborted) {
+    // Findings read a few pages at a time are merged into bid-form lines, one line per thing the subcontractor prices.
+    // Lines read paragraph by paragraph already are (every paragraph decided, a line for each priced item), and
+    // drawing findings are one per item, their highlights pointing at their keys.
+    if (asBeforeRun && asBeforeRun.input.drafts.length > 12 && !signal.aborted) {
       say("specification", "Writing bid-form lines…");
       try {
-        const lines = await consolidateScope(pkg.name, outcome.input.drafts, signal, Object.fromEntries(stored.map(s => [s.section, s.title])), (done, asked) => { counts.lines = asked; counts.linesDone = done; });
-        outcome.input = { ...outcome.input, drafts: lines.drafts };
-        if (lines.merged) outcome.dropped.push({ what: `${lines.merged} paragraph findings`, reason: `Merged into ${lines.drafts.filter(d => d.kind === "scope").length} bid-form lines${lines.dropped ? `; ${lines.dropped} judged boilerplate` : ""}.` });
+        const lines = await consolidateScope(pkg.name, asBeforeRun.input.drafts, signal, Object.fromEntries(stored.map(s => [s.section, s.title])), (done, asked) => { counts.lines = asked; counts.linesDone = done; });
+        asBeforeRun.input = { ...asBeforeRun.input, drafts: lines.drafts };
+        if (lines.merged) asBeforeRun.dropped.push({ what: `${lines.merged} paragraph findings`, reason: `Merged into ${lines.drafts.filter(d => d.kind === "scope").length} bid-form lines${lines.dropped ? `; ${lines.dropped} judged boilerplate` : ""}.` });
       } catch (error) {
-        outcome.dropped.push({ what: "Bid-form lines", reason: `Could not merge findings (${error instanceof Error ? error.message : "AI error"}); every paragraph finding is listed.` });
+        asBeforeRun.dropped.push({ what: "Bid-form lines", reason: `Could not merge findings (${error instanceof Error ? error.message : "AI error"}); every paragraph finding is listed.` });
       }
+    }
+    if (asBeforeRun) outcome = mergeInto(outcome, asBeforeRun);
+    // The green lines join after the trade's own as written: their brief already asks for one line per requirement, the
+    // way Marcel's forms list them, so they aren't merged like paragraph findings (nine findings would become three
+    // lines). A line repeating one of the trade's own is joined to it on the bid form (lib/same-work). Nothing in them for
+    // this trade is no failure: a trade they ask nothing of writes nothing.
+    if (greenRun) {
+      const written = greenRun.input.drafts.length;
+      if (!written && !greenRun.failures.length) greenRun.input = { ...greenRun.input, error: undefined };
+      greenRun.dropped.push(greenNote(pkg.name, volumes.filter(v => v.brief).flatMap(v => v.sections), written, greenRun.failures.length));
+      outcome = outcome ? mergeRuns(outcome, greenRun) : greenRun;
     }
     counts.specDone = true;
     say("specification", "");
@@ -215,33 +268,55 @@ export async function readTradeScope(args: {
 
   /**
    * The contractor's lines for this trade (lib/memory-check), each the reading didn't write looked for on the pages it
-   * read: written where a page calls for it, with the page's words; the rest reported, never written.
+   * read, then each those pages didn't settle on the project's other pages (`projectPages`): written where a page calls
+   * for it, with the page's words; the rest reported, never written.
    */
   async function checkLines(outcome: ScopeRunResult): Promise<void> {
     const lines = args.memoryLines ?? [];
     if (!lines.length || (outcome.input.error && !outcome.input.drafts.length)) return;
-    const existing: ExistingLine[] = outcome.input.drafts.flatMap(d => d.kind === "scope" ? [{ text: `${d.title} ${d.detail}`, source: d.source, cites: d.citations.map(c => `${c.document}#${c.page}`) }] : []);
-    const plan = planLineCheck(lines, checkPages, existing);
-    let found = 0, failed = 0, leftToOthers = 0;
-    if (plan.requests.length) {
-      say("specification", "Checking your bid-form lines on this project…");
-      try {
-        const checked = await checkMemoryLines(pkg, plan.requests, signal, (done, total) => say("specification", `Checking your bid-form lines on this project: ${Math.min(done + 1, total)} of ${total}`));
-        const answered = lineCheckDrafts(checked.answers, pkg.id, existing);
-        // An item another trade carries here (toilet partitions on Whittier) is left to it (lib/finish-schedule).
-        const others = args.owners ? leaveOthersItems({ drafts: answered, pkg, reads: stored.map(s => s.section), owners: args.owners }) : { drafts: answered, dropped: [] };
-        const added = others.drafts;
-        found = added.length; failed = checked.failed; leftToOthers = others.dropped.length;
-        outcome.input = { ...outcome.input, drafts: [...outcome.input.drafts, ...added] };
-        outcome.dropped.push(...checked.dropped, ...others.dropped);
-      } catch (error) {
-        if (signal.aborted) return;
-        outcome.dropped.push({ what: "Your bid-form lines", reason: `Not checked on this project (${error instanceof Error ? error.message : "AI error"}).` });
-        return;
-      } finally { say("specification", ""); }
-    }
-    const notFound = lines.length - plan.covered - found - leftToOthers;
-    outcome.dropped.push({ what: "Your bid-form lines", reason: `${lines.length} lines from your bid forms and scope checklists checked against the pages read: ${plan.covered} already written, ${found} found and added with their quotes, ${leftToOthers ? `${leftToOthers} left to the trade that carries the item on this project, ` : ""}${notFound} not called for on these pages${plan.unplaced.length ? ` (${plan.unplaced.length} of them on no page at all)` : ""}${failed ? `; ${failed} check request(s) failed` : ""}.` });
+    const written = (): ExistingLine[] => outcome.input.drafts.flatMap(d => d.kind === "scope" ? [{ text: `${d.title} ${d.detail}`, source: d.source, cites: d.citations.map(c => `${c.document}#${c.page}`) }] : []);
+    const plan = planLineCheck(lines, checkPages, written());
+    const tally = { found: 0, elsewhere: 0, failed: 0, leftToOthers: 0 };
+    const answered = new Set<string>();
+    // One round: the lines found are added, except an item another trade carries here, which is left to it (toilet
+    // partitions on Whittier, lib/finish-schedule).
+    const check = async (requests: LineCheckRequest[], note: string): Promise<number> => {
+      if (!requests.length) return 0;
+      say("specification", `${note}…`);
+      const checked = await checkMemoryLines(pkg, requests, signal, (done, total) => say("specification", `${note}: ${Math.min(done + 1, total)} of ${total}`));
+      for (const answer of checked.answers) for (const f of answer.found) answered.add(f.line);
+      const drafts = lineCheckDrafts(checked.answers, pkg.id, written());
+      const others = args.owners ? leaveOthersItems({ drafts, pkg, reads: stored.map(s => s.section), owners: args.owners }) : { drafts, dropped: [] };
+      tally.failed += checked.failed; tally.leftToOthers += others.dropped.length;
+      // A run lists every file its findings cite (lib/extraction recordRun refuses the run otherwise: 2626, 1 Dec, a line
+      // citing a sheet of the civil set): a line from a page of the rest of the project brings its file in, with its page count.
+      const listed = new Set(outcome.input.documents.map(d => d.name));
+      const fileSize = new Map(requests.flatMap(r => r.pages).flatMap(p => p.documentPages ? [[p.document, p.documentPages] as const] : []));
+      const citable = others.drafts.filter(d => d.citations.every(c => listed.has(c.document) || fileSize.has(c.document)));
+      for (const d of others.drafts.filter(d => !citable.includes(d))) outcome.dropped.push({ what: (d.kind === "scope" ? d.title : "A finding").slice(0, 80), reason: "It cites a file this reading can't list, so it isn't on the bid form." });
+      const files = [...new Set(citable.flatMap(d => d.citations.map(c => c.document)))].filter(name => !listed.has(name)).map(name => ({ name, pages: fileSize.get(name)! }));
+      outcome.input = { ...outcome.input, documents: [...outcome.input.documents, ...files], drafts: [...outcome.input.drafts, ...citable] };
+      outcome.dropped.push(...checked.dropped, ...others.dropped);
+      return citable.length;
+    };
+    let wider = false, unplaced = plan.unplaced.length;
+    try {
+      tally.found = await check(plan.requests, "Checking your bid-form lines on this project");
+      // What the trade's own pages didn't settle, on the project's other pages: a section another package reads (2626's
+      // insulation went to Waterproofing), Division 01's green building, the sheets this trade wasn't given.
+      const left = linesLeft(lines, plan, answered);
+      if (left.length && args.projectPages && !signal.aborted) {
+        const elsewhere = planLineCheck(left, otherPages(await args.projectPages(), checkPages, pkg.code), written());
+        wider = true; unplaced = elsewhere.unplaced.length;
+        tally.elsewhere = await check(elsewhere.requests, "Looking for your bid-form lines on the rest of the project");
+      }
+    } catch (error) {
+      if (signal.aborted) return;
+      outcome.dropped.push({ what: "Your bid-form lines", reason: `Not checked on this project (${error instanceof Error ? error.message : "AI error"}).` });
+      return;
+    } finally { say("specification", ""); }
+    const notFound = Math.max(0, lines.length - plan.covered - tally.found - tally.elsewhere - tally.leftToOthers);
+    outcome.dropped.push({ what: "Your bid-form lines", reason: `${lines.length} lines from your bid forms and scope checklists checked against ${wider ? "this project's documents" : "the pages read"}: ${plan.covered} already written, ${tally.found} found on the pages this trade read and added with their quotes, ${wider ? `${tally.elsewhere} found elsewhere in the project and added, ` : ""}${tally.leftToOthers ? `${tally.leftToOthers} left to the trade that carries the item on this project, ` : ""}${notFound} not called for ${wider ? "in the project's documents" : "on these pages"}${unplaced ? ` (${unplaced} of them on no page at all)` : ""}${tally.failed ? `; ${tally.failed} check request(s) failed` : ""}.` });
   }
 
   /**
@@ -289,7 +364,7 @@ export async function readTradeScope(args: {
     return outcome ? mergeRuns(outcome, run) : run;
   }
 
-  const [specification, drawings] = await Promise.all([stored.length ? readSpecification() : null, sheets.length ? readSheets() : []]);
+  const [specification, drawings] = await Promise.all([stored.length || green.length ? readSpecification() : null, sheets.length ? readSheets() : []]);
   const outcome = await readNotes(drawings.reduce<ScopeRunResult | null>((run, drawn) => run ? mergeRuns(run, drawn) : drawn, specification));
   if (!outcome) throw new Error("This trade has no specification sections or drawing sheets to read.");
   if (!signal.aborted) await checkTags(outcome);

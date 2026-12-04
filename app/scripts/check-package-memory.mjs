@@ -84,9 +84,51 @@ assert.equal(plan, [
   "Trades this contractor buys, with the specification sections each carries (its own bid forms; follow this split over the general rules):",
   "- drywall: 06 16 00, 07 92 00",
   "- waterproofing air barrier and joint sealants: 07 27 26, 07 92 00",
+  "Sections its bid forms give to more than one trade, with how many forms give each trade the section (a section goes in one package: put it with the trade most forms give it to, unless what the section includes says otherwise):",
+  "- 07 92 00: drywall 1, waterproofing air barrier and joint sealants 1",
   "What trades carry or leave to others:",
   "- Doors, frames & hardware doesn't carry: Installation of doors, frames and hardware.",
-].join("\n"), "The package plan reads every trade's sections and what each leaves to others");
+].join("\n"), "The package plan reads every trade's sections, the sections two trades share, and what each leaves to others");
+// How many of the contractor's forms give a trade a section: one entry seen on three sheets, another on one, an estimator's own.
+const formsSplit = [
+  entry({ id: "dw-ins", text: "Drywall carries 07 21 00 Thermal Insulation.", section: "07 21 00", trades: drywallTags, source: { trade: "Drywall" }, events: ["import:hart:GWB:section:1", "import:tubman:GWB:section:4", "import:penn:GWB:section:2"] }),
+  entry({ id: "wp-ins", text: "Waterproofing carries 07 21 00 Thermal Insulation.", section: "07 21 00", trades: ["07 10 00"], source: { trade: "Waterproofing" }, events: ["import:jelleff:WP:section:3"] }),
+  entry({ id: "wp-own", origin: "estimator", text: "Waterproofing carries 07 27 26.", section: "07 27 26", trades: ["07 10 00"], source: { trade: "Waterproofing" } }),
+];
+assert.equal(M.formsBehind([formsSplit[0], formsSplit[1]]), 4, "Forms behind entries: the sheets their events name");
+assert.equal(M.formsBehind([formsSplit[2]]), 1, "An estimator's own entry counts as one");
+assert.deepEqual(M.planMemory(formsSplit, "p1").split("\n"), [
+  "Trades this contractor buys, with the specification sections each carries (its own bid forms; follow this split over the general rules):",
+  "- Drywall: 07 21 00 (3 forms)",
+  "- Waterproofing: 07 21 00, 07 27 26",
+  "Sections its bid forms give to more than one trade, with how many forms give each trade the section (a section goes in one package: put it with the trade most forms give it to, unless what the section includes says otherwise):",
+  "- 07 21 00: Drywall 3, Waterproofing 1",
+], "Each section with how many forms give it; a shared section with each trade's count, most first");
+assert.deepEqual(M.planMemory(M.leaveOutSheets(formsSplit, ["penn"]), "p1").split("\n").slice(1, 2), ["- Drywall: 07 21 00 (2 forms)"], "A project's own left-out sheet isn't counted among the forms");
+assert.deepEqual(M.leaveOutSheets(formsSplit, ["penn"])[0].events, ["import:hart:GWB:section:1", "import:tubman:GWB:section:4"], "Its events go from the entries that stay");
+// The plan reads the whole split; the read of every sheet a scan's share.
+const longSplit = Array.from({ length: 600 }, (_, i) => entry({ id: `r${i}`, kind: "rule", text: `Trade ${i % 40} doesn't carry: item number ${i} of a long list of exclusions.`, trades: [`trade ${i % 40}`] }));
+assert(M.planMemory(longSplit, "p1").length <= M.PACK_CHARS && M.planMemory(longSplit, "p1").endsWith("(more not shown: over the length limit)"), "By default, a scan's share");
+assert(M.planMemory(longSplit, "p1", M.PLAN_CHARS).length > 40_000 && !M.planMemory(longSplit, "p1", M.PLAN_CHARS).includes("more not shown"), "The package plan, all of it");
+const longJob = B.parseBidPackageJob({ sections: [{ section: "06 16 43", title: "Gypsum Sheathing" }], sheets: [], packages: [], memory: M.planMemory(longSplit, "p1", M.PLAN_CHARS) });
+assert(longJob.memory.length > 40_000 && B.bidPackageMessages(longJob)[1].content.includes("item number 599"), "The plan's request carries the whole split");
+assert.throws(() => B.parseBidPackageJob({ sections: [{ section: "06 16 43", title: "x" }], sheets: [], packages: [], memory: "x".repeat(M.PLAN_REQUEST_CHARS + 1) }), /too long/);
+// Each section with what it includes, from its own Summary article (lib/spec-paragraphs sectionSummary).
+const withIncludes = B.parseBidPackageJob({ sections: [
+  { section: "07 21 00", title: "Thermal Insulation", includes: "Board insulation at perimeter foundation wall; Batt insulation in exterior wall and ceiling construction" },
+  { section: "09 21 16", title: "Gypsum Board Assemblies", includes: "x".repeat(2000) },
+  { section: "09 22 16", title: "Non-Structural Metal Framing" },
+], sheets: [], packages: [] });
+const planText = B.bidPackageMessages(withIncludes);
+assert.match(planText[1].content, /Specification sections \(3; after the title, what each section includes\):\n07 21 00 Thermal Insulation \| includes: Board insulation at perimeter foundation wall; Batt insulation in exterior wall and ceiling construction\n/, "A section's includes follow its title");
+assert.match(planText[1].content, /\n09 22 16 Non-Structural Metal Framing\n|\n09 22 16 Non-Structural Metal Framing$/, "A section without a Summary goes by its title");
+assert(withIncludes.sections[1].includes.length <= 340, "A section's includes are capped");
+assert.match(planText[0].content, /Place a section by what it includes, not by its title alone/, "The plan is told to use them");
+const plainJob = { sections: [{ section: "06 16 43", title: "Gypsum Sheathing" }], sheets: [], packages: [] };
+assert.equal(B.bidPackageMessages(B.parseBidPackageJob(plainJob))[1].content.includes("what each section includes"), false, "Without includes the list reads as before");
+assert.equal(B.parseBidPackageJob({ ...plainJob, effort: "high" }).effort, "high");
+assert.throws(() => B.parseBidPackageJob({ ...plainJob, effort: "max" }), /Choose the plan's effort: low, medium, high/);
+assert.equal(B.PLAN_EFFORT, "low", "The plan thinks at low effort unless the request asks otherwise (medium measured no better on 2626, and slower)");
 assert.equal(M.planMemory([entry({ text: "x", section: "06 16 00", trades: drywallTags, source: { trade: "Drywall" } })], "p1").split("\n")[1], "- Drywall: 06 16 00", "The trade's own name when the entry carries it");
 assert.equal(M.planMemory([], "p1"), "");
 const job = { sections: [{ section: "06 16 43", title: "Gypsum Sheathing" }], sheets: [], packages: [] };

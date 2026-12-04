@@ -394,6 +394,41 @@ export function readPageTextBoxes(doc: StoredDocument, pageNumber: number): Prom
   return textBoxes.get(key)!;
 }
 
+/**
+ * A stored page's text boxes and its width over its height as rendered, for laying the sheet out in blocks
+ * (lib/sheet-blocks). The boxes come from the browser's kept copy when there is one; the page is opened for its size.
+ */
+export async function readPageLayout(doc: StoredDocument, pageNumber: number): Promise<{ boxes: TextBox[]; aspect: number }> {
+  const page = await (await openStoredPdf(doc)).getPage(pageNumber);
+  try {
+    const viewport = page.getViewport({ scale: 1 });
+    const kept = await keptPageWords<TextBox>(pageWordsKey(doc.id, pageNumber));
+    const boxes = kept ?? pageTextBoxes((await page.getTextContent()).items, viewport);
+    if (!kept) void keepPageWords(pageWordsKey(doc.id, pageNumber), boxes);
+    return { boxes, aspect: viewport.width / viewport.height };
+  } finally {
+    page.cleanup();
+  }
+}
+
+/** A drawing set's pages already laid out in blocks (app/api/project-files/blocks), by page; pages not laid out yet are missing. */
+export async function readStoredBlocks(doc: StoredDocument): Promise<Map<number, string>> {
+  const at = textSource(doc);
+  const chunks = await Promise.all(Array.from({ length: Math.max(1, Math.ceil(doc.pageCount / doc.textChunk)) }, (_, n) =>
+    api<PageText[]>(`/api/project-files/blocks?project=${at.projectId}&doc=${at.docId}&chunk=${n}`).catch(() => [] as PageText[])));
+  return new Map(chunks.flat().map(p => [p.page, p.text]));
+}
+
+/** Pages laid out in this browser, saved for everyone: 25 pages a request, well under a request's size even for dense sheets. */
+export async function saveStoredBlocks(doc: StoredDocument, pages: PageText[]): Promise<void> {
+  const at = textSource(doc);
+  const byChunk = new Map<number, PageText[]>();
+  for (const p of pages) { const n = chunkFor(p.page, doc.textChunk); byChunk.set(n, [...(byChunk.get(n) ?? []), p]); }
+  for (const [chunk, list] of byChunk) for (let i = 0; i < list.length; i += 25) {
+    await api("/api/project-files/blocks", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: at.projectId, docId: at.docId, chunk, pages: list.slice(i, i + 25) }) });
+  }
+}
+
 const renders = new Map<string, Promise<{ image: string; aspect: number }>>();
 /** Page renders kept for the viewer and the AI, newest last: each is a JPEG of up to a few megabytes. */
 const RENDERS_KEPT = 16;

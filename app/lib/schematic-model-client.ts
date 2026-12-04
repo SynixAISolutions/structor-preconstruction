@@ -17,6 +17,8 @@ import { openStoredPdf, readPageTextBoxes, readStoredText, renderStoredPage, ren
 import { pageTurn } from "./page-turns";
 import type { Project } from "./projects";
 import { vectorsFromOperators, type Point } from "./plan-vectors";
+import { mergeLegends, sheetSymbols, storedSymbolTypes, type LegendSymbol } from "./plan-symbols";
+import { readSymbolLegends } from "./plan-symbols-client";
 import { drawingLengthFeet, drawingTextRuns } from "./drawing-dimensions";
 import { isFinishSchedule } from "./finish-schedule";
 import { printedFloorFinishes, printedSlabNotes, slabNoteArea, slabNoteLevel, type FloorAssemblyDetail, type FloorFinishNote } from "./schematic-floor-details";
@@ -227,6 +229,8 @@ export async function buildSchematicModel(args: { documents: StoredDocument[]; p
   const scales = plansRead.filter(o => o.scale && !o.borrowed);
   if (new Set(scales.map(o => o.scale)).size > 1) warnings.push(`The floor plans read different scales (${scales.map(o => `${o.row.sheet} ${o.scale} ft per inch`).join(", ")}); check them on the sheets.`);
   const partitionTypes = await readModelWallTypes(register, warnings, args.signal, args.onProgress);
+  // The symbols the legends define, found on each plan as its doors are (Danial, 27 Nov: "show these symbols on the 3D model too").
+  let symbolLegend = await readSymbolLegends(register, warnings, args.signal, args.onProgress);
   const floorSheets = register.filter(floorAssemblySheet);
   const slabPlans = register.filter(row => row.discipline === "Structural" && structuralFloorLevels(row.title).length);
   const floorSheetKeys = new Set(floorSheets.map(row => row.sheet.toUpperCase().replace(/[^A-Z0-9]/g, "")));
@@ -238,12 +242,13 @@ export async function buildSchematicModel(args: { documents: StoredDocument[]; p
     else if (!scale) warnings.push(`${row.sheet}: no printed scale was read; ${sized.sizing.toLowerCase()}.`);
     args.onProgress?.(`Finding the walls on ${row.sheet}…`);
     const found = row.view && viewGeometry.get(row.view) || await planVectorWalls(row.doc, row.page, row.sheet, sized.frame, reading.outline,
-      { scaled: !!scale, printedScale: !borrowed && !!scale, alignAreas: splitLevels.has(level), alignStack, readSlabGrid: slabPlans.length > 0, view: row.view, partitionTypes, floorSheetKeys, signal: args.signal, onProgress: args.onProgress })
+      { scaled: !!scale, printedScale: !borrowed && !!scale, alignAreas: splitLevels.has(level), alignStack, readSlabGrid: slabPlans.length > 0, view: row.view, partitionTypes, floorSheetKeys, symbolLegend, signal: args.signal, onProgress: args.onProgress })
       .catch(error => {
         if (args.signal?.aborted) throw error;
-        return { walls: [], doors: [], glazing: [], partitions: [], columns: [], openings: [], flights: { arriving: [], rising: [] } as LevelFlights, rooms: [], floorReferences: [] as FloorDetailReference[], note: "The sheet's lines could not be read for walls.", tagWarning: "", registration: null, grid: [] };
+        return { walls: [], doors: [], glazing: [], partitions: [], columns: [], openings: [], flights: { arriving: [], rising: [] } as LevelFlights, rooms: [], floorReferences: [] as FloorDetailReference[], note: "The sheet's lines could not be read for walls.", tagWarning: "", registration: null, grid: [], symbols: [], symbolLegend: [] as LegendSymbol[] };
       });
     if (row.view) viewGeometry.set(row.view, found);
+    symbolLegend = mergeLegends(symbolLegend, found.symbolLegend);
     if (!found.walls.length) warnings.push(`${row.sheet}: ${found.note}`);
     if (found.tagWarning) warnings.push(`${row.sheet}: ${found.tagWarning}`);
     const area: ReadFloorPlan = {
@@ -257,7 +262,7 @@ export async function buildSchematicModel(args: { documents: StoredDocument[]; p
         vertical: heights.vertical.get(level), outline: sized.outline, rooms: found.rooms.length ? found.rooms : sized.rooms,
         source: sourceOfPlan(row), sizing: sized.sizing, frame: sized.frame, floorReferences: found.floorReferences,
         walls: found.walls, wallNote: found.note, doors: found.doors, glazing: found.glazing, partitions: found.partitions,
-        columns: found.columns, openings: level === plansRead[0].level ? [] : found.openings,
+        columns: found.columns, openings: level === plansRead[0].level ? [] : found.openings, symbols: found.symbols,
       },
     };
     const other = areasOf.get(level);
@@ -400,7 +405,8 @@ export async function buildSchematicModel(args: { documents: StoredDocument[]; p
   const sheets = new Set(partitionTypes.map(type => type.source?.sheet).filter(Boolean));
   const partitionSheet = sheets.size === 1 ? [...sheets][0] : undefined;
   return { levels, warnings, builtAt: new Date().toISOString(), ...(floorFinishes.length ? { floorFinishes } : {}),
-    ...(partitionTypes.length ? { partitionTypes, partitionSheet } : {}), ...(floorDetails.length ? { floorDetails } : {}) };
+    ...(partitionTypes.length ? { partitionTypes, partitionSheet } : {}), ...(floorDetails.length ? { floorDetails } : {}),
+    ...(symbolLegend.length ? { symbolTypes: storedSymbolTypes(symbolLegend) } : {}) };
 }
 
 /**
@@ -564,8 +570,8 @@ async function readPartitionTypes(doc: StoredDocument, pageNumber: number, sheet
  * plan (3 at a time), placed through the plan's own tag ovals and leaders (lib/tag-placement).
  */
 async function planVectorWalls(doc: StoredDocument, pageNumber: number, sheetName: string, frame: { widthFeet: number; heightFeet: number }, outline: Point[],
-  { scaled, printedScale, alignAreas, alignStack, readSlabGrid, view, partitionTypes, floorSheetKeys, signal, onProgress }: {
-    scaled: boolean; printedScale: boolean; alignAreas: boolean; alignStack: boolean; readSlabGrid: boolean; view?: PlanView; partitionTypes: PartitionType[]; floorSheetKeys: ReadonlySet<string>; signal?: AbortSignal; onProgress?: (text: string) => void;
+  { scaled, printedScale, alignAreas, alignStack, readSlabGrid, view, partitionTypes, floorSheetKeys, symbolLegend, signal, onProgress }: {
+    scaled: boolean; printedScale: boolean; alignAreas: boolean; alignStack: boolean; readSlabGrid: boolean; view?: PlanView; partitionTypes: PartitionType[]; floorSheetKeys: ReadonlySet<string>; symbolLegend: LegendSymbol[]; signal?: AbortSignal; onProgress?: (text: string) => void;
   }) {
   const [pdfjs, pdf] = await Promise.all([import("pdfjs-dist"), openStoredPdf(doc)]);
   const page = await pdf.getPage(pageNumber);
@@ -575,7 +581,8 @@ async function planVectorWalls(doc: StoredDocument, pageNumber: number, sheetNam
   const segments = view ? drawing.segments.filter(line => inView(line.a) && inView(line.b)) : drawing.segments;
   const curves = view ? drawing.curves.filter(line => [line.from, line.to, line.c1, line.c2].every(inView)) : drawing.curves;
   const fills = view ? drawing.fills.filter(fill => fill.every(inView)) : drawing.fills;
-  const printed = printedScale || partitionTypes.length || floorSheetKeys.size ? await pageTurn((): Promise<{ items: Parameters<typeof printedDoorTags>[0] }> => page.getTextContent(), true).catch(() => null) : null;
+  // Every plan's words are read now: the symbols' letters, and a legend printed on the plan itself, are found in them (lib/plan-symbols).
+  const printed = await pageTurn((): Promise<{ items: Parameters<typeof printedDoorTags>[0] }> => page.getTextContent(), true).catch(() => null);
   signal?.throwIfAborted();
   const text = printed && (alignAreas || alignStack || readSlabGrid) ? drawingTextRuns(printed.items, viewport).filter(run => inView(run.a) && inView(run.b)) : null;
   const registration = alignAreas && text ? planRegistration(segments, text, frame.widthFeet * 72 / viewport.width) : null;
@@ -591,7 +598,8 @@ async function planVectorWalls(doc: StoredDocument, pageNumber: number, sheetNam
     .filter(box => !view || containsPlanPoint([box.x, box.y], view.box)) : [];
   const floorReferences = printedFloorDetailReferences(sourceBoxes, { width: sheet.widthPt, height: sheet.heightPt }, floorSheetKeys)
     .map(ref => ({ ...ref, at: [ref.at[0] * frame.widthFeet, ref.at[1] * frame.heightFeet] as Point }));
-  if (!walls.walls.length) return { ...walls, doors, glazing, partitions, columns, openings, flights, floorReferences, rooms: [] as SchematicRoom[], tagWarning: "", registration, grid };
+  const { symbols, legend: sheetLegend } = sheetSymbols(symbolLegend, { drawing: { segments, curves, fills }, boxes: sourceBoxes, page: sheet, frame, outline, source: { documentId: doc.id, sheet: sheetName, page: pageNumber } });
+  if (!walls.walls.length) return { ...walls, doors, glazing, partitions, columns, openings, flights, floorReferences, rooms: [] as SchematicRoom[], tagWarning: "", registration, grid, symbols, symbolLegend: sheetLegend };
   const tiles = tagTiles(sheet, frame, outline).flatMap(tile => {
     const crop = view ? clipPlanBox(tile, view.box) : tile;
     return crop ? [crop] : [];
@@ -649,7 +657,7 @@ async function planVectorWalls(doc: StoredDocument, pageNumber: number, sheetNam
   const verifiedDoors = addTaggedDoorOpenings(tagged.doors, verifiedWalls, printedTags);
   // Room tags read on the tiles are sharper than the whole-sheet reading's; the level keeps those when there are any.
   const rooms: SchematicRoom[] = tagged.tags.filter(t => t.kind === "room").map(t => ({ name: t.name ?? "", number: t.text, at: t.at }));
-  return { note: walls.note, walls: typeWallContinuations(verifiedWalls, verifiedDoors), doors: verifiedDoors, glazing: reviewedGlazing, partitions: reviewedPartitions, columns, openings, flights, rooms, floorReferences, registration, grid, tagWarning: failed ? `${failed} of ${tiles.length} parts of the plan could not be read for door and wall tags; some doors and walls have no number or type.` : "" };
+  return { note: walls.note, walls: typeWallContinuations(verifiedWalls, verifiedDoors), doors: verifiedDoors, glazing: reviewedGlazing, partitions: reviewedPartitions, columns, openings, flights, rooms, floorReferences, registration, grid, symbols, symbolLegend: sheetLegend, tagWarning: failed ?`${failed} of ${tiles.length} parts of the plan could not be read for door and wall tags; some doors and walls have no number or type.` : "" };
 }
 
 /** The open project's schematic model under "schematic-model"; `run` applies a correction (moveOutlinePoint, setLevelHeight) or a rebuild and returns null or the error. */

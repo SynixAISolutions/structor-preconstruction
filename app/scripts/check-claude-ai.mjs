@@ -152,8 +152,10 @@ assert.deepEqual(P.sheetsForTrade(sheetList, { code: "08 11 13" }).map(r => r.sh
 
 // ── The AI finds each package on the drawings ──
 const batches = H.referenceBatches([{ text: "a".repeat(30_000) }, { text: "b".repeat(30_000) }, { text: "c" }, { text: "d" }, { text: "e" }, { text: "f" }, { text: "g".repeat(50_000) }]);
-assert.deepEqual(batches.map(b => b.length), [1, 4, 2], "At most four sheets and 48,000 characters a request");
-assert.equal(batches[2][1].text.length, 40_000, "A very long sheet is cut");
+// One sheet a request since 30 Nov (Danial: "focus completely on that one sheet"); the four-sheet batching still holds when asked for.
+assert.deepEqual(batches.map(b => b.length), [1, 1, 1, 1, 1, 1, 1], "One sheet a request");
+assert.equal(batches[6][0].text.length, 40_000, "A very long sheet is cut");
+assert.deepEqual(H.referenceBatches([{ text: "a".repeat(30_000) }, { text: "b".repeat(30_000) }, { text: "c" }, { text: "d" }, { text: "e" }, { text: "f" }, { text: "g".repeat(50_000) }], { ...H.SHEET_REFERENCE_LIMITS, sheets: 4 }).map(b => b.length), [1, 4, 2], "At most four sheets and 48,000 characters when asked for four");
 const sheetJob = H.parseSheetReferenceJob({
   packages: [{ id: "drywall", name: "Drywall", code: "09 29 00", sections: ["09 21 16 Gypsum Board Assemblies"] }, { id: "doors", name: "Doors", code: "08 11 13", sections: [] }],
   sheets: [{ sheet: "A8.1", title: "PARTITION TYPES", discipline: "Architectural", text: "PARTITION TYPES\n5/8\" TYPE X GYPSUM BOARD EACH SIDE OF 3-5/8\" METAL STUDS TO DECK\nPROVIDE ACOUSTICAL SEALANT AT HEAD AND SILL\nDOOR TYPE A: HOLLOW METAL" }, { sheet: "A9.1", title: "BLANK", discipline: "", text: "  " }],
@@ -190,7 +192,7 @@ assert.equal(K.costOf("claude-opus-5-5", { input: 1_000_000, output: 100_000 }),
 assert.equal(K.costOf("claude-sonnet-5-5", { input: 1_000_000, output: 100_000 }), 3);
 assert.equal(K.costOf("deepseek-flash", { input: 1, output: 1 }), null, "DeepSeek's cost isn't tracked");
 assert.ok(Math.abs(K.costOf("claude-opus-5-5", { input: 0, output: 0, cacheWrite: 1_000_000, cacheRead: 1_000_000 }) - 5.2) < 1e-9, "Opus: cache writes at 1.25x, reads at 0.05x");
-assert.ok(Math.abs(K.costOf("claude-haiku-5-5", { input: 0, output: 0, cacheWrite: 1_000_000, cacheRead: 1_000_000 }) - 0.135) < 1e-9, "Haiku: cache writes at 1.25x, reads at 0.1x");
+assert.ok(Math.abs(K.costOf("claude-haiku-5-5", { input: 0, output: 0, cacheWrite: 40_000, cacheRead: 50_000 }) - 0.0055) < 1e-12, "Haiku: cache writes at 1.25x, reads at 0.1x (a prompt of 100K tokens or fewer; past that the long-prompt rate, scripts/check-scope-agent)");
 const est = K.estimateCost("claude-opus-5-5", { requests: 40, chars: 1_400_000 });
 assert.ok(est > 3 && est < 4, `205 drawing sheets' text in 40 requests is a few dollars (${est})`);
 assert.equal(K.estimateCost("claude-opus-5-5", { requests: 0, chars: 0 }), 0);
@@ -198,24 +200,21 @@ assert.equal(K.estimateCost("deepseek-flash", { requests: 3, chars: 100 }), null
 assert.deepEqual([K.dollars(0.004), K.dollars(0.426), K.dollars(3.456), K.dollars(23.6)], ["under $0.01", "$0.43", "$3.46", "$24"]);
 
 
-// ── An upload under $2 is read in full by itself ──
+// ── What a reading costs: every upload is read in full (Danial, 27 Nov: no limit), and the estimate is kept ──
 const fourFiles = [
   { sections: [{ first: 1, last: 8 }], sheets: [{}] },            // Tile: 8 manual pages, 1 sheet
   { sections: [{ first: 9, last: 14 }, { first: 15, last: 16 }], sheets: [{}] }, // Drywall: 8 pages in two sections, 1 sheet
 ];
 assert.deepEqual(A.readingWork(fourFiles), { requests: 6, chars: 16 * 3_500 + 2 * 4_000, images: 2 }, "A request per five pages of each trade, one per sheet");
 const small = K.estimateCost("claude-opus-5-5", A.readingWork(fourFiles)) + K.estimateCost("claude-opus-5-5", H.referenceWork([{ text: "x".repeat(8_000) }, { text: "y".repeat(9_000) }], [{ name: "Tile", sections: ["09 30 13 Tiling"] }]));
-assert.ok(small < K.AUTO_READ_UNDER, `Two drawings and two sections read by themselves (${small})`);
+assert.ok(small < 2, `Two drawings and two sections cost a little (${small})`);
 const big = K.estimateCost("claude-opus-5-5", A.readingWork([{ sections: [{ first: 1, last: 1084 }], sheets: Array(120).fill({}) }]));
-assert.ok(big > 20, `Project 1's manual and drawings wait for the estimator (${big})`);
+assert.ok(big > 20, `Project 1's manual and drawings cost more, and are read all the same (${big})`);
 assert.deepEqual(H.referenceWork([{ text: "  " }, { text: "A".repeat(50) }], [{ name: "Tile", sections: [] }]), { requests: 1, chars: 50 + 24 }, "Sheets without text aren't counted");
 assert.equal(A.runSummary({ trades: [], added: 0, duplicates: 0, newTrades: ["Tile"], scopesLater: true, fullCost: 31.2 }), "Bid packages set; reading every trade would cost about $31, so it waits for you: choose Read every trade in Project files, or pick trades in Write scopes with AI · 1 new bid package");
-// Read every trade (19 Nov): Whittier's drawings and two manuals were estimated at $3.69, so the run set the packages only;
-// the estimator's go-ahead reads them all, also when the run picks up again after a closed tab.
-assert.equal(A.waitsForGoAhead(3.69), true, "$2 or more waits for the estimator");
-assert.equal(A.waitsForGoAhead(1.99), false);
-assert.equal(A.waitsForGoAhead(undefined), false, "DeepSeek, or Claude with CLAUDE_AUTO_SCOPES on: no estimate, no wait");
-assert.equal(A.waitsForGoAhead(3.69, true), false, "Read every trade reads them all");
+// Read every trade (19 Nov): a run saved while the old under-$2 rule held set the packages only; the estimator's go-ahead
+// still reads them all. No new run waits (27 Nov).
+assert.equal("waitsForGoAhead" in A, false, "the under-$2 rule is gone");
 assert.equal(A.canReadEveryTrade({ status: "done", scopesLater: true }), true);
 assert.equal(A.canReadEveryTrade({ status: "running", scopesLater: true }), false, "Not while it runs");
 assert.equal(A.canReadEveryTrade({ status: "done", scopesLater: false }), false, "A run that read its trades has nothing waiting");

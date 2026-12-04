@@ -73,9 +73,11 @@ function reviewLevel(level: SchematicLevel, below?: SchematicLevel) {
   const partitions = holdDetached(level.partitions, supported);
   const columns = holdDetached(level.columns, column => nearFloor(column.at, bounds) || onAnchoredRun(column.at));
   const stairs = holdDetached(level.stairs, stair => stair.flights.some(flight => touchesFloor(flight, stairBounds) || supported(flight)));
+  // A symbol found off the floor (a legend or note beside the plan) stays off the model, like a detached trace.
+  const symbols = holdDetached(level.symbols, symbol => nearFloor(symbol.at, bounds));
   if (walls === level.walls && doors === level.doors && glazing === level.glazing &&
-      partitions === level.partitions && columns === level.columns && stairs === level.stairs) return level;
-  return { ...level, walls, doors, glazing, partitions, columns, stairs };
+      partitions === level.partitions && columns === level.columns && stairs === level.stairs && symbols === level.symbols) return level;
+  return { ...level, walls, doors, glazing, partitions, columns, stairs, symbols };
 }
 
 /** Apply the same placement check to new conversions and older models opened in the viewer. */

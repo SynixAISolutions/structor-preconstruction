@@ -13,6 +13,7 @@ import { addPage, DrawingFlipRuleError, type DrawingFlipState } from "./drawing-
 import { addPackage, type Procurement } from "./procurement";
 import { drawingRegister, specificationSections, type StoredDocument } from "./project-files";
 import { readStoredText, storedDocuments, uploadsSettleIn, useProjectDocuments } from "./project-files-client";
+import { projectCheckPages, SEARCH_REST_OF_PROJECT } from "./project-pages-client";
 import { readersBySection, sectionOwners, sectionsByTrade, sheetsByTrade, tradesToAdd } from "./project-scopes";
 import { applyBidPackagePlan } from "./bid-package-ai";
 import { planBidPackages } from "./bid-package-client";
@@ -26,15 +27,17 @@ import { AI_REQUESTS_AT_ONCE, aiTimes } from "./ai-pool";
 import { OCR_WORKERS, ocrWork } from "./sheet-ocr";
 import { blendPace, checkShare, FIRST_PACE, measurePace, secondsLeft, steadyLeft, tradesLeft, type Pace, type TradeLeft } from "./run-time-left";
 import { readTradeScope } from "./scope-reading";
-import { leftOut, planMemory, rememberedSections, tradeMemory } from "./memory";
+import { leftOut, planMemory, PLAN_CHARS, rememberedSections, tradeMemory } from "./memory";
 import { borrowedTags, tagFamilies } from "./finish-schedule";
 import { memoryForScan } from "./memory-client";
 import { tradeLines } from "./memory-check";
 import { readDraft, writeDraft } from "./use-local-draft";
 import { writeGeneralScope } from "./general-scope-client";
+import { addRunRepeats, flagPossibleRepeats } from "./possible-repeats-client";
+import { learnFromRun } from "./lessons-client";
 import { DRAFT_CHANGED, sharedMode, sharedReady, syncProject, useSharedStatus } from "./shared-sync";
 import { acquireClaim, CLAIM_KEY, claimMine, NO_CLAIM, type ReadingClaim } from "./reading-claim";
-import { addedSince, biggestFirst, canReadEveryTrade, changedSince, filesToCompare, heldElsewhere, MAX_SAVED_RUNS, NO_RUNS, onlyChanged, readingWork, runTarget, runToUpdate, stillToRead, tradesToRead, waitsForGoAhead, type AutoRun, type AutoTrade, type SavedRuns, type TradeToRead } from "./auto-scope-plan";
+import { addedSince, biggestFirst, canReadEveryTrade, changedSince, filesToCompare, heldElsewhere, MAX_SAVED_RUNS, NO_RUNS, onlyChanged, readingWork, runTarget, runToUpdate, stillToRead, tradesToRead, type AutoRun, type AutoTrade, type SavedRuns, type TradeToRead } from "./auto-scope-plan";
 import { sampleProcurement } from "./data/procurement";
 import { sampleExtraction } from "./data/extraction";
 import { sampleDrawingFlip } from "./data/drawing-flip";
@@ -280,7 +283,7 @@ async function start(projectId: string, documents: StoredDocument[], target: { k
     if (prior) setupFrom = Date.now();
     emit({ run: { id: "", projectId, key: target.key, documents: target.documents.map(d => d.name), status: "running", startedAt: at(), finishedAt: null, newTrades: [], trades: [], added: 0, duplicates: 0, update } });
     try {
-      const plan = await planBidPackages(documents, procurement.packages, controller.signal, planMemory(memory.entries, projectId));
+      const plan = await planBidPackages(documents, procurement.packages, controller.signal, planMemory(memory.entries, projectId, PLAN_CHARS));
       // The latest copy: the team may have changed the packages while the AI read.
       const applied = applyBidPackagePlan(readDraft<Procurement>(projectId, "procurement", sampleProcurement), plan);
       procurement = applied.procurement; newTrades = applied.added;
@@ -299,10 +302,9 @@ async function start(projectId: string, documents: StoredDocument[], target: { k
   // (lib/sheet-text-ocr, free, about a minute a sheet), while the trades are read (Danial, 28 Oct: "Make it automatic").
   const ocr = ocrScannedSheets(storedDocuments(projectId) ?? documents).catch(() => {});
 
-  // 2. Every trade with sections or sheets, skipping those a stopped run already finished. With Claude, the upload is
-  // read in full only when that costs under $2 (Danial, 28 Oct: "be smart with how we use this limited credits";
-  // "Yes, under $2"), like Wyre reading a small set: two drawings and two specification sections. A larger set waits
-  // for the estimator to pick trades in Write scopes.
+  // 2. Every trade with sections or sheets, skipping those a stopped run already finished. Every upload is read in full,
+  // whatever it costs (Danial, 27 Nov: "Remove that rule. It's supposed to read each and every single thing. There's no
+  // limit."; until then only an upload estimated under $2 was). The estimate stays in the run's record.
   const reader = await aiReader().catch(() => null);
   const split = rememberedSections(memory.entries, procurement.packages, projectId, specificationSections(documents).map(s => s.section));
   // A trade's approved exclusions can hand its drawing sheets to the trade that carries the work (site demolition to Earthwork).
@@ -321,8 +323,8 @@ async function start(projectId: string, documents: StoredDocument[], target: { k
     sheetTexts = await loadSheetTexts(documents).catch(() => null);
     fullCost = (estimateCost(reader.model, readingWork(candidates)) ?? 0) + (sheetTexts && search ? estimateCost(reader.model, referenceWork(sheetTexts.sheets, refPackages)) ?? 0 : 0);
   }
-  const scopesLater = waitsForGoAhead(fullCost, previous?.readAll);
-  const readable = scopesLater ? [] : candidates;
+  const scopesLater = false;
+  const readable = candidates;
   // Tags the memory borrows from other projects' bid forms, checked against every tag family this project's drawings
   // print (lib/finish-schedule). Unreadable drawings: no line is dropped.
   const printedTexts = borrowed.size && readable.length ? sheetTexts ?? await loadSheetTexts(documents).catch(() => null) : null;
@@ -370,6 +372,8 @@ async function start(projectId: string, documents: StoredDocument[], target: { k
         const outcome = await readTradeScope({
           pkg, sections, sheets, notes: sheetNotes, partOnly: split.partial.get(pkg.id) ?? [], signal: controller.signal, memory: tradeMemory(memory.entries, pkg, projectId, sections, readers, split.partial.get(pkg.id), handed.get(pkg.id)),
           owners, leavesOut: leaves(pkg), borrowed, printed, memoryLines: tradeLines(memory.entries, pkg, projectId),
+          // The lines its own pages don't settle, on the rest of the project: off until measured further (lib/project-pages-client).
+          ...(SEARCH_REST_OF_PROJECT ? { projectPages: () => projectCheckPages(storedDocuments(projectId) ?? documents) } : {}),
           onProgress: p => {
             const left = ledger.get(pkg.id);
             if (left) left.counts = p.counts;
@@ -383,6 +387,8 @@ async function start(projectId: string, documents: StoredDocument[], target: { k
               return null;
             } catch (error) { return error instanceof DrawingFlipRuleError ? Object.values(error.errors)[0] ?? "A sheet could not be added to Drawing Flip." : "A sheet could not be added to Drawing Flip."; }
           },
+          // The project's green-building sections, for this trade's own part (lib/green-sections; Danial, 27 Nov).
+          green: next.green,
         });
         // Taken over while it read: what it found is left out, since the other tab reads this trade again.
         if (!(await stillReading(projectId))) { lost = projectId; controller.abort(); return; }
@@ -402,6 +408,10 @@ async function start(projectId: string, documents: StoredDocument[], target: { k
         setTrade(pkg.id, { status: failed ? "failed" : "done", added: added.added, note: outcome.input.error ?? notes }, { added: run.added + added.added, duplicates: run.duplicates + added.duplicates });
         // Then its general scope, the few lines Marcel's bid forms use (18 Nov): one short request from the items just added.
         if (added.added) await writeGeneralScope(projectId, pkg.id, "Structor AI", controller.signal).catch(() => null);
+        // And its possible repeats (Danial, 27 Nov): lines that read like others but not exactly the same wait in its detailed scope for a person; none is merged here.
+        if (added.added) { const repeats = await flagPossibleRepeats(projectId, pkg, runId, controller.signal); run = { ...run, repeats: addRunRepeats(run.repeats, repeats) }; save(run); }
+        // And what the reading learned from its mistakes, kept in the AI memory for the next ones (lib/lessons; Danial, 30 Nov).
+        await learnFromRun({ projectId, pkg, outcome, notes: sheetNotes, signal: controller.signal });
       } catch (error) {
         setTrade(pkg.id, { status: "failed", note: error instanceof Error ? error.message : "The reading failed." });
       }
@@ -415,6 +425,10 @@ async function start(projectId: string, documents: StoredDocument[], target: { k
     save(run);
     if (!searchable) void ocr.then(() => { if (run.status === "running") { run = { ...run, stage: "Finding every package on the drawings" }; save(run); } });
     await references;
+    // Notes that fit more than one trade wait for a person in Scopes & bid forms (lib/multiple-trades): the run says how many.
+    // Structor AI placed the ones it was sure of itself; the run says how many of each.
+    const sheetRead = readDraft<AiReferences | null>(projectId, AI_REFERENCES_KEY, null);
+    run = { ...run, multiple: sheetRead?.multiple?.length ?? 0, settled: sheetRead?.settled?.length ?? 0 };
   }
 
   clearInterval(ticking);

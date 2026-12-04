@@ -53,6 +53,7 @@ export function AiRunCompletion({ projectId, readingProjectId }: { projectId: st
     <div className="ai-run-copy">
       <strong>Done: {completed.added.toLocaleString("en-US")} scope item{completed.added === 1 ? "" : "s"} added</strong>
       {completed.scopesLater && <small>Bid packages are ready. Read every trade from Project files to add scopes.</small>}
+      {!!completed.repeats?.waiting && <small>{completed.repeats.waiting} possible repeat{completed.repeats.waiting === 1 ? " waits" : "s wait"} for review in Detailed scope.</small>}
       {failed > 0 && <small>{failed} trade{failed === 1 ? "" : "s"} could not be read.</small>}
     </div>
   </section>;

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { BrainCircuit, Check, CheckCheck, Eye, EyeOff, FileSpreadsheet, FileText, Pencil, Plus, RotateCcw, X } from "lucide-react";
 import { Badge, Button, Empty, Modal, PageHeader, Panel, SearchBox, Stats, Tabs, type ViewProps } from "./shared";
-import { contextPack, notHereText, planMemory, tradeTags, type MemoryEntry, type MemoryKind, type MemoryOrigin, type MemoryStatus } from "../../lib/memory";
+import { contextPack, notHereText, planMemory, PLAN_CHARS, tradeTags, type MemoryEntry, type MemoryKind, type MemoryOrigin, type MemoryStatus } from "../../lib/memory";
 import { LEFT_OUT_SHEETS_KEY, addMemory, changeMemory, fetchMemory, memoryCounts, memoryForScan, setMemoryStatus } from "../../lib/memory-client";
 import { ChecklistImport } from "./checklist-import";
 import { BidSheetImport } from "./memory-import";
@@ -19,10 +19,11 @@ import "./memory.css";
 // AI memory (lib/memory): what the AI has learned about how this contractor splits and words its scopes. Proposals
 // learned from corrections wait here for an estimator; only approved entries are read by scans.
 
-const TABS: { label: string; status: MemoryStatus }[] = [{ label: "To review", status: "proposed" }, { label: "In use", status: "approved" }, { label: "Retired", status: "retired" }];
-export const KIND_LABEL: Record<MemoryKind, string> = { rule: "Rule", example: "Wording example", decision: "Project decision", assignment: "Trade split" };
-const KIND_TONE: Record<MemoryKind, string> = { rule: "blue", example: "green", decision: "amber", assignment: "orange" };
-const ORIGIN_LABEL: Record<MemoryOrigin, string> = { estimator: "Added by an estimator", correction: "Learned from a correction", import: "Imported" };
+// The AI's lessons from its own runs have their own tab (lib/lessons; Danial, 30 Nov: "make sure there is a section in memory for it").
+const TABS: { label: string; status: MemoryStatus; kind?: MemoryKind }[] = [{ label: "To review", status: "proposed" }, { label: "In use", status: "approved" }, { label: "Lessons from runs", status: "approved", kind: "lesson" }, { label: "Retired", status: "retired" }];
+export const KIND_LABEL: Record<MemoryKind, string> = { rule: "Rule", example: "Wording example", decision: "Project decision", assignment: "Trade split", lesson: "Lesson from a run" };
+const KIND_TONE: Record<MemoryKind, string> = { rule: "blue", example: "green", decision: "amber", assignment: "orange", lesson: "violet" };
+const ORIGIN_LABEL: Record<MemoryOrigin, string> = { estimator: "Added by an estimator", correction: "Learned from a correction", import: "Imported", review: "Written by the AI after a run" };
 
 export function MemoryView({ projects, notify }: ViewProps & { projects: Project[] }) {
   const projectId = useActiveProject();
@@ -42,16 +43,16 @@ export function MemoryView({ projects, notify }: ViewProps & { projects: Project
   const [editing, setEditing] = useState<MemoryEntry | null>(null);
   const [adding, setAdding] = useState(false);
   const [previewing, setPreviewing] = useState(false);
-  const status = TABS.find(t => t.label === tab)!.status;
+  const status = TABS.find(t => t.label === tab)!.status, tabKind = TABS.find(t => t.label === tab)!.kind;
 
   useEffect(() => { const timer = setTimeout(() => setSearch(query), 300); return () => clearTimeout(timer); }, [query]);
   const load = useCallback(async () => {
     setState(s => ({ ...s, loading: true }));
     try {
-      const [list, totals] = await Promise.all([fetchMemory({ status: [status], kind: kind ? [kind] : undefined, origin: origin ? [origin] : undefined, q: search, limit: 500 }), memoryCounts()]);
+      const [list, totals] = await Promise.all([fetchMemory({ status: [status], kind: tabKind ? [tabKind] : kind ? [kind] : undefined, origin: origin ? [origin] : undefined, q: search, limit: 500 }), memoryCounts()]);
       setEntries(list); setCounts(totals); setState({ loading: false, error: "" });
     } catch (error) { setState({ loading: false, error: error instanceof Error ? error.message : "The AI memory couldn't be reached." }); }
-  }, [status, kind, origin, search]);
+  }, [status, tabKind, kind, origin, search]);
   useEffect(() => { void load(); }, [load]);
 
   async function change(entry: MemoryEntry, next: Partial<Pick<MemoryEntry, "status" | "text" | "detail" | "trades" | "section">>, done: string) {
@@ -185,7 +186,7 @@ function MemoryPreview({ projectId, projectLabel, packages, onClose }: { project
   useEffect(() => { memoryForScan(projectId).then(r => { if (r.error) setError(r.error); else { setEntries(r.entries); setSheets(r.sheets); } }); }, [projectId, leftOut]);
   const pkg = packages.find(p => p.id === tradeId);
   const pack = entries && pkg ? contextPack(entries, { projectId, code: pkg.code, name: pkg.name }) : "";
-  const plan = entries ? planMemory(entries, projectId) : "";
+  const plan = entries ? planMemory(entries, projectId, PLAN_CHARS) : "";
   return <Modal title="What the AI reads" subtitle="Exactly what a scan of this trade is given before the drawings and specifications." wide onClose={onClose}>
     <div className="memory-preview">
       {sheets.length > 0 && <fieldset className="memory-sheets"><legend>Bid sheets used on {projectLabel}</legend>{sheets.map(s => <label key={s.sheet}><input type="checkbox" checked={!leftOut.includes(s.sheet)} onChange={e => setLeftOut(current => e.target.checked ? current.filter(x => x !== s.sheet) : [...current, s.sheet])}/><span>{s.sheet}</span><small>{s.entries.toLocaleString()} entries</small></label>)}<small>Untick a sheet to keep its lines out of this project's scans, for example this project's own bid sheet when you want to check the AI against it. Saved for your team.</small></fieldset>}
