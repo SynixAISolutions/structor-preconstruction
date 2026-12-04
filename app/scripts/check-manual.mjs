@@ -73,7 +73,17 @@ const { SCREEN_GROUPS, DEFAULT_SCREEN, screenGroup, searchScreens } = load("lib/
 assert(screens.includes(DEFAULT_SCREEN), `DEFAULT_SCREEN ${DEFAULT_SCREEN} is not a screen`);
 unique(SCREEN_GROUPS.map(group => group.label), "Navigation group labels must be unique");
 assert.deepEqual(SCREEN_GROUPS.filter(group => group.scope === "project").map(group => group.label), ["PRECONSTRUCTION", "CONTRACTS & PROCUREMENT", "OPERATIONS"], "Project groups: Preconstruction, Contracts & procurement (Marcel's issues log, item 18), then Operations");
-assert.deepEqual(SCREEN_GROUPS.find(group => group.label === "CONTRACTS & PROCUREMENT").items.map(item => [item.id, item.label]), [["buyout", "Scope review & buyout"], ["contracts", "Contracts"], ["exhibits", "Exhibits"], ["drawings", "List of drawings"], ["specifications", "List of specifications"]], "Marcel, 18 Nov: scope review and buyout, Contracts, Exhibits, List of drawings and List of specifications under Contracts & procurement");
+assert.deepEqual(SCREEN_GROUPS.find(group => group.label === "CONTRACTS & PROCUREMENT").items.map(item => [item.id, item.label]), [["buyout", "Scope review & buyout"], ["contracts", "Contracts"], ["contract-compare", "Contract comparison"], ["exhibits", "Exhibits"], ["drawings", "List of drawings"], ["specifications", "List of specifications"]], "Marcel, 18 Nov: scope review and buyout, Contracts, Exhibits, List of drawings and List of specifications under Contracts & procurement; 4 Dec: Contract comparison under Contracts");
+// Marcel, 4 Dec (item 2): Contract comparison moved out of Preconstruction to a tab of Contracts. Its id still opens it.
+{
+  const { menuScreen, inMenu } = load("lib/screens.ts");
+  const compare = ALL_SCREENS.find(screen => screen.id === "contract-compare");
+  assert(!SCREEN_GROUPS.find(group => group.label === "PRECONSTRUCTION").items.some(item => item.id === "contract-compare"), "Contract comparison left Preconstruction");
+  assert.deepEqual([compare.parent, inMenu(compare), menuScreen("contract-compare"), menuScreen("contracts"), screenGroup("contract-compare").label], ["contracts", false, "contracts", "contracts", "CONTRACTS & PROCUREMENT"]);
+  assert.equal(resolveScreen("contract-compare"), "contract-compare", "Saved links still open it");
+  for (const words of ["contract comparison", "previous contract", "same client"]) assert(searchScreens(words).some(screen => screen.id === "contract-compare"), `Quick find still reaches it by "${words}"`);
+  assert(ALL_SCREENS.filter(screen => screen.parent).every(screen => ALL_SCREENS.some(p => p.id === screen.parent && !p.parent) && screenGroup(screen.id) === screenGroup(screen.parent)), "A tab sits in its parent's group, one level deep");
+}
 assert(searchScreens("contracts & exhibits").some(screen => screen.id === "contracts"), "Quick find still reaches Contracts by its former name");
 for (const group of SCREEN_GROUPS) {
   assert(["global", "project"].includes(group.scope), `${group.label}: unknown scope ${group.scope}`);

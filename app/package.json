@@ -23,6 +23,7 @@
     "node --experimental-strip-types --no-warnings scripts/check-budget.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-owner-budget.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-award.mjs",
+    "node --experimental-strip-types --no-warnings scripts/check-subcontract-review.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-todo.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-value-engineering.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-rfi.mjs",

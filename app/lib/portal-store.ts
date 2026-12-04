@@ -5,7 +5,8 @@
 import { gunzipSync, gzipSync } from "node:zlib";
 import { MAX_SAVED_BYTES, type SharedStore } from "./shared-store";
 import { sampleProcurement } from "./data/procurement";
-import { sampleSubmissions } from "./data/sample-award";
+import { sampleAwards, sampleSubmissions } from "./data/sample-award";
+import type { AwardState } from "./award";
 import type { Procurement } from "./procurement";
 import type { Submission } from "./submissions";
 import type { BidMessage, PortalInvite } from "./bid-portal";
@@ -16,6 +17,8 @@ const SAMPLE_PROJECT = "jelleff";
 const EMPTY_PROCUREMENT: Procurement = { packages: [], scopes: [], invitations: [], outreach: [], notifications: [] };
 export const startingProcurement = (projectId: string): Procurement => projectId === SAMPLE_PROJECT ? sampleProcurement : EMPTY_PROCUREMENT;
 export const startingSubmissions = (projectId: string): Submission[] => projectId === SAMPLE_PROJECT ? sampleSubmissions : [];
+/** The project's awards (lib/award): a sub reviews their subcontract in the portal (Marcel, 4 Dec). */
+export const startingAwards = (projectId: string): AwardState => projectId === SAMPLE_PROJECT ? sampleAwards : { awards: [], notifications: [] };
 export const NO_MESSAGES: BidMessage[] = [];
 export const NO_INVITES: PortalInvite[] = [];
 

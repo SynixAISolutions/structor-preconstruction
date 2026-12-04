@@ -1,6 +1,8 @@
 import { addBidMessage, attachBidFile, BID_MESSAGES_KEY, bidDocuments, declineInvitation, ensureSubmission, markBidding, ownSubmission, PortalConflict, PortalRuleError, portalView, recordBidSubmitted, removeBidFile, saveBidDraft, submitPortalBid, tellOwnerOfMessage, type BidDocument } from "../../../../lib/bid-portal";
 import { readIndex } from "../../../../lib/project-files-store";
-import { changeRow, NO_MESSAGES, readRow, startingProcurement, startingSubmissions } from "../../../../lib/portal-store";
+import { changeRow, NO_MESSAGES, readRow, startingAwards, startingProcurement, startingSubmissions } from "../../../../lib/portal-store";
+import { AwardRuleError, type AwardState } from "../../../../lib/award";
+import { agreeAgreement, portalAward, returnAgreement, type ReviewTurn } from "../../../../lib/subcontract-review";
 import type { Procurement } from "../../../../lib/procurement";
 import { submissionFor, SubmissionRuleError, type Submission } from "../../../../lib/submissions";
 import { sampleProjectRecords } from "../../../../lib/projects";
@@ -20,6 +22,13 @@ async function documentsFor(projectId: string): Promise<BidDocument[]> {
 
 const submissionsOf = (s: BidSession) => (change: (current: Submission[]) => Submission[]) => changeRow(s.store, s.claim.projectId, "submissions", startingSubmissions(s.claim.projectId), change);
 const procurementOf = (s: BidSession) => (change: (current: Procurement) => Procurement) => changeRow(s.store, s.claim.projectId, "procurement", startingProcurement(s.claim.projectId), change);
+/** Their subcontract, once awarded (Marcel, 4 Dec): they comment on it and send it back, or agree, here. Only their own award. */
+const agreementOf = (s: BidSession) => (change: (current: AwardState, awardId: string) => AwardState) =>
+  changeRow(s.store, s.claim.projectId, "awards", startingAwards(s.claim.projectId), current => {
+    const award = portalAward(current, s.invitationId, s.claim.bidderId);
+    if (!award?.review) throw new PortalRuleError("There is no subcontract for you to review.");
+    return change(current, award.id);
+  });
 
 /** The certification programs the project requires, from its shared record (the sample project's own when never edited). */
 async function programsFor(s: BidSession): Promise<string[]> {
@@ -32,15 +41,16 @@ async function programsFor(s: BidSession): Promise<string[]> {
 
 async function view(s: BidSession) {
   const { projectId } = s.claim;
-  const [messages, documents, submissions, { value: procurement }, certifications] = await Promise.all([
+  const [messages, documents, submissions, { value: procurement }, certifications, { value: awards }] = await Promise.all([
     readRow(s.store, projectId, BID_MESSAGES_KEY, NO_MESSAGES).then(r => r.value),
     documentsFor(projectId),
     // The first look opens their bid, and later ones line a draft up with a revised form.
     submissionsOf(s)(current => ensureSubmission(current, s.procurement, projectId, s.invitationId)),
     readRow(s.store, projectId, "procurement", startingProcurement(projectId)),
     programsFor(s),
+    readRow(s.store, projectId, "awards", startingAwards(projectId)),
   ]);
-  return portalView({ invite: s.invite, procurement, submissions, messages, documents, invitationId: s.invitationId, certifications });
+  return portalView({ invite: s.invite, procurement, submissions, messages, documents, invitationId: s.invitationId, certifications, awards });
 }
 
 export async function GET(request: Request) {
@@ -94,12 +104,21 @@ export async function POST(request: Request) {
         const saved = await submissions(current => removeBidFile(current, id, String(body.id ?? ""), at));
         return json({ submission: own(saved) });
       }
+      case "agreement-return": {
+        await agreementOf(s)((current, awardId) => returnAgreement(current, awardId, { author: String(body.author ?? ""), answers: body.answers as ReviewTurn["answers"], comments: body.comments as ReviewTurn["comments"] }, at));
+        return json({ view: await view(s) });
+      }
+      case "agreement-agree": {
+        await agreementOf(s)((current, awardId) => agreeAgreement(current, awardId, { author: String(body.author ?? ""), answers: body.answers as ReviewTurn["answers"] }, at));
+        return json({ view: await view(s) });
+      }
       default: return json({ error: "Unknown action." }, 400);
     }
   } catch (error) {
     if (error instanceof PortalConflict) return json({ error: error.message }, 409);
     if (error instanceof SubmissionRuleError) return json({ error: error.message, issues: error.issues }, 422);
     if (error instanceof PortalRuleError) return json({ error: error.message }, 422);
+    if (error instanceof AwardRuleError) return json({ error: error.message, errors: error.errors }, 422);
     return json({ error: "That could not be saved. Please try again." }, 503);
   }
 }

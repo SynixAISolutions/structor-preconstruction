@@ -15,6 +15,7 @@ import { WorkloadView } from "./ui/workload-ui";
 import { MemoryView } from "./ui/memory-ui";
 import { UnitCostsView } from "./ui/unit-costs";
 import { ContractCompareView } from "./ui/contract-compare";
+import { ContractsTabs } from "./ui/award-ui";
 import { UserManual } from "./ui/user-manual";
 import { ProjectForm, ProjectInformation } from "./ui/project-record";
 import { TurnoverView } from "./ui/todo-ui";
@@ -113,7 +114,7 @@ export default function StructorApp(){
      {/* Main page = design A (design/main-ui/projects). Opening a project lands on its home (design B2, the to-do screen). */}
      {screen==="projects"&&<MainHome projects={projects} active={projects.find(p=>p.id===activeId)??null} navigate={navigate} canDelete={canDeleteProject} onNew={()=>setNewProject(true)} onDemo={()=>{const p=demoProject();setProjects(v=>[...v,p]);selectProject(p.id);navigate("documents");notify(`${p.name} created with made-up details. Upload a drawing set and a project manual under Bid documents.`);}} onOpen={p=>{selectProject(p.id);navigate("turnover");}} onDelete={setDeleting}/>}
      {screen==="architect"&&<ArchitectView {...props}/>}
-     {screen==="contract-compare"&&<ContractCompareView key={project.id} {...props} project={project}/>}
+     {screen==="contract-compare"&&<><ContractsTabs screen={screen} navigate={navigate}/><ContractCompareView key={project.id} {...props} project={project}/></>}
      {screen==="information"&&<ProjectInformation project={project} cover={<BuildingModel/>} onSave={p=>{setProjects(v=>v.map(i=>i.id===p.id?p:i));notify("Project information saved.");}} onDelete={canDeleteProject(project)?()=>setDeleting(project):undefined} navigate={navigate}/>}
       {['documents','scopes','drawing-flip','takeoffs','specs','checks','drawings','specifications','revisions'].includes(screen)&&<IntelligenceView key={project.id} {...props} project={project} screen={screen} quantityFilters={quantityFilters} onQuantityFilters={setQuantityFilters} onInspectModel={inspectModel}/>}
      {['packages','bidders','ratings','prequalification','portal','budget','allowances','value-engineering','contracts','exhibits','schedule'].includes(screen)&&<CommercialView {...props} screen={screen} project={project}/>}
