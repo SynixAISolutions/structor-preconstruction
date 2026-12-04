@@ -194,10 +194,12 @@ export function readElevationView(input: ElevationViewInput, materials: FacadeMa
     }
     if (count && ink / count < .35 * region.ink) seeded[i] = -1;
   });
-  // A coping, cap, header or band names only a thin area (2.5 ft or less across): its arrow landing in a wall names nothing.
+  // A coping, cap, header or band names only a thin area (4 ft or less across: Project 1's door headers measure 3 by 6): its
+  // arrow landing in a wall names nothing. Only the note's head counts: "BRICK, FLEMISH BOND W/ EXTRUDED HEADER COURSES"
+  // is brick.
   seeds.forEach((seed, i) => {
-    const region = regions[seeded[i]];
-    if (region && LINEAR.test(materials[seed.material].name) && Math.min(region.box[2], region.box[3]) > 2.5 * pxPerFt) seeded[i] = -1;
+    const region = regions[seeded[i]], head = materials[seed.material].name.split(/,|\sW\/|\sWITH\s|\sAT\s/)[0];
+    if (region && LINEAR.test(head) && Math.min(region.box[2], region.box[3]) > 4 * pxPerFt) seeded[i] = -1;
   });
   const discrete = new Set(["railing", "glass", "spandrel", "door", "louver"]);
   const swatches = (input.swatches ?? []).flatMap(swatch => {
