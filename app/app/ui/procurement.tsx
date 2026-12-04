@@ -66,7 +66,7 @@ import { useExtraction } from "../../lib/use-extraction";
 import { ScopeHeadings } from "./general-scope-ui";
 import { initialSpecSections } from "../../lib/data/preconstruction";
 import { scopeSources } from "../../lib/scope-sources";
-import { tradeColors } from "./drawing-flip-ui";
+import { OPEN_SCOPE_KEY, tradeColors } from "./drawing-flip-ui";
 import { ScopeSourceDialog } from "./scope-source-dialog";
 import { InlineScopeDrafts } from "./inline-scope-drafts";
 import { SCOPE_TABS, ScopeViewTabs, SectionCoverage } from "./section-coverage";
@@ -178,6 +178,17 @@ export function ProcurementScopesView({ projectName, notify, navigate }: ViewPro
   const [packageId, setPackageId] = useState("demolition");
   useEffect(() => { setMultipleOpen(false); }, [packageId, generalOpen, scopeTab]);
   const [selectedId, setSelectedId] = useState("");
+  // A line opened from Drawing Flip's item detail (Marcel, 4 Dec): its trade's detailed scope, the line selected and in view.
+  useEffect(() => {
+    let id: string | null = null;
+    try { id = sessionStorage.getItem(OPEN_SCOPE_KEY); } catch { /* no storage */ }
+    // The project's bid forms may still be loading: the line is looked for again once they are.
+    const item = id ? state.scopes.find(scope => scope.id === id) : undefined;
+    if (!item) return;
+    try { sessionStorage.removeItem(OPEN_SCOPE_KEY); } catch { /* no storage */ }
+    setScopeTab("Bid forms"); setGeneralOpen(false); setPackageView("Detailed scope"); setPackageId(item.packageId); setSelectedId(item.id);
+    requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector(".proc-scope-row.selected")?.scrollIntoView({ block: "center" })));
+  }, [state.scopes.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const [query, setQuery] = useState("");
   const [editor, setEditor] = useState<ScopeDraft | null>(null);
   const [moveItem, setMoveItem] = useState<ScopeItem | null>(null);
