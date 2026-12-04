@@ -212,6 +212,7 @@ console.log("Facade checked: material kinds, sheets and views, plan to elevation
   assert.equal(F.noteMaterial(m, [], "3/8\" CONTROL JOINT W/ BACKER ROD AND SEALANT AT BRICK WITH MORTAR JOINT", "", src), -1, "a joint is not brick");
   assert.equal(F.noteMaterial(m, [], "BRONZE DOWNSPOUT NOZZLE", "", src), -1);
   assert.equal(F.noteMaterial(m, [], "BUILT-IN DESK ADA DRINKING FOUNTAIN", "", src), -1);
+  assert.equal(F.noteMaterial(m, [], "ELEC. PANEL BD.", "", src), -1, "a panel board is not a panel");
   const storefront = F.noteMaterial(m, [], "ALUM STOREFRONT W/ INSIDE GLAZED CORNER", "", src);
   assert.equal(F.noteMaterial(m, [], "ALUMINUM STOREFRONT WITH INSIDE GLAZED CORNER", "", src), storefront, "the same note in other words");
   assert.equal(F.noteMaterial(m, [], "ALUM STOREFRONT W/ GLAZED CORNER", "", src), storefront);

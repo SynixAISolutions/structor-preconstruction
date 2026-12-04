@@ -42,7 +42,7 @@ export type ElevationViewInput = {
 const MATERIAL_WORDS = /PANEL|CLADDING|VENEER|TILE|TERRA\s*COTTA|GFRC|\bGRC\b|PHENOLIC|\bHPL\b|FINISH|BOARD|SHINGLE|SOFFIT|FASCIA/;
 
 /** Notes about something other than a material: joints and sealant, references, fixtures, signs and lettering. */
-const NOT_MATERIAL = /^(?:\S*\s+)?(?:CONTROL|EXPANSION|MOVEMENT)\s+JOINT|\bSEALANT\b|BACKER ROD|^REF\b|^REF\.|^SEE\b|^ALIGN|DOWNSPOUT|SCUPPER|NOZZLE|LIGHT(?:ING| FIXTURE)|SIGNAGE|LETTERING|FOUNTAIN|PUSH BUTTON|HOSE BIB|BOLLARD|FLAG\s*POLE|KNOX BOX|CAMERA|EXHAUST|INTAKE|DIMENSION/;
+const NOT_MATERIAL = /^(?:\S*\s+)?(?:CONTROL|EXPANSION|MOVEMENT)\s+JOINT|\bSEALANT\b|BACKER ROD|^REF\b|^REF\.|^SEE\b|^ALIGN|DOWNSPOUT|SCUPPER|NOZZLE|\bELEC\b|ELECTRICAL|PANEL\s*B(?:OAR)?D|METER|TRANSFORMER|GENERATOR|LIGHT(?:ING| FIXTURE)|SIGNAGE|LETTERING|FOUNTAIN|PUSH BUTTON|HOSE BIB|BOLLARD|FLAG\s*POLE|KNOX BOX|CAMERA|EXHAUST|INTAKE|DIMENSION/;
 
 /** A note's words for comparing two readings of it: ALUM is ALUMINUM, W/ is WITH, punctuation and TYP aside. */
 const noteWords = (name: string) => new Set(materialKey(name.replace(/\bALUM\b\.?/g, "ALUMINUM").replace(/\bW\//g, "WITH ").replace(/&/g, " AND ")).split(" ").filter(Boolean));
@@ -53,6 +53,9 @@ const overlap = (a: Set<string>, b: Set<string>) => { let both = 0; for (const w
  * to a coping that lands in the brick below it would otherwise make the wall coping (Project 1's courtyard, 982 SF).
  */
 const LINEAR = /COPING|\bCAP\b|HEADER|\bSILL\b|\bBAND\b|\bTRIM\b|FLASHING|LINTEL|SOLDIER|BELT\s*COURSE|CORNICE|GRAVEL STOP|EDGE/;
+
+/** A note's head, the thing it names: before a comma, W/, WITH or AT ("BRICK, FLEMISH BOND W/ ... HEADER COURSES" is BRICK). */
+const noteHead = (name: string) => name.split(/,|\sW\/|\sWITH\s|\sAT\s/)[0];
 
 /** A window tag: W1, W12A. Its material is that window type's glazing. */
 const WINDOW_TAG = /^W\d{1,3}[A-Z]?$/;
@@ -180,7 +183,7 @@ export function readElevationView(input: ElevationViewInput, materials: FacadeMa
   const seeded = seeds.map(seed => regionAt(labels, regions, width, height, seed.at, minArea / 4));
   // An arrow on a blank spot inside a hatched area points at something drawn there without outlines of its own (a cast
   // stone header in the brick, a light fixture): it doesn't name the area round it.
-  const radius = Math.max(3, Math.round(pxPerFt * .6));
+  const radius = Math.max(3, Math.round(pxPerFt * .3));
   seeds.forEach((seed, i) => {
     const region = regions[seeded[i]];
     if (seed.basis !== "note" || !region || region.ink < .06) return;
@@ -198,7 +201,7 @@ export function readElevationView(input: ElevationViewInput, materials: FacadeMa
   // arrow landing in a wall names nothing. Only the note's head counts: "BRICK, FLEMISH BOND W/ EXTRUDED HEADER COURSES"
   // is brick.
   seeds.forEach((seed, i) => {
-    const region = regions[seeded[i]], head = materials[seed.material].name.split(/,|\sW\/|\sWITH\s|\sAT\s/)[0];
+    const region = regions[seeded[i]], head = noteHead(materials[seed.material].name);
     if (region && LINEAR.test(head) && Math.min(region.box[2], region.box[3]) > 4 * pxPerFt) seeded[i] = -1;
   });
   const discrete = new Set(["railing", "glass", "spandrel", "door", "louver"]);
@@ -206,7 +209,10 @@ export function readElevationView(input: ElevationViewInput, materials: FacadeMa
     const material = "material" in swatch ? swatch.material : noteMaterial(materials, input.legend, swatch.tag || swatch.name, swatch.tag, input.source);
     return material >= 0 ? [{ material, hatch: swatch.hatch }] : [];
   });
-  const naming = nameRegions(regions, seeds, seeded, { minArea, band: pxPerFt, spreads: index => !discrete.has(materials[index].kind), swatches });
+  // Railings, windows and doors are named only where marked; thin elements (copings, caps, headers, bands) don't spread by
+  // hatch either: the hatch round them is more often the wall's they sit on than their own.
+  const spreads = (index: number) => !discrete.has(materials[index].kind) && !LINEAR.test(noteHead(materials[index].name));
+  const naming = nameRegions(regions, seeds, seeded, { minArea, band: pxPerFt, spreads, swatches });
   const pixels = materialPixels(labels, naming, width, height, Math.max(2, Math.round(CLOSE * k)) + 2);
   if (!seeds.length) warnings.push(`${at}: no material notes or tags were read on it.`);
 
@@ -263,7 +269,8 @@ export function readElevationView(input: ElevationViewInput, materials: FacadeMa
     named: { tags: regionsNamed(["tag"]), notes: regionsNamed(["note"]), hatch: regionsNamed(["hatch", "band"]), legend: regionsNamed(["legend"]), unnamed: regions.filter(r => !r.open && r.area >= minArea && naming.material[r.id] < 0).length },
   };
   // The hatches its tags and notes named, for the views read after it: the same brick on a side whose notes weren't read.
-  const exemplars = regions.filter(r => !r.open && r.area >= minArea && r.ink >= BLANK_INK && (naming.basis[r.id] === "tag" || naming.basis[r.id] === "note") && !discrete.has(materials[naming.material[r.id]].kind))
+  // Only areas of 20 SF or more, of materials that spread: a coping's little patch of brick is no sample of coping.
+  const exemplars = regions.filter(r => !r.open && r.area >= 20 * minArea && r.ink >= BLANK_INK && (naming.basis[r.id] === "tag" || naming.basis[r.id] === "note") && spreads(naming.material[r.id]))
     .map(r => ({ material: naming.material[r.id], hatch: { ink: r.ink, across: r.across, down: r.down, diagonal: r.diagonal } }));
   return { elevation, warnings, exemplars };
 }
