@@ -59,6 +59,11 @@ close(M.elevationX([0, 0], 270, M.planSpan(box, 270), [0, 60]), 0, "west: north 
 close(M.elevationX([50, 0], 0, M.planSpan(box, 0), [0, 110]), 55, "a plan 100 ft wide drawn 110 ft wide is stretched to meet the ends");
 close(M.elevationX([50, 0], 0, M.planSpan(box, 0), [0, 200]), 62.5, "the stretch stops at 1.25");
 
+// ── Views' boxes trimmed apart: side by side cut in x, stacked cut in y, apart left alone ──
+assert.deepEqual(M.separateViews([[.1, .1, .5, .4], [.45, .12, .9, .38]]).map(b => b.map(v => Math.round(v * 1000) / 1000)), [[.1, .1, .475, .4], [.475, .12, .9, .38]]);
+assert.deepEqual(M.separateViews([[.1, .1, .6, .45], [.12, .42, .58, .8]]).map(b => b.map(v => Math.round(v * 1000) / 1000)), [[.1, .1, .6, .435], [.12, .435, .58, .8]]);
+assert.deepEqual(M.separateViews([[.1, .1, .3, .3], [.5, .5, .7, .7]]), [[.1, .1, .3, .3], [.5, .5, .7, .7]]);
+
 // ── The material grid's text round trip and lookup ──
 const cells = Int16Array.from([-1, -1, 0, 0, 0, 1, 1, 1, -1, 2, 2, 2]);
 const runs = M.encodeGrid(cells, 6, 2);

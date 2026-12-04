@@ -7,7 +7,7 @@
 import type { PDFPageProxy } from "pdfjs-dist";
 import { aiJob } from "./ai-more-client";
 import type { ElevationLegendRead, ElevationLevelRead, ElevationNoteRead, ElevationViewRead } from "./ai-jobs-more";
-import { exteriorElevationSheets, type FacadeElevation, type FacadeMaterial, type FacadeReading } from "./facade-materials";
+import { exteriorElevationSheets, separateViews, type FacadeElevation, type FacadeMaterial, type FacadeReading } from "./facade-materials";
 import { readElevationView } from "./facade-reading";
 import { hatchOf, type Hatch } from "./facade-regions";
 import { viewTextTags } from "./facade-text-tags";
@@ -83,13 +83,13 @@ export async function readFacade(args: { documents: StoredDocument[]; model: Sch
     pdfPage.cleanup();
     const boxes = await pageTurn(() => readPageTextBoxes(row.doc, row.page), true).catch(() => []);
     const sheetScale = views.map(v => feetPerInch(v.scale)).find(scale => scale) ?? null;
-    for (const v of views) {
+    const padded = separateViews(views.map(v => [Math.max(0, v.box[0] - .01), Math.max(0, v.box[1] - .01), Math.min(1, v.box[2] + .01), Math.min(1, v.box[3] + .01)]));
+    for (const [n, v] of views.entries()) {
       args.signal?.throwIfAborted();
       const scale = feetPerInch(v.scale) ?? sheetScale;
       if (!scale) { warnings.push(`${row.sheet} ${v.title}: no printed scale was read, so it was left out.`); continue; }
-      // A little room round the AI's box, which is only approximate.
-      const pad = .01, view: Box = [Math.max(0, v.box[0] - pad), Math.max(0, v.box[1] - pad), 0, 0];
-      view[2] = Math.min(1, v.box[2] + pad) - view[0]; view[3] = Math.min(1, v.box[3] + pad) - view[1];
+      // A little room round the AI's box, which is only approximate, but none into a neighbouring view's.
+      const [x0, y0, x1, y1] = padded[n], view: Box = [x0, y0, x1 - x0, y1 - y0];
       args.onProgress?.(`Reading the ${v.title.toLowerCase()} on ${row.sheet}…`);
       try {
         const notes: ElevationNoteRead[] = [], levels: ElevationLevelRead[] = [];

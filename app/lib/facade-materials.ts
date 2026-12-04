@@ -324,3 +324,29 @@ export function facadeTotals(reading: FacadeReading): { material: FacadeMaterial
     return { material, sf: elevations.reduce((sum, e) => sum + e.sf, 0), elevations };
   }).filter(row => row.sf > 0).sort((a, b) => b.sf - a.sf);
 }
+
+/**
+ * Views' boxes on one sheet ([x0, y0, x1, y1], page fractions) trimmed so none overlaps another: the AI's boxes are
+ * approximate, and Project 1's A4.1 packs six elevations close, so one view's box can take in its neighbour's notes and
+ * ends. Two boxes that overlap are cut at the middle of the overlap, across the way they sit side by side (the shallower
+ * overlap).
+ */
+export function separateViews(boxes: [number, number, number, number][]): [number, number, number, number][] {
+  const out = boxes.map(b => [...b] as [number, number, number, number]);
+  for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length; j++) {
+    const a = out[i], b = out[j];
+    const ox = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), oy = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
+    if (ox <= 0 || oy <= 0) continue;
+    const across = ox / Math.min(a[2] - a[0], b[2] - b[0]) <= oy / Math.min(a[3] - a[1], b[3] - b[1]);
+    if (across) {
+      const cut = (Math.max(a[0], b[0]) + Math.min(a[2], b[2])) / 2;
+      if ((a[0] + a[2]) / 2 <= (b[0] + b[2]) / 2) { a[2] = Math.min(a[2], cut); b[0] = Math.max(b[0], cut); }
+      else { b[2] = Math.min(b[2], cut); a[0] = Math.max(a[0], cut); }
+    } else {
+      const cut = (Math.max(a[1], b[1]) + Math.min(a[3], b[3])) / 2;
+      if ((a[1] + a[3]) / 2 <= (b[1] + b[3]) / 2) { a[3] = Math.min(a[3], cut); b[1] = Math.max(b[1], cut); }
+      else { b[3] = Math.min(b[3], cut); a[1] = Math.max(a[1], cut); }
+    }
+  }
+  return out;
+}
