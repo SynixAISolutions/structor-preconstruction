@@ -9,6 +9,7 @@ import { aiJob } from "./ai-more-client";
 import type { ElevationLegendRead, ElevationLevelRead, ElevationNoteRead, ElevationViewRead } from "./ai-jobs-more";
 import { exteriorElevationSheets, type FacadeElevation, type FacadeMaterial, type FacadeReading } from "./facade-materials";
 import { readElevationView } from "./facade-reading";
+import { hatchOf, type Hatch } from "./facade-regions";
 import { viewTextTags } from "./facade-text-tags";
 import { pageTurn } from "./page-turns";
 import { vectorsFromOperators } from "./plan-vectors";
@@ -45,6 +46,7 @@ export async function readFacade(args: { documents: StoredDocument[]; model: Sch
   const modelLevels = args.model.levels.map(level => ({ order: level.order, elevation: level.elevation }));
   const materials: FacadeMaterial[] = [], elevations: FacadeElevation[] = [], warnings: string[] = [];
   let legend: ElevationLegendRead[] = [], cost = 0;
+  const swatches: { tag: string; name: string; hatch: Hatch }[] = [];
   const ask = async <T>(job: string, input: unknown): Promise<T> => {
     const read = await aiJob<T & { cost?: number }>(job, input, args.signal);
     cost += typeof read.cost === "number" ? read.cost : 0;
@@ -58,6 +60,13 @@ export async function readFacade(args: { documents: StoredDocument[]; model: Sch
       const { image } = await renderStoredPage(row.doc, row.page, 1800, true);
       const read = await ask<{ views: ElevationViewRead[]; legend: ElevationLegendRead[] }>("elevation-views", { sheet: row.sheet, title: row.title, image });
       views = read.views;
+      // Each legend swatch is measured once, at the views' resolution: the middle 70% of its box, clear of its outline.
+      for (const entry of read.legend) {
+        if (!entry.swatch || swatches.some(s => s.tag ? s.tag === entry.tag : s.name === entry.name)) continue;
+        const [x0, y0, x1, y1] = entry.swatch, w = x1 - x0, h = y1 - y0;
+        const sample = await renderStoredGray(row.doc, row.page, [x0 + .15 * w, y0 + .15 * h, .7 * w, .7 * h], 2, true).catch(() => null);
+        if (sample) swatches.push({ tag: entry.tag, name: entry.name, hatch: hatchOf(sample) });
+      }
       // One legend for the set: a sheet that repeats it adds nothing; a tag first seen here is added.
       legend = [...legend, ...read.legend.filter(entry => !legend.some(known => known.tag && known.tag === entry.tag || known.name === entry.name))];
     } catch (error) {
@@ -95,7 +104,7 @@ export async function readFacade(args: { documents: StoredDocument[]; model: Sch
         const image = await renderStoredGray(row.doc, row.page, view, pxPerPt, true);
         const read = readElevationView({
           title: v.title, source: { documentId: row.doc.id, sheet: row.sheet, page: row.page }, view, feetPerInch: scale, page,
-          strokes, fills, image, pxPerPt, levels, notes, textTags: viewTextTags(boxes, view, legend), legend,
+          strokes, fills, image, pxPerPt, levels, notes, textTags: viewTextTags(boxes, view, legend), legend, swatches,
         }, materials, modelLevels);
         warnings.push(...read.warnings);
         if (read.elevation) elevations.push(read.elevation);

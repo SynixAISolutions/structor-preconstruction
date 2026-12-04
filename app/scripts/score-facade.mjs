@@ -59,13 +59,27 @@ console.log(`rendered ${width} x ${height} px, read ${segments.length} strokes a
 const reading = args.reading ? JSON.parse(readFileSync(args.reading, "utf8")) : { levels: [], notes: [], legend: [] };
 const feetPerInch = { "1/8": 8, "1/16": 16, "3/16": 16 / 3, "1/4": 4, "3/32": 32 / 3 }[args.scale ?? "1/8"];
 const textTags = viewTextTags(boxes, view, reading.legend ?? []);
+// The legend's swatches, measured as the app measures them: the middle 70% of each box, at the view's resolution.
+const swatches = [];
+for (const entry of reading.legend ?? []) {
+  if (!entry.swatch) continue;
+  const [x0, y0, x1, y1] = entry.swatch, w = x1 - x0, h = y1 - y0, sx = (x0 + .15 * w) * vp.width, sy = (y0 + .15 * h) * vp.height;
+  const sw = Math.ceil(.7 * w * vp.width * pxPerPt), sh = Math.ceil(.7 * h * vp.height * pxPerPt);
+  const c = createCanvas(sw, sh), cg = c.getContext("2d"); cg.fillStyle = "#fff"; cg.fillRect(0, 0, sw, sh);
+  await page.render({ canvas: c, canvasContext: cg, viewport: page.getViewport({ scale: pxPerPt, offsetX: -sx * pxPerPt, offsetY: -sy * pxPerPt }) }).promise;
+  const px4 = cg.getImageData(0, 0, sw, sh).data, g1 = new Uint8Array(sw * sh);
+  for (let i = 0; i < g1.length; i++) g1[i] = (px4[i * 4] * 299 + px4[i * 4 + 1] * 587 + px4[i * 4 + 2] * 114) / 1000;
+  const hatch = R.hatchOf({ width: sw, height: sh, data: g1 });
+  swatches.push({ tag: entry.tag, name: entry.name, hatch });
+  console.log(`swatch ${(entry.tag || entry.name).padEnd(6)} ink ${hatch.ink.toFixed(3)} across ${hatch.across.toFixed(2)} down ${hatch.down.toFixed(2)} diag ${hatch.diagonal.toFixed(2)}`);
+}
 console.log(`${textTags.length} tags in the PDF's text inside the view`);
 started = Date.now();
 const materials = [];
 const { elevation, warnings } = readElevationView({
   title: args.title ?? "NORTH ELEVATION", source: { documentId: "local", sheet: args.sheet ?? `p${args.page}`, page: Number(args.page) },
   view, feetPerInch, page: { width: vp.width, height: vp.height }, strokes: segments, fills, image: { width, height, data: gray }, pxPerPt,
-  levels: reading.levels ?? [], notes: reading.notes ?? [], textTags, legend: reading.legend ?? [],
+  levels: reading.levels ?? [], notes: reading.notes ?? [], textTags, legend: reading.legend ?? [], swatches,
 }, materials, reading.levelsModel ?? [{ order: 1, elevation: 0 }, { order: 2, elevation: 14 }]);
 console.log(`read in ${Date.now() - started} ms`);
 for (const w of warnings) console.log("warning:", w);

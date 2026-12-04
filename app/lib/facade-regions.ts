@@ -223,6 +223,17 @@ export type Region = {
   open: boolean;
 };
 
+/** A hatch's description, as a region's: light ink per pixel and the share running each way. */
+export type Hatch = Pick<Region, "ink" | "across" | "down" | "diagonal">;
+
+/** The hatch of a whole image (the inside of a legend swatch), described as regionsOf describes an area. */
+export function hatchOf(image: Gray): Hatch {
+  const all = new Uint8Array(image.width * image.height);
+  const { regions } = regionsOf(image, all);
+  const r = regions[0];
+  return r ? { ink: r.ink, across: r.across, down: r.down, diagonal: r.diagonal } : { ink: 0, across: 0, down: 0, diagonal: 0 };
+}
+
 /** Connected areas between the outlines (4-connected). `labels` holds each pixel's region id, or -1 on an outline. */
 export function regionsOf(image: Gray, mask: Uint8Array): { labels: Int32Array; regions: Region[] } {
   const { width, height, data } = image;
@@ -289,14 +300,18 @@ export function regionAt(labels: Int32Array, regions: Region[], width: number, h
   return -1;
 }
 
-export type RegionBasis = "tag" | "note" | "hatch" | "band" | "";
+export type RegionBasis = "tag" | "note" | "hatch" | "band" | "legend" | "";
 /** Each region's material (-1 none) and how it got it. */
 export type Naming = { material: Int32Array; basis: RegionBasis[] };
 
-/** How far apart two hatches are: their ink, relative, and the share running each way. 0 is the same hatch. */
-export function hatchDistance(a: Region, b: Region): number {
+/**
+ * How far apart two hatches are: the share of their ink running each way, and half their relative ink (how dark a hatch
+ * draws shifts with the drawing's resolution, a legend swatch against its elevation, more than which way it runs). 0 is
+ * the same hatch.
+ */
+export function hatchDistance(a: Hatch, b: Hatch): number {
   const ink = Math.abs(a.ink - b.ink) / Math.max(a.ink, b.ink, .01);
-  return ink + Math.abs(a.across - b.across) + Math.abs(a.down - b.down) + Math.abs(a.diagonal - b.diagonal);
+  return .5 * ink + Math.abs(a.across - b.across) + Math.abs(a.down - b.down) + Math.abs(a.diagonal - b.diagonal);
 }
 /** Light ink below this is a blank area: glass, plain precast, cast stone. Its hatch says nothing about its material. */
 export const BLANK_INK = .02;
@@ -307,7 +322,7 @@ export const BLANK_INK = .02;
  * blank ones take a seeded blank area's material when they span the same height band (cast stone bands, storefront panes
  * in a row), within `band` pixels at top and bottom; the nearest such area across wins.
  */
-export function nameRegions(regions: Region[], seeds: Seed[], seeded: number[], options: { minArea: number; band: number; match?: number; spreads?: (material: number) => boolean }): Naming {
+export function nameRegions(regions: Region[], seeds: Seed[], seeded: number[], options: { minArea: number; band: number; match?: number; spreads?: (material: number) => boolean; swatches?: { material: number; hatch: Hatch }[] }): Naming {
   const material = new Int32Array(regions.length).fill(-1), basis: RegionBasis[] = regions.map(() => "");
   const votes = new Map<number, Map<number, number>>();
   seeds.forEach((seed, i) => {
@@ -338,7 +353,16 @@ export function nameRegions(regions: Region[], seeds: Seed[], seeded: number[], 
     if (r.ink >= BLANK_INK) {
       let best = -1, bestDistance = match(r);
       for (const n of hatched) { const d = hatchDistance(r, n); if (d < bestDistance) { bestDistance = d; best = n.id; } }
-      if (best >= 0) { material[r.id] = material[best]; basis[r.id] = "hatch"; }
+      if (best >= 0) { material[r.id] = material[best]; basis[r.id] = "hatch"; continue; }
+      // The legend's swatches: a hatch no tag or note reached, matched to the sample the legend draws of it.
+      let swatch = -1;
+      bestDistance = match(r) * .85;
+      for (const sample of options.swatches ?? []) {
+        if (sample.hatch.ink < BLANK_INK || !spreads(sample.material)) continue;
+        const d = hatchDistance(r, sample.hatch);
+        if (d < bestDistance) { bestDistance = d; swatch = sample.material; }
+      }
+      if (swatch >= 0) { material[r.id] = swatch; basis[r.id] = "legend"; }
       continue;
     }
     // Blank: the same height band (a cast stone band, a row of storefront panes), else the same column with a like

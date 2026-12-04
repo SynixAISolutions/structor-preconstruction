@@ -46,8 +46,8 @@ export type FacadeElevation = {
   areas: { material: string; sf: number }[];
   /** The level lines read on it, as evidence of the heights. */
   levels: { name: string; elevation: number }[];
-  /** How the material names were found: tags from the PDF's text, notes and tags the AI read, and areas named by matching hatch. */
-  named: { tags: number; notes: number; hatch: number; unnamed: number };
+  /** How the areas were named: tags, notes, matching a named area's hatch or band, matching a legend swatch, and not named. */
+  named: { tags: number; notes: number; hatch: number; legend?: number; unnamed: number };
 };
 
 export type FacadeReading = { elevations: FacadeElevation[]; materials: FacadeMaterial[]; readAt: string; warnings: string[]; cost?: number };

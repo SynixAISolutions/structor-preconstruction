@@ -160,7 +160,7 @@ export function ExteriorModelStudio({ project, navigate, notify }: { project: Pr
           </>}
         </Panel>
         {facade && <details className="sx-details"><summary>Elevations read ({facade.elevations.length})</summary><ul>{facade.elevations.map((e, i) => <li key={i}>
-          <button type="button" onClick={() => setSource(e.source)}>{e.source.sheet}</button> {e.title} <small>· faces {compass(e.facing)}{e.angled ? ", angled" : ""} · named by tag {e.named.tags}, note {e.named.notes}, matching hatch {e.named.hatch}; not named {e.named.unnamed}</small>
+          <button type="button" onClick={() => setSource(e.source)}>{e.source.sheet}</button> {e.title} <small>· faces {compass(e.facing)}{e.angled ? ", angled" : ""} · named by tag {e.named.tags}, note {e.named.notes}, matching hatch {e.named.hatch}{e.named.legend ? `, legend swatch ${e.named.legend}` : ""}; not named {e.named.unnamed}</small>
         </li>)}</ul>{facade.warnings.length > 0 && <ul className="sx-warnings">{facade.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>}</details>}
       </aside>
     </div>

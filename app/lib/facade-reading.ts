@@ -3,7 +3,7 @@
 // it has some, name them and set their heights. Pure, so scripts/score-facade.mjs runs exactly what the browser runs
 // (lib/facade-reading-client gathers the inputs).
 
-import { dashedStrokes, isOutlineStroke, landsIn, materialCells, materialPixels, nameRegions, outlineMask, regionAt, regionsOf, withThinBands, type Gray, type PixelStroke, type Seed } from "./facade-regions";
+import { dashedStrokes, isOutlineStroke, landsIn, materialCells, materialPixels, nameRegions, outlineMask, regionAt, regionsOf, withThinBands, type Gray, type Hatch, type PixelStroke, type Seed } from "./facade-regions";
 import { elevationFacing, encodeGrid, materialKey, materialKind, materialName, type FacadeElevation, type FacadeMaterial } from "./facade-materials";
 import type { PlanSource } from "./schematic-model";
 import { sectionDatumLevel } from "./section-datums";
@@ -31,6 +31,8 @@ export type ElevationViewInput = {
   /** Tags in the PDF's own text inside the view (2626 has them; Project 1's text is drawn as lines). */
   textTags: { tag: string; at: At }[];
   legend: { tag: string; name: string; note: string }[];
+  /** The legend's swatches, each measured as a hatch (lib/facade-regions hatchOf), by the entry they illustrate. */
+  swatches?: { tag: string; name: string; hatch: Hatch }[];
 };
 
 /** A window tag: W1, W12A. Its material is that window type's glazing. */
@@ -141,11 +143,16 @@ export function readElevationView(input: ElevationViewInput, materials: FacadeMa
     }
   }
   // A point that reaches its area only by looking round it (it fell on an outline or in the paper) counts half and doesn't
-  // spread: a cap's arrow falling just off the cap would otherwise name the brick below.
-  for (const seed of seeds) if (!landsIn(labels, regions, width, height, seed.at, minArea / 4)) { seed.weight /= 2; seed.loose = true; }
+  // spread: a cap's arrow falling just off the cap would otherwise name the brick below. Tags are exempt: each sits in its
+  // own little outline (a hexagon), so it is always looked round, and it names the panel round it.
+  for (const seed of seeds) if (seed.basis === "note" && !landsIn(labels, regions, width, height, seed.at, minArea / 4)) { seed.weight /= 2; seed.loose = true; }
   const seeded = seeds.map(seed => regionAt(labels, regions, width, height, seed.at, minArea / 4));
   const discrete = new Set(["railing", "glass", "spandrel", "door", "louver"]);
-  const naming = nameRegions(regions, seeds, seeded, { minArea, band: pxPerFt, spreads: index => !discrete.has(materials[index].kind) });
+  const swatches = (input.swatches ?? []).flatMap(swatch => {
+    const material = noteMaterial(materials, input.legend, swatch.tag || swatch.name, swatch.tag, input.source);
+    return material >= 0 ? [{ material, hatch: swatch.hatch }] : [];
+  });
+  const naming = nameRegions(regions, seeds, seeded, { minArea, band: pxPerFt, spreads: index => !discrete.has(materials[index].kind), swatches });
   const pixels = materialPixels(labels, naming, width, height, Math.max(2, Math.round(CLOSE * k)) + 2);
   if (!seeds.length) warnings.push(`${at}: no material notes or tags were read on it.`);
 
@@ -199,7 +206,7 @@ export function readElevationView(input: ElevationViewInput, materials: FacadeMa
     cell: round(cellPx / pxPerFt, 3), cols, rows, runs: encodeGrid(cells, cols, rows),
     areas: [...sf].map(([index, count]) => ({ material: materials[index].id, sf: Math.round(count / pxPerFt ** 2) })).filter(a => a.sf > 0).sort((a, b) => b.sf - a.sf),
     levels: input.levels.map(level => ({ name: level.name, elevation: level.elevation })),
-    named: { tags: regionsNamed(["tag"]), notes: regionsNamed(["note"]), hatch: regionsNamed(["hatch", "band"]), unnamed: regions.filter(r => !r.open && r.area >= minArea && naming.material[r.id] < 0).length },
+    named: { tags: regionsNamed(["tag"]), notes: regionsNamed(["note"]), hatch: regionsNamed(["hatch", "band"]), legend: regionsNamed(["legend"]), unnamed: regions.filter(r => !r.open && r.area >= minArea && naming.material[r.id] < 0).length },
   };
   return { elevation, warnings };
 }
