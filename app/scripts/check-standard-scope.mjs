@@ -102,4 +102,22 @@ const form = P.bidForm(state, "drywall").map(s => s.title);
 assert.equal(form[0], "Provide all permits.");
 assert.ok(form.includes("Excluded: Painting of gypsum board."));
 
-console.log("Standard scope checked: Marcel's Drywall checklist as printed (approved, company-wide, this trade only), the trade's own checklist ahead of its division's others (Concrete, Masonry, Waterproofing, Site concrete), exclusions, fill-ins, lines already there, again-safe, on the bid form.");
+// Lines printed in red in the checklist (Marcel, 4 Dec: "red items aren't universal", 03A's "Incorporation of permanent
+// sheeting and shoring elements within the Work"): marked on their memory entries as source.red, by the whole line or a part.
+const sheeting = C.readChecklists(["03A – CONCRETE", "Formwork for all cast-in-place concrete", "Incorporation of permanent sheeting and shoring elements within the Work.", "Footings for masonry foundation walls."].join("\n"), "03A - Concrete.doc")[0];
+const redEntries = C.checklistEntries(sheeting, sheeting.standard).map(i => entry(i, i.text.startsWith("Incorporation") ? { source: { ...i.source, red: "all" } } : i.text.startsWith("Footings") ? { source: { ...i.source, red: "part" } } : {}));
+const redLines = S.standardScopeFor({ code: "03 30 00", name: "Concrete" }, redEntries);
+assert.deepEqual(redLines.map(l => [l.title, l.optional, l.fillIn]), [
+  ["Formwork for all cast-in-place concrete", false, false],
+  ["Incorporation of permanent sheeting and shoring elements within the Work.", true, false],
+  ["Footings for masonry foundation walls.", false, true],
+], "A line all in red is for some projects only; a line with red words in it is filled in per project");
+assert.deepEqual(S.defaultStandard(redLines).map(l => l.title), ["Formwork for all cast-in-place concrete", "Footings for masonry foundation walls."], "Every trade gets its checklist without the red lines");
+const concreteForm = { ...base, scopes: [] };
+assert.deepEqual(S.addStandardScope(concreteForm, "concrete", S.defaultStandard(redLines), "Marcel Khoury").state.scopes.map(s => [s.title, s.status]), [
+  ["Formwork for all cast-in-place concrete", "approved"],
+  ["Footings for masonry foundation walls.", "draft"],
+], "The red-worded line waits as a draft; the all-red line isn't added unless ticked");
+assert.equal(S.addStandardScope(concreteForm, "concrete", redLines, "Marcel Khoury").added, 3, "Ticked, the red line goes on like any other");
+
+console.log("Standard scope checked: Marcel's Drywall checklist as printed (approved, company-wide, this trade only), the trade's own checklist ahead of its division's others (Concrete, Masonry, Waterproofing, Site concrete), exclusions, fill-ins, lines printed in red (some projects only, or to fill in), lines already there, again-safe, on the bid form.");

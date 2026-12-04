@@ -18,9 +18,18 @@ export const STANDARD_SOURCE = "Standard scope";
 /**
  * One line of a trade's checklist. `own`: it comes from the trade's own checklist (see ownChecklists), not another one
  * from the same division. `fillIn`: it has blanks or a condition ("within ___ weeks", "[AS APPLICABLE]") that only this
- * project can settle, so it goes on the form as a draft for the estimator to complete.
+ * project can settle, so it goes on the form as a draft for the estimator to complete. `optional`: it is printed in red
+ * in the contractor's checklist (Marcel, 4 Dec: "red items aren't universal", such as incorporating permanent sheeting),
+ * so it is offered unticked and goes on a bid form only when someone ticks it for that project.
  */
-export type StandardLine = { key: string; title: string; detail: string; section: "includes" | "excludes"; order: number; checklist: string; own: boolean; fillIn: boolean };
+export type StandardLine = { key: string; title: string; detail: string; section: "includes" | "excludes"; order: number; checklist: string; own: boolean; fillIn: boolean; optional: boolean };
+
+/**
+ * How a checklist line is printed in the contractor's Word file, kept on its memory entry as `source.red`: "all" when the
+ * whole line is red (not on every project), "part" when only some of its words are (a project-specific part to fill in).
+ */
+export const RED_KEY = "red";
+export type RedMark = "all" | "part";
 
 const norm = (s: string) => s.toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
 const ORDER = /^checklist:[^:]*:[^:]*:(includes|excludes):(\d+)$/;
@@ -92,16 +101,18 @@ export function standardScopeFor(pkg: Pick<TradePackage, "code" | "name">, entri
     const title = section === "excludes" ? `Excluded: ${text}` : text;
     const order = e.events.map(x => x.match(ORDER)).find(m => m && m[1] === section);
     const checklist = checklistOf(e);
-    // Blanks and conditions as the checklist import reads them (lib/scope-checklist needsFilling), in the line or its sub-items.
-    const fillIn = needsFilling(text) || (!!e.detail && needsFilling(e.detail));
-    return { key: norm(title), title, detail: e.detail, section, order: order ? Number(order[2]) : Number.MAX_SAFE_INTEGER, checklist, own: own.has(checklist), fillIn };
+    // Blanks and conditions as the checklist import reads them (lib/scope-checklist needsFilling), in the line or its
+    // sub-items, and words printed in red; a line printed all in red is for some projects only.
+    const red = e.source?.[RED_KEY];
+    const fillIn = needsFilling(text) || (!!e.detail && needsFilling(e.detail)) || red === "part";
+    return { key: norm(title), title, detail: e.detail, section, order: order ? Number(order[2]) : Number.MAX_SAFE_INTEGER, checklist, own: own.has(checklist), fillIn, optional: red === "all" };
   }).sort(byChecklist);
   const seen = new Set<string>();
   return lines.filter(l => { if (!l.key || seen.has(l.key)) return false; seen.add(l.key); return true; });
 }
 
-/** The lines a trade gets unless the estimator picks otherwise: its own checklists'. */
-export const defaultStandard = (lines: StandardLine[]): StandardLine[] => lines.filter(l => l.own);
+/** The lines a trade gets unless the estimator picks otherwise: its own checklists', without the lines printed in red. */
+export const defaultStandard = (lines: StandardLine[]): StandardLine[] => lines.filter(l => l.own && !l.optional);
 
 export type ChecklistGroup = { checklist: string; own: boolean; lines: StandardLine[] };
 /** The trade's standard lines by checklist, in the order standardScopeFor gives (its own checklists first). */

@@ -60,7 +60,7 @@ export function ScopeExportButton({ state, projectName, notify }: { state: Procu
     {open && <Modal title="Export scopes" subtitle="The scope as each trade shows it, for the trades you choose, as Excel or PDF." onClose={() => { if (!busy) setOpen(false); }}>
       <form className="scope-export" onSubmit={e => { e.preventDefault(); void save(); }}>
         <fieldset><legend>What to include</legend>
-          <label><input type="checkbox" checked={general} onChange={e => setGeneral(e.target.checked)}/> General scope: the short lines each trade opens on</label>
+          <label><input type="checkbox" checked={general} onChange={e => setGeneral(e.target.checked)}/> Headings: the grouped lines each trade's detailed scope sits under</label>
           <label><input type="checkbox" checked={detailed} onChange={e => setDetailed(e.target.checked)}/> Detailed scope: every bid-form line, with the lines that apply to every trade</label>
         </fieldset>
         <fieldset><legend>Trades · {chosen.length} of {all.length}</legend>
