@@ -7,15 +7,20 @@
 import type { PDFPageProxy } from "pdfjs-dist";
 import { aiJob } from "./ai-more-client";
 import type { ElevationLegendRead, ElevationLevelRead, ElevationNoteRead, ElevationViewRead } from "./ai-jobs-more";
-import { exteriorElevationSheets, separateViews, type FacadeElevation, type FacadeMaterial, type FacadeReading } from "./facade-materials";
+import { drawingTextRuns } from "./drawing-dimensions";
+import { exteriorElevationSheets, separateViews, type FacadeElevation, type FacadeMaterial, type FacadeReading, type OpeningType } from "./facade-materials";
+import { pieceKind } from "./facade-pieces";
 import { readElevationView } from "./facade-reading";
 import { hatchOf, type Hatch } from "./facade-regions";
 import { textLegend, viewTextTags } from "./facade-text-tags";
+import { legendTypeSizes, typeKey } from "./facade-window-types";
+import { glazingDetailSheets, printedGlazingElevations, printedWindowSizes } from "./glazing-detail-references";
 import { pageTurn } from "./page-turns";
 import { vectorsFromOperators } from "./plan-vectors";
 import { drawingRegister, type StoredDocument } from "./project-files";
 import { openStoredPdf, readPageTextBoxes, renderStoredGray, renderStoredPage, renderStoredRegion } from "./project-files-client";
 import { feetPerInch, type SchematicModel } from "./schematic-model";
+import { pageTextBoxes } from "./text-anchor";
 
 type Box = [number, number, number, number];
 /** The most pixels a view is drawn at for reading (8 million: 2626's tallest elevation at 2 pixels a point is 7.9). */
@@ -137,6 +142,49 @@ export async function readFacade(args: { documents: StoredDocument[]; model: Sch
     }
   }
   if (!elevations.length) throw new Error(warnings.length ? warnings.join(" ") : "No elevation could be read.");
+  const reading: FacadeReading = { elevations, materials, readAt: new Date().toISOString(), warnings, cost: Math.round(cost * 10000) / 10000 };
+  const opening = await readOpeningTypes({ documents: args.documents, facade: reading, signal: args.signal, onProgress: args.onProgress });
   // Every material stays in the list, read or not: the elevations' grids point into it by position.
-  return { elevations, materials, readAt: new Date().toISOString(), warnings, cost: Math.round(cost * 10000) / 10000 };
+  return { ...reading, openingTypes: opening.types, warnings: [...warnings, ...opening.warnings] };
+}
+
+/** A sheet's own text and lines, for reading its dimensions. */
+async function readSheetDrawing(doc: StoredDocument, pageNumber: number) {
+  const [pdfjs, pdf] = await Promise.all([import("pdfjs-dist"), openStoredPdf(doc)]);
+  const page: PDFPageProxy = await pdf.getPage(pageNumber), view = page.getViewport({ scale: 1 });
+  const { items } = await pageTurn(() => page.getTextContent(), true);
+  const words = items.filter(item => "str" in item);
+  const operators = await pageTurn(() => page.getOperatorList(), true).catch(() => null);
+  const segments = operators ? vectorsFromOperators(operators, pdfjs.OPS as unknown as Record<string, number>, view.transform).segments : [];
+  page.cleanup();
+  return { text: drawingTextRuns(words, view), boxes: pageTextBoxes(words, view), segments };
+}
+
+/**
+ * The sizes of the window, storefront and louver types the facade's tags name (W1, SF3), read from the schedule and legend
+ * sheets' own text and lines: no AI. Sheets drawn without text (Project 1's) give none; their openings keep their sizes
+ * as measured on the elevations. Returns the types found and warnings for sheets that couldn't be read.
+ */
+export async function readOpeningTypes(args: { documents: StoredDocument[]; facade: FacadeReading; signal?: AbortSignal; onProgress?: (text: string) => void }): Promise<{ types: OpeningType[]; warnings: string[] }> {
+  const found: OpeningType[] = [], warnings: string[] = [];
+  const tags = new Set(args.facade.materials.flatMap(m => m.tag && pieceKind(m) === "opening" ? [typeKey(m.tag)] : []));
+  if (tags.size) for (const row of glazingDetailSheets(drawingRegister(args.documents))) {
+    args.signal?.throwIfAborted();
+    args.onProgress?.(`Reading the window sizes on ${row.sheet}…`);
+    try {
+      const { text, boxes, segments } = await readSheetDrawing(row.doc, row.page);
+      const printed = [...printedGlazingElevations(text, segments), ...printedWindowSizes(boxes)].flatMap(p => p.size ? [{
+        tag: typeKey(p.tag), width: p.size.width, height: p.size.height, widthLabel: p.size.widthLabel, heightLabel: p.size.heightLabel, quote: p.quote,
+      }] : []);
+      for (const size of [...legendTypeSizes(text, segments), ...printed]) {
+        if (found.some(type => type.tag === size.tag)) continue;
+        found.push({ tag: size.tag, width: size.width, height: size.height, widthLabel: size.widthLabel, heightLabel: size.heightLabel,
+          source: { documentId: row.doc.id, sheet: row.sheet, page: row.page, quote: size.quote } });
+      }
+    } catch (error) {
+      if (args.signal?.aborted) throw error;
+      warnings.push(`${row.sheet}: its window sizes could not be read.`);
+    }
+  }
+  return { types: found.sort((a, b) => a.tag.localeCompare(b.tag, "en", { numeric: true })), warnings };
 }

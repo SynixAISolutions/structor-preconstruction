@@ -4,7 +4,7 @@
 
 import type { TextBox } from "./text-anchor";
 
-const WINDOW_TAG = /^W\d{1,3}[A-Z]?$/;
+const WINDOW_TAG = /^W\d{1,3}(?:\.\d{1,2})?[A-Z]?$/;
 
 /** `view` is [x, y, width, height] in page fractions; positions come back as fractions of the view. */
 export function viewTextTags(boxes: TextBox[], view: [number, number, number, number], legend: { tag: string }[]): { tag: string; at: [number, number] }[] {
