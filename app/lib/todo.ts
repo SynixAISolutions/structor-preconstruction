@@ -227,6 +227,10 @@ export function deriveTodo(input: TodoInput): TodoSummary {
       const company = award.snapshot.company.name;
       const r = { refs: { awardId: award.id } };
       const byStage: Partial<Record<typeof stage, Omit<TodoTask, "id" | "group" | "screen" | "packageId" | "refs" | "count">>> = {
+        // Awarded with Award subcontract (Marcel, 4 Dec): the agreement goes back and forth through the sub's portal.
+        "agreement-subcontractor": { title: `Waiting for ${company} to review the ${pkg.name} subcontract`, detail: `Round ${award.review?.round ?? 1} is in their portal.`, status: "waiting", priority: "low" },
+        "agreement-contractor": { title: `Answer ${company}'s comments on the ${pkg.name} subcontract`, detail: "They sent the agreement back. Accept, reject or reply to each comment and send it back.", status: "todo", priority: "high" },
+        "agreement-agreed": { title: `Execute the ${pkg.name} subcontract`, detail: `${company} agreed to the agreement.`, status: "todo", priority: "high" },
         "exhibit-draft": { title: `Share Exhibit A with ${company}`, detail: `${pkg.name}: revision ${award.exhibit.revisions.length} is ready to send.`, status: "todo", priority: "high" },
         "exhibit-shared": { title: `Waiting for ${company} to review Exhibit A`, detail: `${pkg.name}: shared, no answer yet.`, status: "waiting", priority: "low" },
         "exhibit-changes-requested": { title: `Answer ${company}'s Exhibit A comments`, detail: `${pkg.name}: ${plural(unresolvedComments(award).length, "comment")} unresolved.`, status: "todo", priority: "high" },

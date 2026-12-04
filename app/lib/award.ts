@@ -12,10 +12,14 @@
 // signatures, not a legal e-signature; with it, an envelope carries the package and its signers'
 // progress moves the subcontract along (lib/docusign). Pure functions; rule violations throw
 // AwardRuleError with field-level errors.
+//
+// Marcel, 4 Dec (item 2): a trade can also be awarded from Subcontract agreement ("Award subcontract": a sub from the
+// scope review and an amount). That award carries `review`, the agreement's back and forth with the sub through their
+// portal, and its actions are in lib/subcontract-review; the Exhibit A and signature steps below are then not used.
 
 import type { BudgetState, LevelingBasis, LevelingCandidate } from "./budget";
-import type { DirectoryCompany, Procurement } from "./procurement";
-import type { Alternate, ScopeAnswer, Submission } from "./submissions";
+import type { DirectoryCompany, Procurement, PublishedForm, TradePackage } from "./procurement";
+import type { Alternate, ScopeAnswer, Submission, SubmittedRevision } from "./submissions";
 import type { ClarificationLine, ClarificationRequest } from "./clarifications";
 import { MCN_EXHIBIT_TEMPLATE, MCN_SUBCONTRACT_TEMPLATE } from "./data/templates";
 import { contractFileLines, missingContractFiles, type ContractFiles } from "./contract-files";
@@ -100,6 +104,33 @@ export type Subcontract = {
   executedCopy: string | null;
 };
 
+/**
+ * The subcontract agreement's review with the subcontractor (Marcel, 4 Dec, item 2: "subs comment through their portal, and
+ * an activity log shows who has the ball in court"). `status` is whose move it is: the subcontractor reviewing the round
+ * they were sent, our team answering their comments, or the subcontractor agreed to that round and it's ours to execute.
+ * Actions: lib/subcontract-review.
+ */
+export type ReviewStatus = "with-subcontractor" | "with-contractor" | "agreed";
+export type ReviewReply = { id: string; party: Party; author: string; text: string; at: string; round: number };
+/** Accepted or rejected by the other side; withdrawn by whoever wrote it. */
+export type ReviewDecision = { kind: "accepted" | "rejected" | "withdrawn"; party: Party; by: string; at: string; note: string };
+/** One comment on the agreement, its replies and how it was settled. `about`: "Agreement", "Exhibit A", "Exhibit C"... */
+export type ReviewComment = { id: string; round: number; party: Party; author: string; about: string; text: string; at: string; replies: ReviewReply[]; decision: ReviewDecision | null };
+/** One line of the activity log: who did what, and whose court the ball is in after it (null once executed). */
+export type ReviewEntry = { id: string; at: string; party: Party; by: string; text: string; ball: Party | null };
+export type AgreementReview = {
+  status: ReviewStatus;
+  /** How many times the agreement has been sent to the subcontractor. */
+  round: number;
+  /** The general contractor's legal name, as the agreement names it. */
+  contractor: string;
+  sentAt: string;
+  comments: ReviewComment[];
+  log: ReviewEntry[];
+  /** The subcontractor's agreement to the round they were sent; cleared when the team reopens it. */
+  agreed: { by: string; at: string; round: number; exhibitRevision: number } | null;
+};
+
 /** What was awarded, frozen at award time. */
 export type AwardSnapshot = {
   projectName: string; packageName: string; packageCode: string; packageOwner: string; formVersion: number;
@@ -133,9 +164,12 @@ export type Award = {
   subcontract: Subcontract | null;
   cancelled: { by: string; at: string; reason: string } | null;
   createdAt: string; createdBy: string; updatedAt: string;
+  /** Present on awards made with Award subcontract (lib/subcontract-review); `subcontract` is then the agreement as last sent. */
+  review?: AgreementReview;
 };
 
-export type AwardNotificationKind = "exhibit-shared" | "exhibit-changes-requested" | "exhibit-agreed" | "subcontract-sent" | "subcontract-signed" | "subcontract-countersigned" | "subcontract-executed" | "subcontract-declined" | "award-cancelled";
+export type AwardNotificationKind = "exhibit-shared" | "exhibit-changes-requested" | "exhibit-agreed" | "subcontract-sent" | "subcontract-signed" | "subcontract-countersigned" | "subcontract-executed" | "subcontract-declined" | "award-cancelled"
+  | "agreement-sent" | "agreement-returned" | "agreement-agreed" | "agreement-reopened";
 /** `recipient` is a team member's name ("team") or a directory bidder id ("bidder"). */
 export type AwardNotification = { id: string; awardId: string; kind: AwardNotificationKind; recipientType: "team" | "bidder"; recipient: string; text: string; at: string; read: boolean };
 
@@ -148,7 +182,8 @@ export type AwardContext = {
   /** From levelingCandidates() over the CURRENT reviewed leveling workspace. */
   candidates: LevelingCandidate[];
   budget: BudgetState;
-  directory: DirectoryCompany[];
+  /** With `email` where known: a company awarded without a portal bid is reached at its directory address. */
+  directory: (DirectoryCompany & { email?: string })[];
   /** Optional, for customer templates (owner name, street address, schedule dates). */
   owner?: string; projectAddress?: string; projectStart?: string; projectFinish?: string;
   /** The project's clarification requests. Written answers applied in leveling are carried into Exhibit A. */
@@ -157,7 +192,7 @@ export type AwardContext = {
   documents?: ExhibitDocument[];
 };
 
-export type AwardErrors = Partial<Record<"candidate" | "basis" | "budgetLineId" | "allowanceIds" | "award" | "exhibit" | "comment" | "subcontract" | "contractorName" | "signature" | "name" | "email" | "reason", string>>;
+export type AwardErrors = Partial<Record<"candidate" | "basis" | "budgetLineId" | "allowanceIds" | "award" | "exhibit" | "comment" | "subcontract" | "contractorName" | "signature" | "name" | "email" | "reason" | "amount" | "choice", string>>;
 
 export class AwardRuleError extends Error {
   readonly errors: AwardErrors;
@@ -199,11 +234,15 @@ export const unresolvedComments = (award: Award): ExhibitComment[] => award.exhi
 
 export type AwardStage =
   | "cancelled" | "exhibit-draft" | "exhibit-shared" | "exhibit-changes-requested" | "exhibit-agreed"
-  | "subcontract-draft" | "signature-pending" | "subcontractor-signed" | "countersigned" | "executed";
+  | "subcontract-draft" | "signature-pending" | "subcontractor-signed" | "countersigned" | "executed"
+  /** An Award subcontract award under review (lib/subcontract-review): with the sub, with us, or agreed and ours to execute. */
+  | "agreement-subcontractor" | "agreement-contractor" | "agreement-agreed";
 
 /** One label for where an award stands. */
 export function awardStage(award: Award): AwardStage {
   if (award.cancelled) return "cancelled";
+  if (award.review && (!award.subcontract || award.subcontract.status === "draft"))
+    return award.review.status === "with-subcontractor" ? "agreement-subcontractor" : award.review.status === "with-contractor" ? "agreement-contractor" : "agreement-agreed";
   if (award.subcontract) return award.subcontract.status === "draft" ? "subcontract-draft" : award.subcontract.status;
   return `exhibit-${award.exhibit.status}` as AwardStage;
 }
@@ -224,8 +263,14 @@ const exclusionLines = (snapshot: AwardSnapshot) => [...snapshot.scope.filter(i 
 const documentLines = (snapshot: AwardSnapshot, fallback: string[]): string[] =>
   ["Documents:", ...(snapshot.documents?.length ? snapshot.documents.map(d => `${d.section} — ${d.description}${d.date ? ` · ${d.date}` : ""}`) : fallback)];
 
+/**
+ * The scope items in the subcontract: those the bid includes (Y, P), and every item when there was no portal bid to answer
+ * them (answer null: awarded from the scope review with Award subcontract, Marcel 4 Dec), when the whole form is the scope.
+ */
+const includedScope = (snapshot: AwardSnapshot) => snapshot.scope.filter(item => item.answer === "Y" || item.answer === "P" || item.answer === null);
+
 function renderLayout(layout: TemplateLayout, values: Partial<Record<TemplateField, string>>, snapshot: AwardSnapshot): DocumentContent {
-  const included = snapshot.scope.filter(item => item.answer === "Y" || item.answer === "P");
+  const included = includedScope(snapshot);
   const sections = layout.blocks.map((block): DocumentSection => {
     const heading = fill(block.heading, values);
     switch (block.kind) {
@@ -253,7 +298,7 @@ function fieldValues(snapshot: AwardSnapshot, award: Pick<Award, "amount" | "bas
 /** Exhibit A: the customer's layout when the template has one, otherwise the built-in sample layout. */
 export const generateSampleExhibit: ExhibitGenerator = (snapshot, award, template) => {
   if (template.layout) return renderLayout(template.layout, fieldValues(snapshot, award, template), snapshot);
-  const included = snapshot.scope.filter(item => item.answer === "Y" || item.answer === "P");
+  const included = includedScope(snapshot);
   const sections: DocumentSection[] = [
     { heading: "Project and parties", lines: [`Project: ${snapshot.projectName}`, `Trade: ${snapshot.packageCode} · ${snapshot.packageName}`, `Subcontractor: ${snapshot.company.name}`, `Bid form version ${snapshot.formVersion}; bid revision ${award.revisionNumber}.`] },
     { heading: "Scope of work", lines: included.length ? included.map(scopeLine) : ["No scope items were included in the bid."] },
@@ -293,19 +338,22 @@ export const renderDocumentText = (content: DocumentContent): string =>
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
-type Note = Omit<AwardNotification, "id" | "read" | "awardId">;
-function findAward(state: AwardState, id: string): Award {
+// Shared with lib/subcontract-review, which acts on the same records.
+export type Note = Omit<AwardNotification, "id" | "read" | "awardId">;
+export function findAward(state: AwardState, id: string): Award {
   return state.awards.find(a => a.id === id) ?? fail({ award: "That award no longer exists." });
 }
-const live = (award: Award): Award => (award.cancelled ? fail({ award: "This award was cancelled." }) : award);
-const replace = (state: AwardState, award: Award, notes: Note[] = []): AwardState => ({
+export const live = (award: Award): Award => (award.cancelled ? fail({ award: "This award was cancelled." }) : award);
+export const replace = (state: AwardState, award: Award, notes: Note[] = []): AwardState => ({
   awards: state.awards.map(a => a.id === award.id ? award : a),
   notifications: [...state.notifications, ...notes.map(n => ({ ...n, id: newId(), awardId: award.id, read: false }))],
 });
-const toTeam = (award: Award, kind: AwardNotificationKind, text: string, at: string): Note => ({ kind, recipientType: "team", recipient: award.snapshot.packageOwner, text, at });
-const toBidder = (award: Award, kind: AwardNotificationKind, text: string, at: string): Note => ({ kind, recipientType: "bidder", recipient: award.bidderId, text, at });
+export const toTeam = (award: Award, kind: AwardNotificationKind, text: string, at: string): Note => ({ kind, recipientType: "team", recipient: award.snapshot.packageOwner, text, at });
+export const toBidder = (award: Award, kind: AwardNotificationKind, text: string, at: string): Note => ({ kind, recipientType: "bidder", recipient: award.bidderId, text, at });
+/** Exhibit A comments, share and agreement and the typed signatures belong to awards made from leveling; one made with Award subcontract is reviewed under Subcontract agreement. */
+const notReviewed = (award: Award): Award => award.review ? fail({ award: "This award is reviewed with the subcontractor under Subcontract agreement." }) : award;
 
-function validContent(content: DocumentContent): DocumentContent {
+export function validContent(content: DocumentContent): DocumentContent {
   const title = typeof content?.title === "string" ? content.title.trim() : "";
   const sections = Array.isArray(content?.sections) ? content.sections.map(s => ({
     heading: typeof s?.heading === "string" ? s.heading.trim() : "",
@@ -318,13 +366,56 @@ function validContent(content: DocumentContent): DocumentContent {
 
 // ── Award ───────────────────────────────────────────────────────────────────
 
+const writtenAnswer = (a: NonNullable<ClarificationLine["answer"]>) =>
+  `${a.kind === "included" ? "Included at no added cost" : a.kind === "add" ? `Included for an added ${usd(a.amount!)}` : "Excluded"}, confirmed in writing ${a.at.slice(0, 10)} by ${a.by}${a.note ? `: "${a.note}"` : ""}`;
+
+/** The budget line and allowances an award is linked to, checked against the budget. */
+export function awardLinks(ctx: Pick<AwardContext, "budget">, input: { budgetLineId?: string | null; allowanceIds?: string[] }) {
+  const budgetLineId = input.budgetLineId || null;
+  if (budgetLineId) {
+    const line = ctx.budget.lines.find(l => l.id === budgetLineId) ?? fail({ budgetLineId: "That budget line no longer exists." });
+    if (line.classification !== "direct") fail({ budgetLineId: "Link a direct construction line." });
+  }
+  const allowances = [...new Set(input.allowanceIds ?? [])].map(id => ctx.budget.allowances.find(a => a.id === id) ?? fail({ allowanceIds: "An allowance no longer exists." }));
+  if (allowances.some(a => a.status === "excluded")) fail({ allowanceIds: "Excluded allowances cannot be part of an award." });
+  return { budgetLineId, allowances };
+}
+
+/**
+ * What is awarded, frozen: the trade's bid form with the bid's answers, written clarification answers applied in leveling,
+ * the documents and the company. `revision` null: the company has no portal bid on the current form (awarded from the
+ * scope review with Award subcontract), so no item carries an answer and the whole form is the scope.
+ */
+export function awardSnapshot(ctx: AwardContext, pkg: TradePackage, form: PublishedForm, bid: { revision: SubmittedRevision | null; levelingBidderId: string; bidderId: string }, allowances: BudgetState["allowances"]): AwardSnapshot {
+  const { revision } = bid;
+  const answers = new Map((revision?.responses ?? []).map(r => [r.scopeItemId, r]));
+  // Written answers applied in leveling, if they answer this revision's own response (a newer revision makes them moot).
+  // They override the bid's answer, so an item the sub agreed to add is in the scope of work, not excluded.
+  const clarified = new Map((revision ? ctx.clarifications ?? [] : [])
+    .filter(r => r.bidderId === bid.levelingBidderId && r.packageId === pkg.id && r.status !== "cancelled")
+    .flatMap(r => r.lines.filter(l => l.appliedAt && l.answer && (answers.get(l.scopeItemId)?.answer ?? "") === l.bid.status && (answers.get(l.scopeItemId)?.note ?? "") === l.bid.note))
+    .sort((a, b) => a.appliedAt!.localeCompare(b.appliedAt!))
+    .map(l => [l.scopeItemId, l]));
+  const company = ctx.directory.find(c => c.id === bid.bidderId);
+  return {
+    projectName: ctx.projectName, packageName: pkg.name, packageCode: pkg.code, packageOwner: pkg.owner, formVersion: revision?.formVersion ?? form.version,
+    owner: ctx.owner?.trim() ?? "", projectAddress: ctx.projectAddress?.trim() ?? "", projectStart: ctx.projectStart ?? "", projectFinish: ctx.projectFinish ?? "",
+    ...(ctx.documents?.length ? { documents: ctx.documents.map(d => ({ section: d.section.trim(), description: d.description.trim(), date: d.date.trim() })).filter(d => d.section && d.description).slice(0, 200) } : {}),
+    scope: form.items.map(item => {
+      const c = clarified.get(item.id)?.answer;
+      return { ...item, answer: c ? (c.kind === "excluded" ? "N" : "Y") : answers.get(item.id)?.answer ?? null, note: c ? writtenAnswer(c) : answers.get(item.id)?.note ?? "" };
+    }),
+    exclusions: [...(revision?.exclusions ?? [])], alternates: structuredClone(revision?.alternates ?? []),
+    clarifications: [...(revision?.clarifications ?? []), ...[...clarified.values()].map(l => `${l.item}: ${writtenAnswer(l.answer!)}.`)],
+    allowances: allowances.map(a => ({ id: a.id, name: a.name, amount: a.amount, source: a.source, status: a.status })),
+    company: { name: company?.company ?? bid.bidderId, contact: revision?.submitter.name ?? company?.name ?? "", email: revision?.submitter.email ?? company?.email ?? "" },
+  };
+}
+
 /**
  * Awards a package to the chosen leveled bidder at the chosen value basis, freezes what was
  * awarded, and drafts Exhibit A revision 1. One live award per package.
  */
-const writtenAnswer = (a: NonNullable<ClarificationLine["answer"]>) =>
-  `${a.kind === "included" ? "Included at no added cost" : a.kind === "add" ? `Included for an added ${usd(a.amount!)}` : "Excluded"}, confirmed in writing ${a.at.slice(0, 10)} by ${a.by}${a.note ? `: "${a.note}"` : ""}`;
-
 export function createAward(
   state: AwardState, ctx: AwardContext,
   input: { levelingBidderId: string; basis: LevelingBasis; budgetLineId?: string | null; allowanceIds?: string[]; bestAndFinal?: AwardBestAndFinal | null },
@@ -348,36 +439,8 @@ export function createAward(
   if (revision.formVersion !== form.version) fail({ candidate: "That bid answers an older bid form." });
   if (activeAward(state, pkg!.id)) fail({ award: `${pkg!.name} is already awarded. Cancel that award first.` });
 
-  const budgetLineId = input.budgetLineId || null;
-  if (budgetLineId) {
-    const line = ctx.budget.lines.find(l => l.id === budgetLineId) ?? fail({ budgetLineId: "That budget line no longer exists." });
-    if (line.classification !== "direct") fail({ budgetLineId: "Link a direct construction line." });
-  }
-  const allowances = [...new Set(input.allowanceIds ?? [])].map(id => ctx.budget.allowances.find(a => a.id === id) ?? fail({ allowanceIds: "An allowance no longer exists." }));
-  if (allowances.some(a => a.status === "excluded")) fail({ allowanceIds: "Excluded allowances cannot be part of an award." });
-
-  const answers = new Map(revision.responses.map(r => [r.scopeItemId, r]));
-  // Written answers applied in leveling, if they answer this revision's own response (a newer revision makes them moot).
-  // They override the bid's answer, so an item the sub agreed to add is in the scope of work, not excluded.
-  const clarified = new Map((ctx.clarifications ?? [])
-    .filter(r => r.bidderId === candidate.levelingBidderId && r.packageId === pkg!.id && r.status !== "cancelled")
-    .flatMap(r => r.lines.filter(l => l.appliedAt && l.answer && (answers.get(l.scopeItemId)?.answer ?? "") === l.bid.status && (answers.get(l.scopeItemId)?.note ?? "") === l.bid.note))
-    .sort((a, b) => a.appliedAt!.localeCompare(b.appliedAt!))
-    .map(l => [l.scopeItemId, l]));
-  const company = ctx.directory.find(c => c.id === submission.bidderId);
-  const snapshot: AwardSnapshot = {
-    projectName: ctx.projectName, packageName: pkg!.name, packageCode: pkg!.code, packageOwner: pkg!.owner, formVersion: revision.formVersion,
-    owner: ctx.owner?.trim() ?? "", projectAddress: ctx.projectAddress?.trim() ?? "", projectStart: ctx.projectStart ?? "", projectFinish: ctx.projectFinish ?? "",
-    ...(ctx.documents?.length ? { documents: ctx.documents.map(d => ({ section: d.section.trim(), description: d.description.trim(), date: d.date.trim() })).filter(d => d.section && d.description).slice(0, 200) } : {}),
-    scope: form.items.map(item => {
-      const c = clarified.get(item.id)?.answer;
-      return { ...item, answer: c ? (c.kind === "excluded" ? "N" : "Y") : answers.get(item.id)?.answer ?? null, note: c ? writtenAnswer(c) : answers.get(item.id)?.note ?? "" };
-    }),
-    exclusions: [...revision.exclusions], alternates: structuredClone(revision.alternates),
-    clarifications: [...revision.clarifications, ...[...clarified.values()].map(l => `${l.item}: ${writtenAnswer(l.answer!)}.`)],
-    allowances: allowances.map(a => ({ id: a.id, name: a.name, amount: a.amount, source: a.source, status: a.status })),
-    company: { name: company?.company ?? submission.bidderId, contact: revision.submitter.name, email: revision.submitter.email },
-  };
+  const { budgetLineId, allowances } = awardLinks(ctx, input);
+  const snapshot = awardSnapshot(ctx, pkg!, form, { revision, levelingBidderId: candidate.levelingBidderId, bidderId: submission.bidderId }, allowances);
   const terms = { amount: amount!, basis: input.basis, revisionNumber: revision.number, ...(bestAndFinal ? { bestAndFinal } : {}) };
   const award: Award = {
     id: newId(), projectId: ctx.projectId, packageId: pkg!.id, invitationId: invitation!.id, bidderId: submission.bidderId, submissionId: submission.id,
@@ -398,6 +461,8 @@ export function createAward(
 export function applyBestAndFinal(state: AwardState, id: string, offer: AwardBestAndFinal, by: string, at = now()): AwardState {
   const award = live(findAward(state, id));
   if (award.subcontract && award.subcontract.status !== "draft") fail({ subcontract: "The subcontract already went out at its amount. Cancel the award to change it." });
+  if (award.review?.status === "with-subcontractor") fail({ subcontract: "The agreement is with the subcontractor. Change the amount when it comes back to you." });
+  if (award.review?.status === "agreed") fail({ subcontract: "The subcontractor agreed to this amount. Reopen the agreement to change it." });
   if (!(offer.amount > 0)) fail({ basis: "A best and final offer needs an amount." });
   if (offer.amount === award.amount && award.bestAndFinal?.receivedAt === offer.receivedAt) return state;
   const latest = latestExhibit(award), was = usd(award.amount), now_ = usd(offer.amount), words = basisWords(award);
@@ -405,7 +470,8 @@ export function applyBestAndFinal(state: AwardState, id: string, offer: AwardBes
   const statesAmount = JSON.stringify(content) !== JSON.stringify(latest.content);
   const reopened = statesAmount && award.exhibit.status === "agreed";
   const exhibit: ExhibitA = statesAmount ? { ...award.exhibit, status: "draft", agreement: null, revisions: [...award.exhibit.revisions, { number: latest.number + 1, content, template: latest.template, createdAt: at, createdBy: by, note: `Amount updated to the ${BEST_AND_FINAL}, ${now_}.` }] } : award.exhibit;
-  return replace(state, { ...award, amount: offer.amount, bestAndFinal: offer, exhibit, subcontract: null, updatedAt: at },
+  // Under review the agreement stays as last sent; it is drawn up again at the new amount when it's sent back.
+  return replace(state, { ...award, amount: offer.amount, bestAndFinal: offer, exhibit, subcontract: award.review ? award.subcontract : null, updatedAt: at },
     [toTeam(award, reopened ? "exhibit-changes-requested" : "exhibit-shared", `The ${award.snapshot.packageName} contract amount is now ${now_}, the ${BEST_AND_FINAL}.${reopened ? " Exhibit A needs agreeing again at that amount." : ""}`, at)]);
 }
 
@@ -423,6 +489,9 @@ export function cancelAward(state: AwardState, id: string, reason: string, by: s
 /** A new Exhibit A revision with edited content. Returns to draft; not allowed once agreed. */
 export function reviseExhibit(state: AwardState, id: string, content: DocumentContent, note: string, by: string, at = now()): AwardState {
   const award = live(findAward(state, id));
+  // Under review, revisions are made on our turn, so the subcontractor's comments always refer to the revision they were sent.
+  if (award.review?.status === "with-subcontractor") fail({ exhibit: `Exhibit A is with ${award.snapshot.company.name} for review. Revise it when it comes back to you.` });
+  if (award.review?.status === "agreed") fail({ exhibit: "The subcontractor agreed to this revision. Reopen the agreement to change it." });
   if (award.exhibit.status === "agreed") fail({ exhibit: "Exhibit A is agreed and locked." });
   const revision: ExhibitRevision = { number: award.exhibit.revisions.length + 1, content: validContent(content), template: latestExhibit(award).template, createdAt: at, createdBy: by, note: (note ?? "").trim() };
   return replace(state, { ...award, exhibit: { ...award.exhibit, status: "draft", revisions: [...award.exhibit.revisions, revision] }, updatedAt: at });
@@ -430,7 +499,7 @@ export function reviseExhibit(state: AwardState, id: string, content: DocumentCo
 
 /** draft or changes-requested → shared; the subcontractor is told. */
 export function shareExhibit(state: AwardState, id: string, at = now()): AwardState {
-  const award = live(findAward(state, id));
+  const award = notReviewed(live(findAward(state, id)));
   if (award.exhibit.status === "agreed") fail({ exhibit: "Exhibit A is already agreed." });
   if (award.exhibit.status === "shared") fail({ exhibit: "This revision is already shared." });
   const n = latestExhibit(award).number;
@@ -440,7 +509,7 @@ export function shareExhibit(state: AwardState, id: string, at = now()): AwardSt
 
 /** Either side may comment on the latest revision until agreement. */
 export function addExhibitComment(state: AwardState, id: string, input: { author: string; party: Party; text: string }, at = now()): AwardState {
-  const award = live(findAward(state, id));
+  const award = notReviewed(live(findAward(state, id)));
   if (award.exhibit.status === "agreed") fail({ comment: "Exhibit A is agreed and locked." });
   if (input.party !== "contractor" && input.party !== "subcontractor") fail({ comment: "Say which side is commenting." });
   if (!input.author?.trim()) fail({ name: "Enter who is commenting." });
@@ -450,7 +519,7 @@ export function addExhibitComment(state: AwardState, id: string, input: { author
 }
 
 export function setCommentResolved(state: AwardState, id: string, commentId: string, resolved: boolean, by: string, at = now()): AwardState {
-  const award = live(findAward(state, id));
+  const award = notReviewed(live(findAward(state, id)));
   if (award.exhibit.status === "agreed") fail({ comment: "Exhibit A is agreed and locked." });
   if (!award.exhibit.comments.some(c => c.id === commentId)) fail({ comment: "That comment no longer exists." });
   const comments = award.exhibit.comments.map(c => c.id === commentId ? { ...c, resolved, resolvedBy: resolved ? by : null, resolvedAt: resolved ? at : null } : c);
@@ -459,7 +528,7 @@ export function setCommentResolved(state: AwardState, id: string, commentId: str
 
 /** shared → changes-requested, with the subcontractor's comment; the package owner is told. */
 export function requestExhibitChanges(state: AwardState, id: string, input: { author: string; text: string }, at = now()): AwardState {
-  const award = live(findAward(state, id));
+  const award = notReviewed(live(findAward(state, id)));
   if (award.exhibit.status !== "shared") fail({ exhibit: "Changes can be requested on a shared revision only." });
   const commented = addExhibitComment(state, id, { ...input, party: "subcontractor" }, at);
   const updated = findAward(commented, id);
@@ -469,7 +538,7 @@ export function requestExhibitChanges(state: AwardState, id: string, input: { au
 
 /** shared → agreed. Every comment must be resolved first. */
 export function agreeExhibit(state: AwardState, id: string, by: string, party: Party, at = now()): AwardState {
-  const award = live(findAward(state, id));
+  const award = notReviewed(live(findAward(state, id)));
   if (award.exhibit.status !== "shared") fail({ exhibit: "Only a shared revision can be agreed." });
   const open = unresolvedComments(award).length;
   if (open) fail({ exhibit: `${open} comment${open === 1 ? " is" : "s are"} still unresolved.` });
@@ -486,12 +555,17 @@ export function generateSubcontract(
   state: AwardState, id: string, contractorName: string, by: string, at = now(),
   generate: SubcontractGenerator = generateSampleSubcontract, template: DocumentTemplate = DEFAULT_SUBCONTRACT_TEMPLATE,
 ): AwardState {
-  const award = live(findAward(state, id));
+  const award = notReviewed(live(findAward(state, id)));
   const agreement = award.exhibit.status === "agreed" ? award.exhibit.agreement : null;
   if (!agreement) fail({ subcontract: "Agree Exhibit A before generating the subcontract." });
   if (award.subcontract && award.subcontract.status !== "draft") fail({ subcontract: "The subcontract has already been sent for signature." });
-  if (!contractorName?.trim()) fail({ contractorName: "Enter the general contractor's legal name." });
   const exhibit = award.exhibit.revisions.find(r => r.number === agreement!.revisionNumber)!;
+  return replace(state, { ...award, subcontract: subcontractDraft(award, exhibit, contractorName, by, at, generate, template), updatedAt: at });
+}
+
+/** The subcontract drawn up from an Exhibit A revision, the award's amount and its contract package (frozen into it). */
+export function subcontractDraft(award: Award, exhibit: ExhibitRevision, contractorName: string, by: string, at: string, generate: SubcontractGenerator = generateSampleSubcontract, template: DocumentTemplate = DEFAULT_SUBCONTRACT_TEMPLATE): Subcontract {
+  if (!contractorName?.trim()) fail({ contractorName: "Enter the general contractor's legal name." });
   const subcontract: Subcontract = {
     status: "draft", content: validContent(generate(award, exhibit, contractorName.trim(), template)), template, contractorName: contractorName.trim(),
     exhibitRevision: exhibit.number, amount: award.amount, createdAt: at, createdBy: by, sentAt: null,
@@ -501,16 +575,16 @@ export function generateSubcontract(
     subcontract.attachments = structuredClone(award.contractFiles);
     subcontract.content.sections.push({ heading: "Attached contract package (frozen at generation)", lines: contractFileLines(subcontract.attachments) });
   }
-  return replace(state, { ...award, subcontract, updatedAt: at });
+  return subcontract;
 }
 
-function completePackage(sub: Subcontract) {
+export function completePackage(sub: Subcontract) {
   if (sub.attachments && missingContractFiles(sub.attachments).length) fail({ subcontract: `Complete the contract package first: ${missingContractFiles(sub.attachments).join(", ")}.` });
 }
 
 /** draft → signature-pending; the subcontractor is told. */
 export function sendSubcontract(state: AwardState, id: string, at = now()): AwardState {
-  const award = live(findAward(state, id));
+  const award = notReviewed(live(findAward(state, id)));
   const sub = award.subcontract ?? fail({ subcontract: "Generate the subcontract first." });
   if (sub.status !== "draft") fail({ subcontract: "The subcontract was already sent." });
   completePackage(sub);
@@ -520,12 +594,15 @@ export function sendSubcontract(state: AwardState, id: string, at = now()): Awar
 
 // ── DocuSign ────────────────────────────────────────────────────────────────
 
+/** An agreement under review goes out for signature only once both sides have agreed it. */
+const agreedIfReviewed = (award: Award): Award => award.review && award.review.status !== "agreed" ? fail({ subcontract: "Both sides must agree the subcontract before it goes out for signature." }) : award;
+
 /** A draft, or one whose envelope was declined or voided, can go out in a new envelope. */
 const canSendEnvelope = (sub: Subcontract) => sub.status === "draft" || (!!sub.docusign && envelopeDead(sub.docusign.status));
 
 /** What goes in the envelope, from the subcontract as it stands; checked before anything leaves the app. */
 export function envelopeRequest(state: AwardState, id: string, signers: EnvelopeSigners): EnvelopeRequest {
-  const award = live(findAward(state, id));
+  const award = agreedIfReviewed(live(findAward(state, id)));
   const sub = award.subcontract ?? fail({ subcontract: "Generate the subcontract first." });
   if (!canSendEnvelope(sub)) fail({ subcontract: "The subcontract was already sent." });
   completePackage(sub);
@@ -539,7 +616,7 @@ export function envelopeRequest(state: AwardState, id: string, signers: Envelope
 
 /** The envelope went out: signature-pending, and any earlier envelope's signatures no longer count. */
 export function recordEnvelope(state: AwardState, id: string, sent: { envelopeId: string; status: string }, signers: EnvelopeSigners, by: string, at = now()): AwardState {
-  const award = live(findAward(state, id));
+  const award = agreedIfReviewed(live(findAward(state, id)));
   const sub = award.subcontract ?? fail({ subcontract: "Generate the subcontract first." });
   if (!canSendEnvelope(sub)) fail({ subcontract: "The subcontract was already sent." });
   const docusign: SubcontractEnvelope = { envelopeId: sent.envelopeId, status: sent.status, sentAt: at, sentBy: by, signers, checkedAt: at, problem: "" };
@@ -596,7 +673,7 @@ function signature(party: Party, signer: Signer, at: string): Signature {
 
 /** The subcontractor signs first (signature-pending → subcontractor-signed); the contractor countersigns (→ countersigned). */
 export function signSubcontract(state: AwardState, id: string, party: Party, signer: Signer, at = now()): AwardState {
-  const award = live(findAward(state, id));
+  const award = notReviewed(live(findAward(state, id)));
   const sub = award.subcontract ?? fail({ subcontract: "Generate the subcontract first." });
   if (sub.docusign) fail({ signature: "This subcontract is in DocuSign: signatures come from there." });
   if (party === "subcontractor") {
@@ -612,7 +689,7 @@ export function signSubcontract(state: AwardState, id: string, party: Party, sig
 
 /** countersigned → executed. Freezes the final copy: agreement, Exhibit A and both signatures. */
 export function executeSubcontract(state: AwardState, id: string, at = now()): AwardState {
-  const award = live(findAward(state, id));
+  const award = notReviewed(live(findAward(state, id)));
   const sub = award.subcontract;
   if (sub?.status !== "countersigned") fail({ subcontract: "Both parties must sign before the subcontract is executed." });
   if (sub!.docusign) fail({ subcontract: "This subcontract is in DocuSign: it's executed when DocuSign completes it." });

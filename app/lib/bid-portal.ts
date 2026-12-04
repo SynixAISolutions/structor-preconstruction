@@ -5,6 +5,8 @@
 
 import { markInvitationSubmitted, setInvitationStatus, type Procurement, type ProcurementNotification, type PublishedForm } from "./procurement";
 import { addAttachment, invitationIssues, openSubmission, removeAttachment, sanitizeBidContent, submissionFor, submitBid, updateDraft, type AttachmentMeta, type Submission, type Submitter } from "./submissions";
+import type { AwardState } from "./award";
+import { portalAgreement, type PortalAgreement } from "./subcontract-review";
 
 /** Drafts this adds to a project's shared saving. */
 export const BID_MESSAGES_KEY = "bid-messages", PORTAL_INVITES_KEY = "portal-invites";
@@ -30,6 +32,8 @@ export type PortalBidView = {
   submission: Submission | null;
   messages: BidMessage[];
   documents: BidDocument[];
+  /** Their subcontract once they are awarded the trade, to review and comment on here (Marcel, 4 Dec); null before. */
+  agreement: PortalAgreement | null;
 };
 
 export class PortalRuleError extends Error { constructor(message: string) { super(message); this.name = "PortalRuleError"; } }
@@ -59,7 +63,7 @@ export const ownSubmission = (submission: Submission | undefined | null): Submis
   revisions: submission.revisions.map(r => ({ ...r, attachments: hidePaths(r.attachments) })),
 } : null;
 
-export function portalView(input: { invite: PortalInvite; procurement: Procurement; submissions: Submission[]; messages: BidMessage[]; documents: BidDocument[]; invitationId: string; certifications?: string[] }): PortalBidView {
+export function portalView(input: { invite: PortalInvite; procurement: Procurement; submissions: Submission[]; messages: BidMessage[]; documents: BidDocument[]; invitationId: string; certifications?: string[]; awards?: AwardState }): PortalBidView {
   const invitation = input.procurement.invitations.find(i => i.id === input.invitationId) ?? fail("This invitation no longer exists.");
   const pkg = input.procurement.packages.find(p => p.id === invitation.packageId) ?? fail("This trade package no longer exists.");
   return {
@@ -73,6 +77,7 @@ export function portalView(input: { invite: PortalInvite; procurement: Procureme
     submission: ownSubmission(submissionFor(input.submissions, invitation.id)),
     messages: input.messages.filter(m => m.invitationId === invitation.id),
     documents: input.documents,
+    agreement: input.awards ? portalAgreement(input.awards, invitation.id, invitation.bidderId) : null,
   };
 }
 

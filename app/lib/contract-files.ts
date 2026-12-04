@@ -8,6 +8,8 @@ export const EMPTY_CONTRACT_FILES: ContractFiles = { company: { name: "General c
 export function setContractFiles(state: AwardState, id: string, files: ContractFiles): AwardState {
   const award = state.awards.find(a => a.id === id);
   if (!award || award.cancelled || award.subcontract && award.subcontract.status !== "draft") throw new AwardRuleError({ subcontract: "The contract files are locked after sending. Keep the signed package unchanged." });
+  // Under review (Marcel, 4 Dec) the files can change until the subcontractor agrees; they go out with the next round.
+  if (award.review?.status === "agreed") throw new AwardRuleError({ subcontract: "The subcontractor agreed to this package. Reopen the agreement to change its files." });
   if (!files.company.name.trim()) throw new AwardRuleError({ contractorName: "Enter your company name." });
   for (const asset of [files.company.logo, files.company.form, ...Object.values(files.files)].filter(Boolean) as DocumentAsset[]) if (!assetId(asset.id) || !asset.name.trim()) throw new AwardRuleError({ subcontract: "An attachment is invalid. Upload it again." });
   return { ...state, awards: state.awards.map(a => a.id === id ? { ...a, contractFiles: structuredClone(files), updatedAt: new Date().toISOString() } : a) };

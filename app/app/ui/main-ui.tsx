@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowDown, ArrowRight, ArrowUp, CalendarDays, ChevronDown, Flag, Inbox, ListChecks, PanelLeftClose, PanelLeftOpen, Plus, Search, Sparkles, Trash2, Users, Wallet } from "lucide-react";
-import { SCREEN_GROUPS, SETTINGS_SCREEN, screenOffered, type Screen, type ScreenDef } from "../../lib/screens";
+import { SCREEN_GROUPS, SETTINGS_SCREEN, inMenu, menuScreen, screenOffered, type Screen, type ScreenDef } from "../../lib/screens";
 import { PROJECT_TABS, filterProjects, type Project } from "../../lib/projects";
 import { projectOverview } from "../../lib/project-overview";
 import { useSubmissions } from "../../lib/use-submissions";
@@ -96,9 +96,9 @@ function ProjectPills({ screen, navigate, icon: Icon, projectName }: NavProps) {
         </button>
         {isOpen && <div className="mu-menu" role="menu">
           <h4>{g.label}{project && projectName ? ` · ${projectName.toUpperCase()}` : ""}</h4>
-          {g.items.map((item, i) => <div key={item.id}>
-            {item.section && item.section !== g.items[i - 1]?.section && <h5>{item.section}</h5>}
-            <button role="menuitem" className={item.id === screen ? "is-current" : ""} onClick={() => go(item.id)}><Icon id={item.id} name={item.icon} size={15}/>{item.label}</button>
+          {g.items.filter(inMenu).map((item, i, shown) => <div key={item.id}>
+            {item.section && item.section !== shown[i - 1]?.section && <h5>{item.section}</h5>}
+            <button role="menuitem" className={item.id === menuScreen(screen) ? "is-current" : ""} onClick={() => go(item.id)}><Icon id={item.id} name={item.icon} size={15}/>{item.label}</button>
           </div>)}
         </div>}
       </div>;
