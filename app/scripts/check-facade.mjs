@@ -204,3 +204,32 @@ const totals = M.facadeTotals({ ...reading, materials: [{ id: "A", name: "A", ki
 assert.deepEqual(totals.map(t => [t.material.id, t.sf]), [["A", 60], ["B", 40]]);
 
 console.log("Facade checked: material kinds, sheets and views, plan to elevation, the grid, faces and split sides, areas and naming, one view end to end, AI screening.");
+
+// ── From the first live run on Project 1 (4 Dec): notes that name no material, near-duplicate readings, thin elements ──
+{
+  const m = [], src = { documentId: "d", sheet: "A4.1", page: 55 };
+  assert.equal(F.noteMaterial(m, [], "REF. ELECTRICAL FOR LIGHTING TYP.", "", src), -1, "a reference names nothing");
+  assert.equal(F.noteMaterial(m, [], "3/8\" CONTROL JOINT W/ BACKER ROD AND SEALANT AT BRICK WITH MORTAR JOINT", "", src), -1, "a joint is not brick");
+  assert.equal(F.noteMaterial(m, [], "BRONZE DOWNSPOUT NOZZLE", "", src), -1);
+  assert.equal(F.noteMaterial(m, [], "BUILT-IN DESK ADA DRINKING FOUNTAIN", "", src), -1);
+  const storefront = F.noteMaterial(m, [], "ALUM STOREFRONT W/ INSIDE GLAZED CORNER", "", src);
+  assert.equal(F.noteMaterial(m, [], "ALUMINUM STOREFRONT WITH INSIDE GLAZED CORNER", "", src), storefront, "the same note in other words");
+  assert.equal(F.noteMaterial(m, [], "ALUM STOREFRONT W/ GLAZED CORNER", "", src), storefront);
+  assert.notEqual(F.noteMaterial(m, [], "ALUM STOREFRONT ENTRANCE DOORS", "", src), storefront, "entrance doors stay their own");
+  const band = F.noteMaterial(m, [], "CAST STONE, TYP", "", src);
+  assert.notEqual(F.noteMaterial(m, [], "CAST STONE HEADER, TYP", "", src), band, "a header is not the band");
+  assert.equal(F.noteMaterial(m, [], "BRICK SOLDIER COURSE HEADER, TYP", "", src), F.noteMaterial(m, [], "SOLDIER COURSE HEADER", "", src), "a word more or less");
+}
+// A coping's arrow that lands in the wall below names nothing; on the coping itself it names the coping.
+{
+  const Wc = 300, Hc = 160, dc = new Uint8Array(Wc * Hc).fill(255);
+  const put = (x, y, v) => { if (x >= 0 && y >= 0 && x < Wc && y < Hc) dc[y * Wc + x] = Math.min(dc[y * Wc + x], v); };
+  for (const y of [20, 34, 150]) for (let x = 10; x <= 290; x++) put(x, y, 0);
+  for (const x of [10, 290]) for (let y = 20; y <= 150; y++) put(x, y, 0);
+  for (let y = 38; y < 150; y += 4) for (let x = 11; x < 290; x++) put(x, y, 190);
+  const view = (points) => F.readElevationView({ title: "NORTH ELEVATION", source: { documentId: "d", sheet: "A4.2", page: 56 }, view: [0, 0, 1, 1], feetPerInch: 8, page: { width: Wc / 2, height: Hc / 2 }, strokes: [], image: { width: Wc, height: Hc, data: dc }, pxPerPt: 2, levels: [], notes: [{ text: "BRICK, RUNNING BOND", tag: "", points: [[150 / Wc, 120 / Hc]] }, { text: "CAST STONE COPING", tag: "", points }], textTags: [], legend: [] }, [], [{ order: 1, elevation: 0 }]);
+  const onWall = view([[150 / Wc, 80 / Hc]]).elevation;
+  assert.deepEqual(onWall.areas.map(a => a.material), ["BRICK RUNNING BOND"], "the coping's arrow in the brick names nothing");
+  const onCoping = view([[150 / Wc, 27 / Hc]]).elevation;
+  assert(onCoping.areas.some(a => a.material === "CAST STONE COPING"), "on the coping it names the coping");
+}

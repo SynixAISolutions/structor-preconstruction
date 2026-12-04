@@ -41,6 +41,19 @@ export type ElevationViewInput = {
 /** Words that make an "other" note a material all the same: a panel, cladding or finish whose kind isn't listed. */
 const MATERIAL_WORDS = /PANEL|CLADDING|VENEER|TILE|TERRA\s*COTTA|GFRC|\bGRC\b|PHENOLIC|\bHPL\b|FINISH|BOARD|SHINGLE|SOFFIT|FASCIA/;
 
+/** Notes about something other than a material: joints and sealant, references, fixtures, signs and lettering. */
+const NOT_MATERIAL = /^(?:\S*\s+)?(?:CONTROL|EXPANSION|MOVEMENT)\s+JOINT|\bSEALANT\b|BACKER ROD|^REF\b|^REF\.|^SEE\b|^ALIGN|DOWNSPOUT|SCUPPER|NOZZLE|LIGHT(?:ING| FIXTURE)|SIGNAGE|LETTERING|FOUNTAIN|PUSH BUTTON|HOSE BIB|BOLLARD|FLAG\s*POLE|KNOX BOX|CAMERA|EXHAUST|INTAKE|DIMENSION/;
+
+/** A note's words for comparing two readings of it: ALUM is ALUMINUM, W/ is WITH, punctuation and TYP aside. */
+const noteWords = (name: string) => new Set(materialKey(name.replace(/\bALUM\b\.?/g, "ALUMINUM").replace(/\bW\//g, "WITH ").replace(/&/g, " AND ")).split(" ").filter(Boolean));
+const overlap = (a: Set<string>, b: Set<string>) => { let both = 0; for (const w of a) if (b.has(w)) both++; return both / (a.size + b.size - both || 1); };
+
+/**
+ * Elements that run as thin bands or small blocks: a note naming one can only name an area that is thin itself. An arrow
+ * to a coping that lands in the brick below it would otherwise make the wall coping (Project 1's courtyard, 982 SF).
+ */
+const LINEAR = /COPING|\bCAP\b|HEADER|\bSILL\b|\bBAND\b|\bTRIM\b|FLASHING|LINTEL|SOLDIER|BELT\s*COURSE|CORNICE|GRAVEL STOP|EDGE/;
+
 /** A window tag: W1, W12A. Its material is that window type's glazing. */
 const WINDOW_TAG = /^W\d{1,3}[A-Z]?$/;
 
@@ -88,9 +101,19 @@ export function noteMaterial(materials: FacadeMaterial[], legend: ElevationViewI
   }
   const found = materials.findIndex(m => m.id === id);
   if (found >= 0) return found;
+  // A note about a joint, a reference, a fixture or a sign names no material, whatever it mentions ("CONTROL JOINT ... AT
+  // BRICK" is not brick).
+  if (!entry && NOT_MATERIAL.test(name)) return -1;
   const kind = WINDOW_TAG.test(id) ? "glass" : materialKind(`${name} ${note ?? ""}`);
   // A note that names no material (REF. ELECTRICAL FOR LIGHTING, a control joint, a downspout, a sign) names nothing.
   if (!entry && kind === "other" && !MATERIAL_WORDS.test(name)) return -1;
+  // The same note read twice in other words ("ALUM STOREFRONT W/ GLAZED CORNER", "ALUMINUM STOREFRONT WITH INSIDE GLAZED
+  // CORNER") is one material: most of the words of one kind in common.
+  if (!entry && !WINDOW_TAG.test(id)) {
+    const words = noteWords(name);
+    const same = materials.findIndex(m => !m.tag && m.kind === kind && overlap(words, noteWords(m.name)) >= .75);
+    if (same >= 0) return same;
+  }
   materials.push({ id, name, ...(entry?.tag || WINDOW_TAG.test(id) ? { tag: id } : {}), ...(note ? { note } : {}), kind, source: { ...source, quote: entry ? `${entry.tag} ${entry.name}` : text } });
   return materials.length - 1;
 }
@@ -170,6 +193,11 @@ export function readElevationView(input: ElevationViewInput, materials: FacadeMa
       if (v >= OUTLINE_MAX && v < HATCH_MAX) ink += (255 - v) / 255;
     }
     if (count && ink / count < .35 * region.ink) seeded[i] = -1;
+  });
+  // A coping, cap, header or band names only a thin area (2.5 ft or less across): its arrow landing in a wall names nothing.
+  seeds.forEach((seed, i) => {
+    const region = regions[seeded[i]];
+    if (region && LINEAR.test(materials[seed.material].name) && Math.min(region.box[2], region.box[3]) > 2.5 * pxPerFt) seeded[i] = -1;
   });
   const discrete = new Set(["railing", "glass", "spandrel", "door", "louver"]);
   const swatches = (input.swatches ?? []).flatMap(swatch => {
