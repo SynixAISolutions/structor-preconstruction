@@ -3,6 +3,7 @@ import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import type { FloorSurface } from "../../lib/schematic-floor-details";
 import { footprintValid, levelFootprints, stairRise, type SchematicModel } from "../../lib/schematic-model";
+import { exteriorSiteGroup } from "./schematic-exterior-geometry";
 import { addSchematicPlanGeometry, disposeSchematicGroup, schematicGeometry } from "./schematic-geometry";
 
 const METRES_PER_FOOT = .3048;
@@ -44,7 +45,11 @@ function bakeMesh(mesh: THREE.Mesh, toMeters: THREE.Matrix4, buckets: Map<string
   }
 }
 
-/** The address anchors the centre of the first aligned above-grade plan. The viewer's cutaway is independent. */
+/**
+ * The address anchors the centre of the first aligned above-grade plan. The viewer's cutaway is independent. With a facade
+ * read from the elevations, the map shows the building as the Exterior model does: its outside walls in their materials,
+ * windows and railings in their own colours, and its roofs (Marcel, 4 Dec 2026, item 4).
+ */
 export async function schematicSiteGlb(model: SchematicModel, floors: ReadonlyMap<string, FloorSurface[]>): Promise<ArrayBuffer> {
   const levels = model.levels.filter(level => !level.alignmentUnverified);
   const grade = levels.filter(level => level.order > 0).reduce<typeof levels[number] | undefined>(
@@ -61,7 +66,12 @@ export async function schematicSiteGlb(model: SchematicModel, floors: ReadonlyMa
   const result = new THREE.Group();
   const buckets = new Map<string, { material: THREE.MeshStandardMaterial; parts: THREE.BufferGeometry[] }>();
   try {
-    for (const level of levels) {
+    if (model.facade?.elevations.length) {
+      // The exterior runs plan y as world z; the drawing model, and so the map's transform below, runs it as -z.
+      const exterior = exteriorSiteGroup(model);
+      exterior.scale.z = -1;
+      source.add(exterior);
+    } else for (const level of levels) {
       const storey = new THREE.Group();
       source.add(storey);
       storey.position.y = level.elevation;

@@ -58,7 +58,7 @@ const LINEAR = /COPING|\bCAP\b|HEADER|\bSILL\b|\bBAND\b|\bTRIM\b|FLASHING|LINTEL
 const noteHead = (name: string) => name.split(/,|\sW\/|\sWITH\s|\sAT\s/)[0];
 
 /** A window tag: W1, W12A. Its material is that window type's glazing. */
-const WINDOW_TAG = /^W\d{1,3}[A-Z]?$/;
+const WINDOW_TAG = /^W\d{1,3}(?:\.\d{1,2})?[A-Z]?$/;
 
 /**
  * The arrowheads among a page's small filled shapes: triangles 2 to 20 points long with one sharp corner (under 50°). Each
@@ -119,6 +119,55 @@ export function noteMaterial(materials: FacadeMaterial[], legend: ElevationViewI
   }
   materials.push({ id, name, ...(entry?.tag || WINDOW_TAG.test(id) ? { tag: id } : {}), ...(note ? { note } : {}), kind, source: { ...source, quote: entry ? `${entry.tag} ${entry.name}` : text } });
   return materials.length - 1;
+}
+
+/** A railing's pickets: 1 to 5 ft tall; at least this many in a run, no gap wider than a foot, the run 2 ft or longer. */
+const PICKET_FT: [number, number] = [1, 5], PICKETS = 6, PICKET_GAP_FT = 1;
+/** The tallest area a railing's tag or note may name when no pickets are drawn there (a glass railing's panel). */
+const RAIL_TALL_FT = 6;
+
+/**
+ * The railing a tag or note marks, from its pickets as drawn (2626's "R1" slat railings): the run of short vertical strokes
+ * of one height that the point sits on or just beside, out to the top and bottom rails drawn across it. Page points; null
+ * where no such run is drawn (a glass railing). The areas a railing's tag lands in are the door or panel behind its
+ * pickets, so the pickets say where the railing is.
+ */
+export function picketRun(strokes: { a: At; b: At }[], at: At, ptPerFt: number): { x: [number, number]; y: [number, number] } | null {
+  const reach = ptPerFt * .75, groups: { y0: number; y1: number; xs: number[] }[] = [];
+  for (const { a, b } of strokes) {
+    const tall = Math.abs(a[1] - b[1]);
+    if (Math.abs(a[0] - b[0]) > .3 || tall < PICKET_FT[0] * ptPerFt || tall > PICKET_FT[1] * ptPerFt) continue;
+    const x = (a[0] + b[0]) / 2, y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
+    if (Math.abs(x - at[0]) > 20 * ptPerFt || at[1] < y0 - reach || at[1] > y1 + reach) continue;
+    const group = groups.find(g => Math.abs(g.y0 - y0) <= 1 && Math.abs(g.y1 - y1) <= 1);
+    if (group) group.xs.push(x); else groups.push({ y0, y1, xs: [x] });
+  }
+  let best: { x: [number, number]; y: [number, number]; count: number } | null = null;
+  for (const { y0, y1, xs } of groups) {
+    const sorted = [...xs].sort((p, q) => p - q).filter((x, i, all) => i === 0 || x - all[i - 1] > .2);
+    // The run the point sits on: from the picket nearest it, out each way while the gaps stay under a foot.
+    let i = 0;
+    for (let j = 1; j < sorted.length; j++) if (Math.abs(sorted[j] - at[0]) < Math.abs(sorted[i] - at[0])) i = j;
+    let lo = i, hi = i;
+    while (lo > 0 && sorted[lo] - sorted[lo - 1] <= PICKET_GAP_FT * ptPerFt) lo--;
+    while (hi < sorted.length - 1 && sorted[hi + 1] - sorted[hi] <= PICKET_GAP_FT * ptPerFt) hi++;
+    const x: [number, number] = [sorted[lo], sorted[hi]], count = hi - lo + 1;
+    if (count < PICKETS || x[1] - x[0] < 2 * ptPerFt || at[0] < x[0] - reach || at[0] > x[1] + reach) continue;
+    if (!best || count > best.count) best = { x, y: [y0, y1], count };
+  }
+  if (!best) return null;
+  // The rails: level strokes across most of the run, within 9 inches above its pickets and below them.
+  const { x } = best;
+  let [top, bottom] = best.y;
+  for (const { a, b } of strokes) {
+    if (Math.abs(a[1] - b[1]) > .3) continue;
+    const covered = Math.min(x[1], Math.max(a[0], b[0])) - Math.max(x[0], Math.min(a[0], b[0]));
+    if (covered < .8 * (x[1] - x[0])) continue;
+    const y = (a[1] + b[1]) / 2;
+    if (y < best.y[0] && y >= best.y[0] - reach) top = Math.min(top, y);
+    if (y > best.y[1] && y <= best.y[1] + reach) bottom = Math.max(bottom, y);
+  }
+  return { x, y: [top, bottom] };
 }
 
 /** Tuning, in pixels at 2 pixels per point; scaled for other resolutions. */
@@ -204,6 +253,22 @@ export function readElevationView(input: ElevationViewInput, materials: FacadeMa
     const region = regions[seeded[i]], head = noteHead(materials[seed.material].name);
     if (region && LINEAR.test(head) && Math.min(region.box[2], region.box[3]) > 4 * pxPerFt) seeded[i] = -1;
   });
+  // A railing's tag or note sits on its pickets: where they are drawn, the railing is their run (painted in below) and the
+  // area the point lands in (the door or panel behind them) isn't named by it. Without pickets (a glass railing) it names
+  // an area no taller than a railing.
+  const lines = near.filter((_, i) => !dashed.has(i)), rails: { material: number; box: [number, number, number, number] }[] = [];
+  seeds.forEach((seed, i) => {
+    if (materials[seed.material].kind !== "railing") return;
+    const run = picketRun(lines, [left + seed.at[0] / pxPerPt, top + seed.at[1] / pxPerPt], pxPerFt / pxPerPt);
+    if (!run) {
+      const region = regions[seeded[i]];
+      if (region && region.box[3] > RAIL_TALL_FT * pxPerFt) seeded[i] = -1;
+      return;
+    }
+    seeded[i] = -1;
+    const [x0, y0] = toPx([run.x[0], run.y[0]]), [x1, y1] = toPx([run.x[1], run.y[1]]);
+    if (!rails.some(r => r.material === seed.material && Math.abs(r.box[0] - x0) < 2 && Math.abs(r.box[1] - y0) < 2)) rails.push({ material: seed.material, box: [x0, y0, x1, y1] });
+  });
   const discrete = new Set(["railing", "glass", "spandrel", "door", "louver"]);
   const swatches = (input.swatches ?? []).flatMap(swatch => {
     const material = "material" in swatch ? swatch.material : noteMaterial(materials, input.legend, swatch.tag || swatch.name, swatch.tag, input.source);
@@ -214,6 +279,11 @@ export function readElevationView(input: ElevationViewInput, materials: FacadeMa
   const spreads = (index: number) => !discrete.has(materials[index].kind) && !LINEAR.test(noteHead(materials[index].name));
   const naming = nameRegions(regions, seeds, seeded, { minArea, band: pxPerFt, spreads, swatches });
   const pixels = materialPixels(labels, naming, width, height, Math.max(2, Math.round(CLOSE * k)) + 2);
+  for (const { material, box: [x0, y0, x1, y1] } of rails) {
+    for (let y = Math.max(0, Math.floor(y0)); y < Math.min(height, Math.ceil(y1)); y++) {
+      for (let x = Math.max(0, Math.floor(x0)); x < Math.min(width, Math.ceil(x1)); x++) pixels[y * width + x] = material;
+    }
+  }
   if (!seeds.length) warnings.push(`${at}: no material notes or tags were read on it.`);
 
   // Heights: the level lines read on the view, matched to the model's floors by name ("LEVEL 02 - SECOND FLOOR" is the
