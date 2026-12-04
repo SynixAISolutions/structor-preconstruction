@@ -14,12 +14,24 @@ import type { StoredDocument } from "./project-files";
 import { openStoredPdf, renderStoredRow, type RowPart } from "./project-files-client";
 import { findOnSheet, MAX_TAG_MARKS, ocrStrips, ocrTiles, sheetWords, type Box, type OcrTile, type TextBox } from "./text-anchor";
 import { workerPool } from "./worker-pool";
+import { memoryTier, type MemoryTier } from "./device-memory";
 
 export type OcrProgress = { done: number; total: number };
 
 type Worker = Awaited<ReturnType<typeof import("tesseract.js")["createWorker"]>>;
+/**
+ * OCR workers for a computer with `cores` cores and memory `tier` (lib/device-memory): one per three cores, at most four, on a
+ * large computer; at most two on a medium one; one on a small one (4 Dec, Rawad's tab ran out of memory extracting scopes).
+ * Each busy worker holds the sheet tile it reads and grows to about 140 MB (13 Nov: four idle workers held 560 MB), so four
+ * cost about 400 MB more than one at the run's peak, while the AI's quotes are checked on the sheets. Sheets waiting for a
+ * worker wait as small JPEGs (lib/project-files-client renderStoredRow): fewer workers is slower, never heavier.
+ */
+export function ocrWorkersFor(tier: MemoryTier, cores: number | undefined): number {
+  const byCores = Math.max(1, Math.min(4, Math.floor((cores || 4) / 3)));
+  return tier === "small" ? 1 : tier === "medium" ? Math.min(2, byCores) : byCores;
+}
 /** OCR workers, made on first use; sheets read at once share them in turn (30 Oct: one worker read 43 scanned sheets in about 40 minutes). */
-export const OCR_WORKERS = typeof navigator === "undefined" ? 2 : Math.max(1, Math.min(4, Math.floor((navigator.hardwareConcurrency || 4) / 3)));
+export const OCR_WORKERS = typeof navigator === "undefined" ? 2 : ocrWorkersFor(memoryTier(), navigator.hardwareConcurrency);
 /**
  * The workers end once no sheet has needed them for this long, and are made again when one does.
  * Each keeps the memory it grew to while reading: measured 13 Nov on 8 Whittier sheets, four idle workers held 560 MB

@@ -24,6 +24,7 @@ import { tradeNotes } from "./drawing-notes";
 import { ocrScannedManualPages, ocrScannedSheets, sheetOcrNow } from "./sheet-text-ocr";
 import { referenceWork, SHEET_REFERENCE_LIMITS } from "./sheet-reference-ai";
 import { AI_REQUESTS_AT_ONCE, aiTimes } from "./ai-pool";
+import { deviceMemoryGb, memoryTier } from "./device-memory";
 import { OCR_WORKERS, ocrWork } from "./sheet-ocr";
 import { blendPace, checkShare, FIRST_PACE, measurePace, secondsLeft, steadyLeft, tradesLeft, type Pace, type TradeLeft } from "./run-time-left";
 import { readTradeScope } from "./scope-reading";
@@ -100,7 +101,7 @@ async function stillReading(projectId: string): Promise<boolean> {
 
 function save(unstamped: AutoRun) {
   if (lost === unstamped.projectId) return;
-  const run = unstamped.status === "running" ? { ...unstamped, tab: thisTab(), browser: thisBrowser(), beat: new Date().toISOString() } : unstamped;
+  const run = unstamped.status === "running" ? { ...unstamped, tab: thisTab(), browser: thisBrowser(), beat: new Date().toISOString(), device: { memoryGb: deviceMemoryGb(), tier: memoryTier() } } : unstamped;
   const runs = [run, ...savedRuns(run.projectId).runs.filter(r => r.id !== run.id)].slice(0, MAX_SAVED_RUNS);
   try { writeDraft<SavedRuns>(run.projectId, RUNS_KEY, { runs }); } catch { /* storage full: the run goes on, unsaved */ }
   emit({ run: run.status === "running" ? run : null });

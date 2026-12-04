@@ -16,10 +16,12 @@ import { useActiveProject } from "./project-scope";
 import { pageTextBoxes, type TextBox } from "./text-anchor";
 import { paintPage } from "./pdf-paint";
 import { compactFloorPlanFromText, compactFloorPlanTitle } from "./floor-plan-label";
-import { eachPageInRuns, freeCanvas, openLocalPdf, PAGES_PER_OPEN, pdfDecoders, readersFor } from "./local-pdf";
-import { pageTurn } from "./page-turns";
+import { eachPageInRuns, freeCanvas, openLocalPdf, PAGES_PER_OPEN, pdfDecoders, readersFor, retryOnMemory } from "./local-pdf";
+import { drawingPages, pageTurn } from "./page-turns";
+import { documentKeeper, SWEEP_EVERY_MS } from "./pdf-keeper";
 import { keepPageImage, keepPageWords, keptPageImage, keptPageWords, pageImageKey, pageWordsKey } from "./page-image-cache";
 import { fetchWholeRange } from "./range-fetch";
+import { sha256OfBlob } from "./sha256";
 import {
   chunkFor, emptyIndex, kindForCategory, MAX_RANGE_BYTES, sourcePath, TEXT_CHUNK,
   textSource, type PageText, type ProjectFileIndex, type StoredDocument, type StoredSheet,
@@ -72,10 +74,14 @@ export async function resplitManual(doc: StoredDocument): Promise<StoredDocument
   return setIndex(await saveSections(doc)).documents;
 }
 
-/** A PDF's SHA-256, in hex. */
-async function fingerprint(file: File): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
-  return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
+/**
+ * A PDF's SHA-256, in hex, read 8 MB at a time (lib/sha256): the whole file in one buffer failed on Marcel's Whittier
+ * volumes (4 Dec, "Array buffer allocation failed"). Undefined if even that fails: the file is then stored without
+ * looking for an earlier copy, rather than not stored at all.
+ */
+async function fingerprint(file: File): Promise<string | undefined> {
+  try { return await sha256OfBlob(file); }
+  catch (error) { console.warn(`${file.name}: no fingerprint, stored without looking for a copy`, error); return undefined; }
 }
 
 /** Deletes everything a deleted project stored (lib/project-delete, lib/project-files-store removeProject). A PDF another project reuses stays for it. */
@@ -147,14 +153,14 @@ function sheetFromItems(items: TextItem[], width: number, height: number): strin
  * need and opens it afresh every few pages (lib/local-pdf). Each open document costs its file's full size in committed
  * memory (Windows), so the readers a file gets are capped by its size (readersFor): Marcel's Chrome tab ran out of memory on 9 Nov.
  */
-async function readPages(file: File, kind: StoredDocument["kind"], onPage: (done: number, total: number) => void) {
+async function readPages(file: File, kind: StoredDocument["kind"], onPage: (done: number, total: number) => void, maxReaders = 6) {
   const pdfjs = await import("pdfjs-dist");
   pdfjs.GlobalWorkerOptions.workerSrc = (await import("./pdf-worker")).pdfWorkerSrc();
   const first = openLocalPdf(pdfjs, file);
   const total = (await first.promise).numPages;
   await first.destroy();
   const cores = typeof navigator === "undefined" ? 4 : navigator.hardwareConcurrency || 4;
-  const readers = readersFor(file.size, Math.max(1, Math.min(6, cores - 2, Math.ceil(total / 40))));
+  const readers = readersFor(file.size, Math.max(1, Math.min(maxReaders, cores - 2, Math.ceil(total / 40))));
   const workers = Array.from({ length: readers }, () => new pdfjs.PDFWorker());
   const pages: PageText[] = new Array(total), sheets: StoredSheet[] = new Array(total);
   let done = 0;
@@ -204,7 +210,7 @@ async function storePdf(args: Parameters<typeof uploadProjectPdf>[0]): Promise<S
   const kind = revisionOf?.kind ?? kindForCategory(category);
   // The same PDF stored before (the same drawing set uploaded to another project) is reused, not stored again.
   const hash = await fingerprint(file);
-  const reused = await api<{ reused: boolean; document?: StoredDocument; index?: ProjectFileIndex }>("/api/project-files", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
+  const reused = !hash ? null : await api<{ reused: boolean; document?: StoredDocument; index?: ProjectFileIndex }>("/api/project-files", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
     op: "reuse", projectId, hash, size: file.size, kind,
     document: { id, name: file.name, category: revisionOf?.category ?? category, series: revisionOf?.series ?? id, revision: (revisionOf?.revision ?? 0) + 1 },
   }) }).catch(() => null);
@@ -219,7 +225,8 @@ async function storePdf(args: Parameters<typeof uploadProjectPdf>[0]): Promise<S
       access: "private", handleUploadUrl: "/api/project-files/upload", contentType: "application/pdf", multipart: file.size > 20 * 1024 * 1024,
       onUploadProgress: event => { sent = { done: event.loaded, total: event.total }; report(); },
     }),
-    readPages(file, kind, (done, total) => { read = { done, total }; report(); }),
+    // Read again with one reader, after a pause for freed buffers to go, if the tab runs out of memory (lib/local-pdf).
+    retryOnMemory(attempt => readPages(file, kind, (done, total) => { read = { done, total }; report(); }, attempt ? 1 : 6)),
   ]);
   const chunks = Math.ceil(pages.length / TEXT_CHUNK);
   let saved = 0, nextChunk = 0;
@@ -254,10 +261,14 @@ async function readTitleBlocks(file: File, sheets: StoredSheet[], onProgress: (d
   const out = sheets.map(s => ({ ...s }));
   let done = 0;
   for (let start = 0; start < out.length; start += PAGES_PER_OPEN) {
-    const task = openLocalPdf(pdfjs, file), run = out.slice(start, start + PAGES_PER_OPEN);
-    let next = 0;
+    const run = out.slice(start, start + PAGES_PER_OPEN);
+    let next = 0, task: ReturnType<typeof openLocalPdf<typeof pdfjs>> | null = null;
     try {
-      const pdf = await task.promise;
+      // A run that can't be opened even after a pause keeps the text layer's sheet numbers (4 Dec: the file is stored by
+      // then, and failing here reported a stored file as not stored).
+      const pdf = await retryOnMemory(async () => { task = openLocalPdf(pdfjs, file); try { return await task.promise; } catch (error) { await task.destroy(); task = null; throw error; } })
+        .catch(error => { console.warn(`${file.name}: title blocks ${start + 1}-${start + run.length} left to the text layer`, error); return null; });
+      if (!pdf) { done += run.length; onProgress(done, out.length); continue; }
       await Promise.all(Array.from({ length: 6 }, async () => {
         while (next < run.length) {
           const sheet = run[next++];
@@ -292,7 +303,7 @@ async function readTitleBlocks(file: File, sheets: StoredSheet[], onProgress: (d
           onProgress(++done, out.length);
         }
       }));
-    } finally { await task.destroy(); }
+    } finally { await (task as { destroy: () => Promise<void> } | null)?.destroy(); }
   }
   return out;
 }
@@ -348,12 +359,44 @@ export async function savePageOcrText(doc: StoredDocument, page: number, text: s
 }
 
 type PdfDoc = { getPage: (n: number) => Promise<any>; numPages: number };
-const opened = new Map<string, Promise<PdfDoc>>();
+type OpenPdf = PdfDoc & { destroy: () => Promise<void> };
 
-/** Opens a stored PDF without downloading it: pdf.js asks for the byte ranges each page needs. */
+/** The stored PDFs open now: each is closed once idle while no page is being drawn in the tab (lib/pdf-keeper). */
+const keeper = documentKeeper<OpenPdf>({ busy: drawingPages });
+let sweeping: ReturnType<typeof setInterval> | null = null;
+const handles = new Map<string, Promise<PdfDoc>>();
+
+/** The open document behind a stored PDF, opened again if it was closed; asking for it counts as using it. */
+function liveStoredPdf(doc: StoredDocument): Promise<OpenPdf> {
+  const pdf = keeper.use(doc.id, () => loadStoredPdf(doc));
+  sweeping ??= setInterval(() => {
+    keeper.sweep();
+    if (!keeper.open().length && sweeping) { clearInterval(sweeping); sweeping = null; }
+  }, SWEEP_EVERY_MS);
+  return pdf;
+}
+
+/** Ids of the stored PDFs open in this tab now, for the memory checks. */
+export const storedPdfsOpen = () => keeper.open();
+
+/**
+ * Opens a stored PDF without downloading it: pdf.js asks for the byte ranges each page needs. What comes back can be
+ * kept and used for the life of the tab: the document behind it is closed when the tab stops using it (lib/pdf-keeper),
+ * giving back the memory as large as the file that pdf.js holds for it, and opened again for the next page asked of it.
+ */
 export function openStoredPdf(doc: StoredDocument): Promise<PdfDoc> {
-  if (opened.has(doc.id)) return opened.get(doc.id)!;
-  const promise = (async () => {
+  let handle = handles.get(doc.id);
+  if (!handle) {
+    const made = liveStoredPdf(doc).then(pdf => ({ numPages: pdf.numPages, getPage: (n: number) => liveStoredPdf(doc).then(open => open.getPage(n)) }));
+    made.catch(() => { if (handles.get(doc.id) === made) handles.delete(doc.id); });
+    handles.set(doc.id, made);
+    handle = made;
+  }
+  return handle;
+}
+
+function loadStoredPdf(doc: StoredDocument): Promise<OpenPdf> {
+  return (async () => {
     const pdfjs = await import("pdfjs-dist");
     pdfjs.GlobalWorkerOptions.workerSrc = (await import("./pdf-worker")).pdfWorkerSrc();
     const transport = new pdfjs.PDFDataRangeTransport(doc.size, null);
@@ -363,11 +406,11 @@ export function openStoredPdf(doc: StoredDocument): Promise<PdfDoc> {
     transport.requestDataRange = (begin: number, end: number) => {
       fetchWholeRange(url, begin, end, MAX_RANGE_BYTES).then(bytes => transport.onDataRange(begin, bytes), error => console.error(error));
     };
-    return pdfjs.getDocument({ ...pdfDecoders(pdfjs.version), range: transport, rangeChunkSize: 1 << 20, disableAutoFetch: true, disableStream: true }).promise as Promise<PdfDoc>;
+    const task = pdfjs.getDocument({ ...pdfDecoders(pdfjs.version), range: transport, rangeChunkSize: 1 << 20, disableAutoFetch: true, disableStream: true });
+    const pdf = await task.promise;
+    // Closing ends the document's pdf.js worker, with the buffer it keeps as long as the file.
+    return { numPages: pdf.numPages, getPage: (n: number) => pdf.getPage(n), destroy: () => task.destroy() };
   })();
-  promise.catch(() => opened.delete(doc.id));
-  opened.set(doc.id, promise);
-  return promise;
 }
 
 const textBoxes = new Map<string, Promise<TextBox[]>>();
