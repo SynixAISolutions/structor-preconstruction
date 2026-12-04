@@ -9,12 +9,14 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, Box, Check, CheckCircle2, ChevronDown, Compass, Eye, EyeOff, FileText, Flag, Focus, Footprints, Info, Layers3, Maximize2, Minus, MousePointer2, Plus, RotateCcw, ScanLine, Search, ShieldCheck, X } from "lucide-react";
 import { allMaterials, allRooms, planVoids, sheetTransformFor, toSheetPoint } from "../../lib/jelleff-model";
-import { LEVELS, MODEL_VIEWS, clearObjectReview, evidenceFor, divisionsIn, filterObjects, findObject, flagObject, reviewOf, reviewStatus, reviewSummary, roomFinishSchedule, sameAssembly, selectionTotals, setDivisionHidden, stepSelection, verifyObject, visibleObjects, type BaseBreakdownRow, type WallFinishRecord, type LevelId, type ModelErrors, type ModelObject, type ModelSource, type ModelView, type ObjectKind, type ObjectReviewStatus } from "../../lib/model";
+import { LEVELS, MODEL_VIEWS, type StudioView, clearObjectReview, evidenceFor, divisionsIn, filterObjects, findObject, flagObject, reviewOf, reviewStatus, reviewSummary, roomFinishSchedule, sameAssembly, selectionTotals, setDivisionHidden, stepSelection, verifyObject, visibleObjects, type BaseBreakdownRow, type WallFinishRecord, type LevelId, type ModelErrors, type ModelObject, type ModelSource, type ModelView, type ObjectKind, type ObjectReviewStatus } from "../../lib/model";
 import type { Screen } from "../../lib/screens";
 import { useModelReview } from "../../lib/use-model-review";
 import { usePreparedModel } from "../../lib/use-prepared-model";
 import { Modal } from "./shared";
-import { SiteContext, useSiteLocation, type SiteLocationDraft } from "./site-context";
+import { useSiteLocation } from "./site-context";
+import { ExteriorModelStudio } from "./schematic-exterior";
+import { SiteRenderStudio } from "./schematic-site-screen";
 import { WalkthroughControls, type WalkDirection } from "./walkthrough-controls";
 import { doorLeafGeometry } from "./door-geometry";
 import { DoorRecordCard, DoorSchedulePanel } from "./door-panels";
@@ -285,11 +287,18 @@ function RoomFinishPanel({ objects, bases, records, onSource, onInspect, onInspe
   return <details className="ms-room-schedule"><summary><span><span className="ms-section-label">INTERIOR FINISHES BY ROOM</span><strong>Room finish schedule</strong></span><small>{schedule.length} rooms</small><ChevronDown size={16}/></summary><p>Prepared model quantities. Base runs include door openings and exclude internal finish lines. Base types follow the finish schedule; supported WB-02 / WB-03 accent runs replace the same length of WB-01. Shared transitions appear in both rooms; count each strip once. Door counts use the assigned room; wall runs cover modeled objects only.</p><div className="ms-room-scroll"><table><thead><tr><th scope="col">Room / level</th><th scope="col">Floor finish</th><th scope="col">Floor SF</th><th scope="col">Base · gross LF</th><th scope="col">Transitions</th><th scope="col">Door openings EA</th><th scope="col">Wall run LF</th></tr></thead><tbody>{schedule.map(row => <tr key={`${row.level}-${row.room}`}><th scope="row"><button onClick={() => onInspectRoom(row.room, row.level)} aria-label={`Select room ${row.room} on ${row.level === "L2" ? "Level 02" : "Level 01"}`}><strong>{row.room}</strong><small>{allRooms.find(room => room.number === row.room && room.level === row.level)?.name ?? "Modeled room"} · {row.level}</small><ArrowUpRight size={12}/></button></th><td>{row.floors.map(floor => <button key={floor.id} onClick={() => onInspect(floor.id)} aria-label={`Inspect ${floor.tag ?? floor.assembly} in room ${row.room}`}><strong>{floor.tag ?? "No finish tag"}</strong><small>{floor.assembly} · {number.format(floor.areaSf)} SF</small><ArrowUpRight size={12}/></button>)}</td><td>{number.format(row.areaSf)}</td><td>{row.baseTags.length ? row.floors.map(floor => { const object = findObject(objects, floor.id); const base = bases.find(item => item.floorId === floor.id); return object?.baseTag && base ? <div key={floor.id}><BaseRuns row={base} records={records} onSource={onSource}/><small>{floor.tag ?? floor.assembly}</small></div> : null; }) : "—"}</td><td>{row.transitions.length ? row.transitions.map(item => <button key={item.id} onClick={() => onInspect(item.id)} aria-label={`Inspect ${item.tag} ${number.format(item.lengthFt)} LF ${item.to === row.room ? `within room ${row.room}` : `from room ${row.room} to ${item.to}`}`}><strong>{item.tag} · {number.format(item.lengthFt)} LF</strong><small>{item.to === row.room ? "Within this room" : `To room ${item.to}`}</small><ArrowUpRight size={12}/></button>) : "—"}</td><td>{row.doors}</td><td>{number.format(row.wallLf)}</td></tr>)}</tbody></table></div></details>;
 }
 
-export default function ModelStudio(props: StudioProps) {
+/**
+ * The 3D screens. Exterior model and Site render show the model built from the drawings on every project, Project 1 too
+ * (Marcel, 4 Dec 2026: the building with its facade read from the elevations; the map on its own screen). The other views
+ * keep Project 1's prepared model beside the drawings one.
+ */
+export default function ModelStudio({ view, ...props }: Omit<StudioProps, "view"> & { view: StudioView }) {
   const sample = props.projectId === SAMPLE_PROJECT_ID;
   const site = useSiteLocation(props.project, sample);
-  return sample ? <SampleProjectStudio {...props} site={site}/> :
-    <SchematicModelStudio key={props.projectId} project={props.project} navigate={props.navigate} notify={props.notify} site={site}/>;
+  if (view === "exterior") return <ExteriorModelStudio key={props.projectId} project={props.project} navigate={props.navigate} notify={props.notify}/>;
+  if (view === "site") return <SiteRenderStudio key={props.projectId} project={props.project} navigate={props.navigate} site={site}/>;
+  return sample ? <SampleProjectStudio {...props} view={view}/> :
+    <SchematicModelStudio key={props.projectId} project={props.project} navigate={props.navigate} notify={props.notify}/>;
 }
 
 /** Remembers which model this browser last looked at on Project 1. Storage can be unavailable; the prepared model is then shown. */
@@ -300,7 +309,7 @@ type ModelSourceChoice = "prepared" | "drawings";
  * Project 1 has a prepared model, and its drawings too, so the two can be compared: the prepared model, or the one the app
  * builds from those drawings (lib/schematic-model). Other projects only ever have the second.
  */
-function SampleProjectStudio(props: StudioProps & { site: SiteLocationDraft }) {
+function SampleProjectStudio(props: StudioProps) {
   const [source, setSource] = useState<ModelSourceChoice>("prepared");
   useEffect(() => { try { if (localStorage.getItem(MODEL_SOURCE_KEY) === "drawings") setSource("drawings"); } catch { /* Stays on the prepared model. */ } }, []);
   // A quantity or a takeoff line opening a modelled object asks for the prepared model, the only one with those objects.
@@ -315,8 +324,8 @@ function SampleProjectStudio(props: StudioProps & { site: SiteLocationDraft }) {
       <div role="group" aria-label="Which model to show">{option("prepared", "Prepared model")}{option("drawings", "From the drawings")}</div>
       <p>{source === "prepared" ? "The prepared model of this project, with its finishes, schedules and quantities." : "Built by the app from this project's floor plans. Building or rebuilding it uses AI credits."}</p>
     </div>
-    {source === "prepared" ? <><PreparedModelStudio {...props}/>{props.view === "exterior" && <SiteContext project={props.project} draft={props.site}/>}</> :
-      <SchematicModelStudio key={props.projectId} project={props.project} navigate={props.navigate} notify={props.notify} site={props.site}/>}
+    {source === "prepared" ? <PreparedModelStudio {...props}/> :
+      <SchematicModelStudio key={props.projectId} project={props.project} navigate={props.navigate} notify={props.notify}/>}
   </>;
 }
 

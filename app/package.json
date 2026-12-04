@@ -60,6 +60,7 @@
     "node --experimental-strip-types --no-warnings scripts/check-assistant.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-wall-detection.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-door-detection.mjs",
+    "node --experimental-strip-types --no-warnings scripts/check-facade.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-tag-placement.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-room-detection.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-drawing-ai.mjs",
