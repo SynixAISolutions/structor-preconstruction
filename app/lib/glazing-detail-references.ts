@@ -75,7 +75,7 @@ function titleRule(title: DrawingTextRun, segments: Segment[]) {
   return rule ? [Math.min(rule.a[0], rule.b[0]), Math.max(rule.a[0], rule.b[0])] : null;
 }
 
-function edgeCoverage(segments: Segment[], axis: Axis, at: number, from: number, to: number): number {
+export function edgeCoverage(segments: Segment[], axis: Axis, at: number, from: number, to: number): number {
   const along = axis === 0 ? 1 : 0;
   const intervals = segments.flatMap(({ a, b }) => {
     if (Math.abs(a[axis] - at) > 1.2 || Math.abs(b[axis] - at) > 1.2) return [];

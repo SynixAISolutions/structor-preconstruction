@@ -205,10 +205,10 @@ export function postgresMemory(db: Db): MemoryStore {
         : "edited";
       const rows = await db.query(
         `UPDATE memory_entries SET status = $3, text = $4, detail = $5, trades = ${asTextArray(6)}, tags = $11, section = $7, dedupe_key = $8,
-           history = history || $9::jsonb, version = version + 1, updated_at = now(), updated_by = $10
+           source = $12::jsonb, history = history || $9::jsonb, version = version + 1, updated_at = now(), updated_by = $10
          WHERE id = $1 AND version = $2 RETURNING ${COLUMNS}`,
         [id, base, next.status, next.text, next.detail, JSON.stringify(next.trades), next.section, dedupeKey(next),
-          JSON.stringify([{ at: new Date().toISOString(), by, action }]), by, next.trades.join(" ")]).catch(error => {
+          JSON.stringify([{ at: new Date().toISOString(), by, action }]), by, next.trades.join(" "), JSON.stringify(next.source)]).catch(error => {
         if (/duplicate key|unique/i.test(String(error?.message))) throw new MemoryRuleError("Another entry already says exactly that.");
         throw error;
       });
@@ -235,9 +235,13 @@ export function postgresMemory(db: Db): MemoryStore {
 export function applyChange(entry: MemoryEntry, change: MemoryChange): MemoryEntry {
   const status = change.status ?? entry.status;
   if (!(MEMORY_STATUSES as readonly string[]).includes(status)) throw new MemoryRuleError("Choose proposed, approved or retired.");
-  const checked = cleanMemoryInput({ kind: entry.kind, projectId: entry.projectId, origin: entry.origin,
+  // A source change sets its keys over the entry's, the others kept; an empty value takes its key away.
+  const source = change.source && typeof change.source === "object"
+    ? Object.fromEntries(Object.entries({ ...entry.source, ...change.source }).filter(([, v]) => v !== ""))
+    : entry.source;
+  const checked = cleanMemoryInput({ kind: entry.kind, projectId: entry.projectId, origin: entry.origin, source,
     text: change.text ?? entry.text, detail: change.detail ?? entry.detail, trades: change.trades ?? entry.trades, section: change.section === undefined ? entry.section : change.section });
-  return { ...entry, status, text: checked.text, detail: checked.detail, trades: checked.trades, section: checked.section };
+  return { ...entry, status, text: checked.text, detail: checked.detail, trades: checked.trades, section: checked.section, source: checked.source };
 }
 
 /** The local stand-in: one JSON file, changes one at a time; the same rules, plain word search. Never used in production. */

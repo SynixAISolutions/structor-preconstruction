@@ -62,6 +62,15 @@ export function withOcrPage(pages: PageText[], page: number, text: string): Page
 
 export const TEXT_CHUNK = 100;
 export const MAX_SOURCE_BYTES = 600 * 1024 * 1024;
+/**
+ * Pages the server reads per request when a PDF is uploaded (lib/pdf-page-text): a drawing sheet's text can take a second
+ * or more, a manual page a few milliseconds (5 Dec, on a local PC: Whittier Vol 2's 190 sheets 37 s, its slowest 25 sheets
+ * 9 s; the 624-page project manual 8 s).
+ */
+export const READ_BATCH_PAGES: Record<DocKind, number> = { drawings: 25, manual: 100, other: 100 };
+/** Most pages one read request may ask for, and most text it answers with (a function answers at most 4.5 MB). */
+export const MAX_READ_PAGES = 100;
+export const MAX_READ_CHARS = 3_000_000;
 /** Largest byte range one request returns (functions answer at most 4.5 MB). */
 export const MAX_RANGE_BYTES = 4 * 1024 * 1024;
 /** Budget: the owner's budget or an earlier estimate (Marcel, 24 Oct: "if you want to upload the budget, you can"). */

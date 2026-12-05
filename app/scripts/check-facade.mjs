@@ -247,3 +247,91 @@ console.log("Facade checked: material kinds, sheets and views, plan to elevation
   assert.deepEqual(textLegend([{ str: "PCP", x: .5, y: .5, w: .01, h: .005 }], [[0, 0, 1, 1]]), [], "codes on the view are not a legend");
 }
 console.log("Facade legend in text checked.");
+
+// ── Stage 2: windows by type with their sizes, railings and screen walls as pieces ──
+{
+  const P = await import("../lib/facade-pieces.ts");
+  const T = await import("../lib/facade-window-types.ts");
+  assert.equal(M.materialKind("W6.1"), "glass", "2626's W6.1 is a window type");
+  assert.equal(T.typeKey("w-1"), "W1"); assert.equal(T.typeKey(" SF3 "), "SF3");
+
+  // A window legend like 2626's A1015, 6 points a foot: W1's frame 7'-4" by 7'-5" with its width ticked above, its height
+  // beside, a sash inside with its own width, and its tag under it. W2's frame is missing an edge, so it has no size.
+  const line = (a, b, width = .25) => ({ a, b, width, color: "#000000" });
+  const tick = ([x, y]) => line([x - 2, y + 2], [x + 2, y - 2], .6);
+  const rect = (x0, y0, x1, y1, skip = -1) => [line([x0, y0], [x1, y0], .5), line([x1, y0], [x1, y1], .5), line([x1, y1], [x0, y1], .5), line([x0, y1], [x0, y0], .5)].filter((_, i) => i !== skip);
+  const run = (text, a, b, height = 3) => ({ text, a, b, height });
+  const legendStrokes = [
+    ...rect(100, 200, 144, 244.5), ...rect(130, 200, 142, 244.5),
+    line([95, 185], [149, 185]), tick([100, 185]), tick([144, 185]),
+    line([127, 190], [145, 190]), tick([130, 190]), tick([142, 190]),
+    line([85, 195], [85, 250]), tick([85, 200]), tick([85, 244.5]),
+    ...rect(300, 200, 344, 244.5, 1), line([295, 185], [349, 185]), tick([300, 185]), tick([344, 185]), line([285, 195], [285, 250]), tick([285, 200]), tick([285, 244.5]),
+  ];
+  const legendText = [
+    run(`7' - 4"`, [110, 183], [134, 183]), run(`2' - 0"`, [131, 188], [141, 188]), run(`7' - 5"`, [83, 234], [83, 210]), run("W1", [115, 260], [125, 260], 4),
+    run(`7' - 4"`, [310, 183], [334, 183]), run(`7' - 5"`, [283, 234], [283, 210]), run("W2", [315, 260], [325, 260], 4),
+  ];
+  const sizes = T.legendTypeSizes(legendText, legendStrokes);
+  assert.deepEqual(sizes.map(s => [s.tag, s.widthLabel, s.heightLabel]), [["W1", `7' - 4"`, `7' - 5"`]], "the overall frame, not the sash; no size without all four edges");
+  assert(Math.abs(sizes[0].width - 22 / 3) < 1e-6 && Math.abs(sizes[0].height - 89 / 12) < 1e-6);
+
+  // A railing from its pickets, 9 points a foot: twelve pickets 2.8 ft tall every 0.4 ft under a top rail; its tag sits on them.
+  const pickets = [...Array.from({ length: 12 }, (_, i) => line([100 + 3.6 * i, 300], [100 + 3.6 * i, 325.2])), line([99, 297], [141, 297]), line([60, 250], [60, 340])];
+  const railing = F.picketRun(pickets, [120, 312], 9);
+  assert(railing, "the pickets are found");
+  assert.deepEqual(railing.x.map(v => Math.round(v * 10) / 10), [100, 139.6]);
+  assert.deepEqual(railing.y.map(v => Math.round(v * 10) / 10), [297, 325.2], "up to the top rail");
+  assert.equal(F.picketRun(pickets, [300, 312], 9), null, "nothing far from the run");
+  assert.equal(F.picketRun(pickets.slice(0, 4), [105, 312], 9), null, "four strokes are no railing");
+
+  // Pieces on a material grid, 1 ft cells, the view's top at 8 ft: a W1 window 2 x 3, an L-shaped W1 area, a one-cell sliver
+  // of W1, a railing 6 x 1 and precast (cladding, not a piece) round them.
+  const materials = [
+    { id: "PCP", name: "PRECAST CONCRETE PANEL", tag: "PCP", kind: "precast", source: src },
+    { id: "W1", name: "WINDOW TYPE W1", tag: "W1", kind: "glass", source: src },
+    { id: "R1", name: "RAILING 1", tag: "R1", kind: "railing", source: src },
+  ];
+  const rows = [
+    "0 0 0 0 0 0 0 0 0 0 0 0",
+    "0 1 1 0 1 1 1 0 0 0 1 0",
+    "0 1 1 0 1 0 0 0 0 0 0 0",
+    "0 1 1 0 1 0 0 0 0 0 0 0",
+    "0 0 0 0 0 0 0 0 0 0 0 0",
+    "0 2 2 2 2 2 2 0 0 0 0 0",
+  ].map(r => r.split(" ").map(Number));
+  const cellsGrid = Int16Array.from(rows.flat());
+  const north = { ...elevation, title: "NORTH ELEVATION", facing: 0, top: 8, width: 12, height: 6, building: [0, 12], cell: 1, cols: 12, rows: 6, runs: M.encodeGrid(cellsGrid, 12, 6) };
+  const pieces = P.elevationPieces(north, 0, materials);
+  assert.deepEqual(pieces.map(p => [materials[p.material].id, p.x, p.z, p.sf, p.rects.length]), [
+    ["W1", [1, 3], [4, 7], 6, 1], ["W1", [4, 7], [4, 7], 5, 2], ["R1", [1, 7], [2, 3], 6, 1],
+  ], "two windows (the L one in two rectangles), the railing; the sliver and the precast are not pieces");
+  assert.deepEqual(pieces[1].rects, [{ x: [4, 7], z: [6, 7] }, { x: [4, 5], z: [4, 6] }]);
+
+  // Windows by their schedule size: a pane and its sash drawn apart are one window; a run three windows wide is three.
+  const type = { width: 7.33, height: 7.42 };
+  const at = (x, z, e = 0) => ({ x, z, elevation: e });
+  assert.equal(P.openingCount([at([0, 5], [0, 7]), at([5.2, 7.3], [0, 7])], type), 1, "pane and sash");
+  assert.equal(P.openingCount([at([0, 5], [0, 7]), at([10, 15], [0, 7])], type), 2, "two windows apart");
+  assert.equal(P.openingCount([at([0, 22], [0, 7])], type), 3, "a run of three");
+  assert.equal(P.openingCount([at([0, 5], [0, 7]), at([5.2, 7.3], [0, 7], 1)], type), 2, "on two elevations, two");
+  assert.equal(P.openingCount([at([0, 5], [0, 7]), at([5.2, 7.3], [0, 7])]), 2, "no size: each piece is one");
+
+  // On the model: a box 12 ft wide, the north elevation over its north face; W1 has a schedule size.
+  const faces = M.facadeFaces([{ id: "L1", elevation: 0, height: 10, outlines: [[[0, 0], [12, 0], [12, 10], [0, 10]]] }]);
+  const views = M.assignFaces(faces, [north]);
+  const facade = { elevations: [north], materials, readAt: "", warnings: [], openingTypes: [{ tag: "W1", width: 22 / 3, height: 89 / 12, widthLabel: `7' - 4"`, heightLabel: `7' - 5"`, source: { ...src, sheet: "A1015", page: 82 } }] };
+  const placed = P.facadePieces(facade, faces.map((f, i) => ({ ...f, view: views[i] })));
+  const northFace = faces.findIndex(f => Math.round(f.facing) === 0);
+  assert(placed.every(p => p.counted && p.parts.length && p.parts.every(part => part.face === northFace)), "every piece lies on the north face");
+  const summary = P.pieceSummaries(facade, placed, faces);
+  assert.deepEqual(summary.map(r => [r.material.id, r.count, r.pieces, r.sfBasis, r.sf, r.drawnSf]), [["W1", 1, 2, "schedule", 54, 11], ["R1", 1, 1, "drawn", 6, 6]],
+    "the two W1 areas fit one W1 window (7'-4\" x 7'-5\", 54 sf); the railing as drawn");
+  assert.equal(summary[1].length, 6, "the railing's length along the face");
+  // A screen wall across a floor line lies on two levels' faces of one wall line: its length counts once.
+  const twoLevels = M.facadeFaces([0, 10].map((z, i) => ({ id: `L${i}`, elevation: z, height: 10, outlines: [[[0, 0], [12, 0], [12, 10], [0, 10]]] })));
+  const across = { ...placed[0], inner: false, parts: twoLevels.flatMap((f, face) => Math.round(f.facing) === 0 ? [{ face, t: [.25, .75], z: [f.base, f.top] }] : []) };
+  assert.equal(across.parts.length, 2); assert.equal(P.pieceLength(across, twoLevels), 6);
+  assert.equal(P.feetInches(22 / 3), `7'-4"`); assert.equal(P.feetInches(3.5), `3'-6"`);
+}
+console.log("Facade pieces and window sizes checked.");

@@ -8,7 +8,9 @@ import {
   Check,
   ChevronRight,
   CircleDot,
+  ExternalLink,
   FilePlus2,
+  Highlighter,
   History,
   Link2,
   ListFilter,
@@ -61,13 +63,32 @@ import { locatePlan } from "../../lib/drawing-ai";
 import { locateScopes } from "../../lib/ai-more-client";
 import { drawingRegister, sheetKey, findSheet } from "../../lib/project-files";
 import { sheetAsked, sheetShown } from "../../lib/tag-search-client";
+import { colourSlots, scopesForMark, sheetIndex, sheetTrades, type SheetItem } from "../../lib/sheet-scope";
+import type { ItemAreas } from "../../lib/sheet-areas";
+import { findItemAreas } from "../../lib/sheet-areas-client";
 import { Badge, Button, Empty, Modal, PageHeader, Panel, PreviewNote, Stats, type ViewProps } from "./shared";
 import "./drawing-flip-ui.css";
 
 const CURRENT_USER = "Marcel Khoury";
 /** The text mark of a code opened from Tags on sheets: not a trade's, so clicking it filters nothing. */
 const TAG_MARK = "tag-search";
-export const tradeColors = ["#e27f4b", "#4e8ca6", "#8b70aa", "#54a078", "#c99a46", "#c76464", "#657eae", "#8b9870"];
+/**
+ * The trades' colours, each with the name Drawing Flip's panel calls it by (Marcel, 4 Dec: "Yellow – Aluminum & Glazing,
+ * Green – Steel & Misc Metals"). A trade's colour is its place in the package list (lib/sheet-scope colourSlots), the same
+ * on every screen; on one sheet no two trades share one.
+ */
+const TRADE_PALETTE: readonly (readonly [string, string])[] = [["#e27f4b", "Orange"], ["#4e8ca6", "Blue"], ["#8b70aa", "Purple"], ["#54a078", "Green"], ["#c99a46", "Yellow"], ["#c76464", "Red"], ["#657eae", "Indigo"], ["#8b9870", "Olive"], ["#2a9d8f", "Teal"], ["#d16ba5", "Pink"], ["#8d6748", "Brown"]];
+export const tradeColors = TRADE_PALETTE.map(([hex]) => hex);
+/** Opens a bid-form line in Scopes & bid forms (app/ui/procurement reads it once). */
+export const OPEN_SCOPE_KEY = "scopes-open-item";
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+/** What the search for an item's areas found on a sheet, in a sentence. */
+function areaSummary(found: ItemAreas, sheet: string): string {
+  if (!found.looked.length) return "Its words name no tag, and no finish legend in the set lists them, so only where its words are printed is marked.";
+  if (!found.tags.length) return `${found.looked.join(", ")} ${found.looked.length === 1 ? "isn't" : "aren't"} printed on its own on ${sheet}.`;
+  const n = found.areas.length, m = found.marks.length;
+  return `${found.tags.join(", ")}: ${n ? `${count(n, "area")} highlighted` : "no closed area found"}${m ? `; ${count(m, "tag")} marked where no area closes around ${m === 1 ? "it" : "them"}` : ""}.`;
+}
 const firstError = (errors: DrawingFlipErrors) => Object.values(errors)[0] ?? "Review the highlighted fields.";
 const activityDate = (value: string | null) => value ? displayDate(value.slice(0, 10)) : "Not set";
 const eventLabel = (kind: FlipRegion["history"][number]["kind"]) => ({
@@ -141,7 +162,7 @@ export function TraceControls({ trace, number, onUndo, onFinish, onCancel, onRea
 export type MarkBox = { x: number; y: number; width: number; height: number };
 type BoxHandle = "move" | "nw" | "ne" | "sw" | "se";
 
-export function DrawingCanvas({ page, regions, selectedId, colors, onSelect, expandable = true, fullPage = false, onFullPage, regionDetail, trace, traceActions, comparison, onClearComparison, focus, describe, navigation, markScope, textMarks, onTextMark }: {
+export function DrawingCanvas({ page, regions, selectedId, colors, onSelect, expandable = true, fullPage = false, onFullPage, regionDetail, trace, traceActions, comparison, onClearComparison, focus, describe, navigation, markScope, textMarks, onTextMark, focusTrade, areas }: {
   page: DrawingPage;
   regions: CanvasRegion[];
   selectedId: string;
@@ -164,7 +185,12 @@ export function DrawingCanvas({ page, regions, selectedId, colors, onSelect, exp
    * the sheet's text layer in the trade's colour; clicking one picks its trade.
    */
   textMarks?: { packageId: string; label: string; color: string; quotes: string[] }[];
-  onTextMark?: (packageId: string) => void;
+  /** A printed line clicked: its trade and the line, so its scope can be shown (Marcel, 4 Dec). */
+  onTextMark?: (packageId: string, quote: string) => void;
+  /** The trade open in Drawing Flip's panel: the other trades' marks are dimmed (Marcel, 4 Dec). */
+  focusTrade?: string;
+  /** Every area the open item covers (lib/sheet-areas), 0–1 of the page, in its trade's colour; `marks`, tags no area closed around. */
+  areas?: { color: string; loops: { x: number; y: number }[][][]; marks: [number, number, number, number][] } | null;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [zoom, setZoom] = useState(100);
@@ -349,7 +375,11 @@ export function DrawingCanvas({ page, regions, selectedId, colors, onSelect, exp
     onPointerUp={inBox ? markUp : undefined}
     onPointerLeave={() => setHoverPoint(null)}>
     <DrawingBackdrop page={displayPage} height={height}/>
-    {shownLines.length > 0 && <g className="flip-line-layer">{shownLines.map((m, i) => <rect key={i} x={m.x * 1000} y={m.y * height} width={m.width * 1000} height={m.height * height} fill={`${m.color}2a`} stroke={m.color} onClick={() => { if (clickAfterPan.current) { clickAfterPan.current = false; return; } onTextMark?.(m.packageId); }}><title>{`${m.label}: ${m.quote}`}</title></rect>)}</g>}
+    {shownLines.length > 0 && <g className="flip-line-layer">{shownLines.map((m, i) => <rect key={i} className={focusTrade && m.packageId !== focusTrade && m.packageId !== TAG_MARK ? "dimmed" : undefined} x={m.x * 1000} y={m.y * height} width={m.width * 1000} height={m.height * height} fill={`${m.color}2a`} stroke={m.color} onClick={() => { if (clickAfterPan.current) { clickAfterPan.current = false; return; } onTextMark?.(m.packageId, m.quote); }}><title>{`${m.label}: ${m.quote}`}</title></rect>)}</g>}
+    {areas && <g className="flip-area-layer" aria-label="Every area the item covers">
+      {areas.loops.map((loops, i) => <path key={i} d={loops.map(loop => `M${loop.map(point => `${point.x * 1000},${point.y * height}`).join("L")}Z`).join("")} fill={`${areas.color}4d`} stroke={areas.color} fillRule="evenodd"/>)}
+      {areas.marks.map((m, i) => <rect key={`tag-${i}`} x={m[0] * 1000} y={m[1] * height} width={m[2] * 1000} height={m[3] * height} fill={`${areas.color}4d`} stroke={areas.color}/>)}
+    </g>}
     <g className="flip-region-layer">{(() => { const unit = pxPerUnit(inBox, interactive); return regions.map(region => {
       const points = region.polygon.map(point => `${point.x * 1000},${point.y * height}`).join(" ");
       // The selected highlight's number is a small tag at its top-left corner, just outside it, about 15 px tall at any zoom
@@ -360,7 +390,7 @@ export function DrawingCanvas({ page, regions, selectedId, colors, onSelect, exp
       const tagX = Math.min(1000 - tagW, box.x * 1000), above = box.y * height - tagH - gap;
       const tagY = above >= 0 ? above : (box.y + box.height) * height + gap;
       const color = colors.get(region.packageId) ?? "#697b8c";
-      return <g key={region.id} role={interactive && trace ? undefined : "button"} tabIndex={interactive && trace ? undefined : 0} aria-label={`${region.number}: ${region.label}`} className={`${selectedId === region.id ? "selected" : ""} ${region.status === "pending-review" ? "pending" : ""} ${region.anchor === "image" ? "approximate" : ""} ${trace?.regionId === region.id ? "trace-original" : ""}`} onClick={() => { if (clickAfterPan.current) { clickAfterPan.current = false; return; } if (!(interactive && trace)) onSelect(region.id); }} onKeyDown={event => { if (!(interactive && trace) && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); onSelect(region.id); } }}>
+      return <g key={region.id} role={interactive && trace ? undefined : "button"} tabIndex={interactive && trace ? undefined : 0} aria-label={`${region.number}: ${region.label}`} className={`${selectedId === region.id ? "selected" : ""} ${region.status === "pending-review" ? "pending" : ""} ${region.anchor === "image" ? "approximate" : ""} ${trace?.regionId === region.id ? "trace-original" : ""} ${focusTrade && region.packageId !== focusTrade ? "dimmed" : ""}`} onClick={() => { if (clickAfterPan.current) { clickAfterPan.current = false; return; } if (!(interactive && trace)) onSelect(region.id); }} onKeyDown={event => { if (!(interactive && trace) && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); onSelect(region.id); } }}>
         <title>{describe ? describe(region) : `${region.number}: ${region.label}`}</title>
         <polygon points={points} fill={`${color}30`} stroke={color}/>
         {selectedId === region.id && <g className="flip-region-tag"><rect x={tagX} y={tagY} width={tagW} height={tagH} rx={tagH / 2} fill={color}/><text x={tagX + tagW / 2} y={tagY + tagH / 2} dominantBaseline="central" style={{ fontSize: `${9.5 / unit}px` }}>{tag}</text></g>}
@@ -484,6 +514,14 @@ export function DrawingFlipWorkspace({ projectName, notify, navigate }: ViewProp
   const [pageId, setPageId] = useState("");
   const [tagMark, setTagMark] = useState<{ pageId: string; codes: string[] } | null>(null);
   const [regionId, setRegionId] = useState("");
+  /**
+   * The right panel, trade by trade (Marcel, 4 Dec): every trade with scope on the sheet as a colour, then a trade's items,
+   * then an item's detail. Kept with the sheet it was opened on, so flipping to the next sheet starts at its trades.
+   */
+  const [panel, setPanel] = useState({ pageId: "", trade: "", item: "" });
+  /** The areas the open item covers (lib/sheet-areas), worked out when it is opened; shown unless hidden. */
+  const [areaRun, setAreaRun] = useState<{ key: string; state: "finding" | "found" | "failed"; result?: ItemAreas; note?: string } | null>(null);
+  const [areasOn, setAreasOn] = useState(true);
   const [owner, setOwner] = useState("");
   const [focus, setFocus] = useState<{ regionId: string; n: number } | null>(null);
   /** Opens the full view zoomed to a region (Marcel, 24 Oct: "look how it zooms in to where it's written"). */
@@ -531,18 +569,73 @@ export function DrawingFlipWorkspace({ projectName, notify, navigate }: ViewProp
     origin: filters.origin || undefined,
     corrected: filters.corrected || undefined,
   }).filter(region => (showGuesses || onPrintedWords(region)) && (!owner || procurement.packages.find(pkg => pkg.id === region.packageId)?.owner === owner)), [state, procurement, activePageId, filters, owner, showGuesses]);
-  const selected = visible.find(item => item.id === regionId) ?? visible[0] ?? null;
+  const selected = visible.find(item => item.id === regionId) ?? null;
   const pageIndex = Math.max(0, flipPages.findIndex(item => item.id === activePageId));
   const summary = flipSummary(state);
   const pageSummary = flipSummary(state, activePageId);
   const hasRegionFilters = Boolean(filters.query.trim() || filters.packageId || filters.status || filters.origin || filters.corrected || owner);
   const regionLegend = tradeLegend(state, procurement, activePageId);
-  const colors = useMemo(() => new Map(procurement.packages.map((pkg, index) => [pkg.id, tradeColors[index % tradeColors.length]])), [procurement.packages]);
   // This sheet's trades: their highlights and the lines the read of every sheet found for them here.
   const pageLines = page && showLines ? linesOn(page) : undefined;
+  // The printed lines shown on the sheet: the trade and owner filters hide the rest.
+  const shownLines = useMemo(() => new Map([...(pageLines ?? [])].filter(([id]) => (!filters.packageId || filters.packageId === id) && (!owner || procurement.packages.find(pkg => pkg.id === id)?.owner === owner))), [pageLines, filters.packageId, owner, procurement.packages]);
+  // Every mark on the sheet, region or printed line, matched to the bid-form lines it stands for, trade by trade (lib/sheet-scope).
+  // Marcel, 4 Dec: only Aluminum & Glazing's marks showed their scope; a printed line from the read of every sheet only filtered its trade.
+  const index = useMemo(() => page ? sheetIndex(page, procurement, extraction.drafts) : null, [page, procurement, extraction.drafts]);
+  const onSheet = useMemo(() => index ? sheetTrades(index, visible, shownLines, procurement.packages.map(pkg => pkg.id)).filter(t => t.items.length) : [], [index, visible, shownLines, procurement.packages]);
+  const slots = useMemo(() => colourSlots(procurement.packages.map(pkg => pkg.id), [...new Set([...onSheet.map(t => t.packageId), ...visible.map(r => r.packageId), ...(pageLines?.keys() ?? [])])], TRADE_PALETTE.length), [procurement.packages, onSheet, visible, pageLines]);
+  const colors = useMemo(() => new Map([...slots].map(([id, slot]) => [id, TRADE_PALETTE[slot][0]])), [slots]);
+  const colourName = (packageId: string) => TRADE_PALETTE[slots.get(packageId) ?? 0][1];
+  const panelHere = panel.pageId === activePageId ? panel : { trade: "", item: "" };
+  const openTrade = panelHere.trade, tradeOnSheet = onSheet.find(t => t.packageId === openTrade);
+  const openItem: SheetItem | null = tradeOnSheet?.items.find(item => item.key === panelHere.item) ?? (selected ? tradeOnSheet?.items.find(item => item.regionIds.includes(selected.id)) : undefined) ?? null;
+  const openScope = openItem?.scopeId ? procurement.scopes.find(scope => scope.id === openItem.scopeId) : undefined;
+  const nameOf = (packageId: string) => procurement.packages.find(pkg => pkg.id === packageId)?.name ?? "Trade";
+  /** The trade's items on the sheet; its marks stay bright and the others dim. */
+  function showTrade(packageId: string) { setPanel({ pageId: activePageId, trade: packageId, item: "" }); setRegionId(""); setMode("regions"); }
+  function showAllTrades() { setPanel({ pageId: activePageId, trade: "", item: "" }); setRegionId(""); }
+  function showItem(item: SheetItem) { setPanel({ pageId: activePageId, trade: item.packageId, item: item.key }); setRegionId(item.regionIds[0] ?? ""); setMode("regions"); }
+  /** A highlight clicked on the sheet: its item in its trade, and its own detail. */
+  function selectRegion(id: string) {
+    const region = state.regions.find(r => r.id === id);
+    if (!region) return;
+    const items = onSheet.flatMap(t => t.items), item = items.find(i => i.regionIds.includes(id) && i.scopeId) ?? items.find(i => i.regionIds.includes(id));
+    setPanel({ pageId: region.pageId, trade: item?.packageId ?? region.packageId, item: item?.key ?? "" }); setRegionId(id); setMode("regions");
+  }
+  /** A printed line clicked on the sheet: the bid-form line it stands for, in its trade. */
+  function selectLine(packageId: string, quote: string) {
+    const items = onSheet.flatMap(t => t.items), item = items.find(i => i.lines.includes(quote) && i.packageId === packageId) ?? items.find(i => i.lines.includes(quote));
+    if (item) showItem(item); else showTrade(packageId);
+  }
+  /** Opens a bid-form line in Scopes & bid forms (Marcel, 4 Dec: the drawing and the bid form stay linked). */
+  function openInScopes(scopeId: string) { try { sessionStorage.setItem(OPEN_SCOPE_KEY, scopeId); } catch { /* no storage: Scopes & bid forms opens where it was */ } navigate("scopes"); }
+  // Every area the open item covers on the sheet, from its tags and the sheet's linework (lib/sheet-areas): no AI, only on opening.
+  const sheetFile = useMemo(() => {
+    if (!page) return null;
+    const byId = documents.find(d => d.id === page.documentId);
+    if (byId) return { doc: byId, pageNumber: page.pageNumber };
+    const found = findSheet(documents, page.sheet);
+    return found ? { doc: found.doc, pageNumber: found.sheet.page } : null;
+  }, [documents, page]);
+  const itemKey = openItem && page ? `${page.id}:${openItem.key}` : "";
+  useEffect(() => {
+    if (!openItem || !page || !itemKey) return;
+    if (!sheetFile) { setAreaRun({ key: itemKey, state: "failed", note: "The original sheet isn't in Project files, so the areas can't be read from it." }); return; }
+    let live = true;
+    setAreaRun({ key: itemKey, state: "finding" });
+    const quotes = openItem.scopeId ? extraction.drafts.flatMap(d => d.kind === "scope" && d.acceptedId === openItem.scopeId ? d.citations.map(c => c.quote) : []) : [];
+    const texts = [openScope?.title ?? openItem.title, openScope?.detail ?? "", ...openItem.lines, ...quotes];
+    findItemAreas(documents, sheetFile.doc, sheetFile.pageNumber, page.sheet, texts).then(
+      result => { if (live) setAreaRun({ key: itemKey, state: "found", result }); },
+      error => { if (live) setAreaRun({ key: itemKey, state: "failed", note: error instanceof Error ? error.message : "The sheet could not be read." }); });
+    return () => { live = false; };
+  }, [itemKey, sheetFile?.doc.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const areaHere = areaRun?.key === itemKey ? areaRun : null;
+  const shownAreas = areasOn && openItem && areaHere?.result && (areaHere.result.areas.length || areaHere.result.marks.length)
+    ? { color: colors.get(openItem.packageId) ?? "#697b8c", loops: areaHere.result.areas.map(a => a.loops), marks: areaHere.result.marks.map(m => m.at) } : null;
   const legend = procurement.packages.filter(pkg => regionLegend.some(item => item.packageId === pkg.id) || pageLines?.has(pkg.id))
     .map(pkg => ({ packageId: pkg.id, name: pkg.name, regions: (regionLegend.find(item => item.packageId === pkg.id)?.regions ?? 0) + (pageLines?.get(pkg.id)?.length ?? 0) }));
-  const textMarks = [...(pageLines ?? [])].filter(([id]) => (!filters.packageId || filters.packageId === id) && (!owner || procurement.packages.find(pkg => pkg.id === id)?.owner === owner))
+  const textMarks = [...shownLines]
     .map(([id, lines]) => ({ packageId: id, label: procurement.packages.find(pkg => pkg.id === id)?.name ?? id, color: colors.get(id) ?? "#697b8c", quotes: lines }))
     // A code opened from Tags on sheets (app/ui/tag-search), marked wherever it is printed on its sheet.
     .concat(tagMark?.pageId === page?.id && tagMark.codes.length ? [{ packageId: TAG_MARK, label: "Tag", color: "#e9703e", quotes: tagMark.codes }] : []);
@@ -561,6 +654,8 @@ export function DrawingFlipWorkspace({ projectName, notify, navigate }: ViewProp
     notify(issue ?? (name ? `${pkg?.name} is now ${name}'s trade.` : `${pkg?.name} has no owner now.`));
   }
   const linkedScopes = selected ? procurement.scopes.filter(scope => selected.scopeIds.includes(scope.id)) : [];
+  // A highlight linked to nothing (placed from a finding set aside as a duplicate): the lines its words quote, one click to link.
+  const wordsFound = selected && index && !linkedScopes.length ? scopesForMark(index, { kind: "region", region: selected }) : [];
   const availableScopes = selected ? procurement.scopes.filter(scope => !selected.scopeIds.includes(scope.id) && (scope.packageId === selected.packageId || scope.allTrades)) : [];
   const comparedEvent = comparison?.regionId === selected?.id ? comparison?.event : null;
   function startRedraw() {
@@ -585,7 +680,11 @@ export function DrawingFlipWorkspace({ projectName, notify, navigate }: ViewProp
     const scopeId = sessionStorage.getItem("drawing-flip-scope");
     if (!scopeId) return;
     const region = regionsForScope(state, scopeId)[0];
-    if (region) { sessionStorage.removeItem("drawing-flip-scope"); setMode("regions"); setPageId(region.pageId); setFilters({ query:"", packageId:"", status:"", origin:"", corrected:false }); setOwner(""); zoomTo(region.id); }
+    if (region) {
+      const scope = procurement.scopes.find(s => s.id === scopeId);
+      sessionStorage.removeItem("drawing-flip-scope"); setMode("regions"); setPageId(region.pageId); setFilters({ query:"", packageId:"", status:"", origin:"", corrected:false }); setOwner(""); zoomTo(region.id);
+      setPanel({ pageId: region.pageId, trade: scope && !scope.allTrades ? scope.packageId : region.packageId, item: scopeId });
+    }
     else setMode("unlocated");
   }, [state]);
   // A sheet opened from Tags on sheets: every sheet is flipped through, from that one, with its code marked.
@@ -670,7 +769,7 @@ export function DrawingFlipWorkspace({ projectName, notify, navigate }: ViewProp
           </div>
         </div>
         <div className="flip-viewer-toolbar">
-          <div className="flip-legend" aria-label="Trade color legend">{legend.map(item => <button key={item.packageId} className={filters.packageId === item.packageId ? "active" : ""} onClick={() => setFilters({ ...filters, packageId: filters.packageId === item.packageId ? "" : item.packageId })}><i style={{ background: colors.get(item.packageId) }}/><span>{item.name}{ownerOf(item.packageId) ? ` · ${ownerOf(item.packageId)}` : ""}</span><small>{item.regions}</small></button>)}</div>
+          <div className="flip-legend" aria-label="Trade color legend">{legend.map(item => <button key={item.packageId} className={openTrade === item.packageId ? "active" : ""} aria-pressed={openTrade === item.packageId} title={openTrade === item.packageId ? "Show every trade" : `Show ${item.name}'s items, the other trades dimmed`} onClick={() => openTrade === item.packageId ? showAllTrades() : showTrade(item.packageId)}><i style={{ background: colors.get(item.packageId) }}/><span>{colourName(item.packageId)} – {item.name}{ownerOf(item.packageId) ? ` · ${ownerOf(item.packageId)}` : ""}</span><small>{item.regions}</small></button>)}</div>
           <Button onClick={() => setFullPage(true)}><Maximize2 size={15}/>Open full page</Button>
         </div>
         <div className="flip-drawing">
@@ -681,13 +780,44 @@ export function DrawingFlipWorkspace({ projectName, notify, navigate }: ViewProp
                 ? "AI area guesses are hidden."
                 : "No highlights yet. Review AI scope proposals or use Mark region to add one."}
           </div>}
-          <DrawingCanvas expandable={false} page={page} regions={visible} selectedId={selected?.id ?? ""} colors={colors} onSelect={id=>{setRegionId(id);setMode("regions");}} navigation={{ label: `${page.sheet} · ${pageIndex + 1} / ${flipPages.length}`, onPrev: () => movePage(pageIndex - 1), onNext: () => movePage(pageIndex + 1) }} markScope={{ box: markBox, onBox: setMarkBox, form: markForm }} textMarks={textMarks} onTextMark={id => { if (id !== TAG_MARK) setFilters(current => ({ ...current, packageId: current.packageId === id ? "" : id })); }} fullPage={fullPage} onFullPage={setFullPage} regionDetail={fullDetail} trace={trace} traceActions={traceActions} comparison={comparedEvent && selected ? { regionId: selected.id, from: comparedEvent.from } : null} focus={focus} describe={describe} onClearComparison={() => setComparison(null)}/>
+          <DrawingCanvas expandable={false} page={page} regions={visible} selectedId={selected?.id ?? ""} colors={colors} onSelect={selectRegion} focusTrade={openTrade || undefined} areas={shownAreas} navigation={{ label: `${page.sheet} · ${pageIndex + 1} / ${flipPages.length}`, onPrev: () => movePage(pageIndex - 1), onNext: () => movePage(pageIndex + 1) }} markScope={{ box: markBox, onBox: setMarkBox, form: markForm }} textMarks={textMarks} onTextMark={(id, quote) => { if (id !== TAG_MARK) selectLine(id, quote); }} fullPage={fullPage} onFullPage={setFullPage} regionDetail={fullDetail} trace={trace} traceActions={traceActions} comparison={comparedEvent && selected ? { regionId: selected.id, from: comparedEvent.from } : null} focus={focus} describe={describe} onClearComparison={() => setComparison(null)}/>
         </div>
-        <div className="flip-region-strip">{visible.map(region => <button key={region.id} className={selected?.id === region.id ? "selected" : ""} onClick={() => setRegionId(region.id)}><i style={{ background: colors.get(region.packageId) }}/><span><strong>{region.number} · {region.label}</strong><small>{procurement.packages.find(pkg => pkg.id === region.packageId)?.name} · {region.status === "pending-review" ? "Awaiting contractor" : "Approved"}</small></span><ChevronRight size={15}/></button>)}</div>
+        <div className="flip-region-strip">{visible.map(region => <button key={region.id} className={selected?.id === region.id ? "selected" : ""} onClick={() => selectRegion(region.id)}><i style={{ background: colors.get(region.packageId) }}/><span><strong>{region.number} · {region.label}</strong><small>{procurement.packages.find(pkg => pkg.id === region.packageId)?.name} · {region.status === "pending-review" ? "Awaiting contractor" : "Approved"}</small></span><ChevronRight size={15}/></button>)}</div>
       </section>
 
       <aside className="flip-inspector">
-        <div className="flip-side-tabs" role="group" aria-label="Drawing inspector"><button aria-pressed={mode === "regions"} className={mode === "regions" ? "active" : ""} onClick={() => setMode("regions")}><MousePointer2 size={14}/>Region</button><button aria-pressed={mode === "corrections"} className={mode === "corrections" ? "active" : ""} onClick={() => setMode("corrections")}><History size={14}/>Corrections</button><button aria-pressed={mode === "unlocated"} className={mode === "unlocated" ? "active" : ""} onClick={() => setMode("unlocated")}><LocateFixed size={14}/>Unlocated</button></div>
+        <div className="flip-side-tabs" role="group" aria-label="Drawing inspector"><button aria-pressed={mode === "regions"} className={mode === "regions" ? "active" : ""} onClick={() => setMode("regions")}><MousePointer2 size={14}/>Trades</button><button aria-pressed={mode === "corrections"} className={mode === "corrections" ? "active" : ""} onClick={() => setMode("corrections")}><History size={14}/>Corrections</button><button aria-pressed={mode === "unlocated"} className={mode === "unlocated" ? "active" : ""} onClick={() => setMode("unlocated")}><LocateFixed size={14}/>Unlocated</button></div>
+        {mode === "regions" && !openTrade && <Panel className="flip-trades" title={`Trades on ${page.sheet}`} subtitle="Each colour is one trade's scope on this sheet. Choose a colour to see its items.">
+          {onSheet.length ? <div className="flip-item-list">{onSheet.map(t => <button key={t.packageId} onClick={() => showTrade(t.packageId)}><i style={{ background: colors.get(t.packageId) }}/><span><strong>{colourName(t.packageId)} – {nameOf(t.packageId)}</strong><small>{count(t.items.length, "item")} · {count(t.marks, "mark")} on the sheet{ownerOf(t.packageId) ? ` · ${ownerOf(t.packageId)}` : ""}</small></span><ChevronRight size={14}/></button>)}</div>
+            : <Empty title="No trade scope on this sheet" description="Highlights and the lines the read of every sheet found here appear as trade colours."/>}
+        </Panel>}
+        {mode === "regions" && openTrade && !openItem && <Panel className="flip-trades">
+          <button className="flip-back" onClick={showAllTrades}><ArrowLeft size={14}/>All trades</button>
+          <div className="flip-trade-head"><i style={{ background: colors.get(openTrade) }}/><div><h2>{colourName(openTrade)} – {nameOf(openTrade)}</h2><small>{count(tradeOnSheet?.items.length ?? 0, "item")} on {page.sheet}{ownerOf(openTrade) ? ` · ${ownerOf(openTrade)}` : ""} · the other trades are dimmed</small></div></div>
+          {tradeOnSheet ? <div className="flip-item-list">{tradeOnSheet.items.map(item => { const scope = item.scopeId ? procurement.scopes.find(x => x.id === item.scopeId) : undefined; return <button key={item.key} onClick={() => showItem(item)}><span><strong>{item.title}</strong><small>{scope ? `${scope.source || "No source"} · ${scope.status === "approved" ? "Approved" : "Needs review"}` : "Not in the bid form yet"} · {count(item.regionIds.length + item.lines.length, "mark")}</small></span><ChevronRight size={14}/></button>; })}</div>
+            : <p className="flip-item-note">No {nameOf(openTrade)} scope is shown on this sheet with the current filters.</p>}
+        </Panel>}
+        {mode === "regions" && openTrade && openItem && <Panel className="flip-trades flip-item-detail">
+          <button className="flip-back" onClick={() => showTrade(openItem.packageId)}><ArrowLeft size={14}/><i style={{ background: colors.get(openItem.packageId) }}/>{colourName(openItem.packageId)} – {nameOf(openItem.packageId)}</button>
+          <div className="flip-item-card">
+            <small>{openScope ? `Bid-form line · ${openScope.status === "approved" ? "Approved" : "Needs review"}${openScope.allTrades ? " · All trades" : ""}` : "Not in the bid form yet"}</small>
+            <h2>{openScope?.title ?? openItem.title}</h2>
+            {openScope?.detail && <p>{openScope.detail}</p>}
+            <dl>
+              {openScope?.source && <div><dt>Source</dt><dd>{openScope.source}</dd></div>}
+              {openScope?.quantity && <div><dt>Quantity</dt><dd>{openScope.quantity.value.toLocaleString()} {openScope.quantity.unit}</dd></div>}
+              <div><dt>On {page.sheet}</dt><dd>{[openItem.regionIds.length ? count(openItem.regionIds.length, "highlight") : "", openItem.lines.length ? count(openItem.lines.length, "printed line") : ""].filter(Boolean).join(" · ")}</dd></div>
+            </dl>
+            {!openScope && <p className="flip-item-note">{openItem.regionIds.length ? "This highlight isn't linked to a bid-form line yet: link one in its detail below." : "The read of every sheet gave this printed line to the trade, but no bid-form line quotes it yet. Right-click the sheet to add one."}</p>}
+            <div className="flip-item-actions">
+              {openScope && <Button variant="primary" onClick={() => openInScopes(openScope.id)}><ExternalLink size={15}/>Open in Scopes & bid forms</Button>}
+              {openItem.regionIds[0] && <Button onClick={() => zoomTo(openItem.regionIds[0])}><ZoomIn size={15}/>Zoom to it</Button>}
+            </div>
+          </div>
+          {areaHere && <div className="flip-item-areas" role="status"><Highlighter size={15}/><span>{areaHere.state === "finding" ? `Finding every area it covers on ${page.sheet}…` : areaHere.state === "failed" ? areaHere.note : areaSummary(areaHere.result!, page.sheet)}</span>{areaHere.result && (areaHere.result.areas.length > 0 || areaHere.result.marks.length > 0) && <button onClick={() => setAreasOn(on => !on)}>{areasOn ? "Hide" : "Show"}</button>}</div>}
+          {openItem.lines.length > 0 && <div className="flip-item-lines"><strong>Printed on the sheet</strong>{openItem.lines.map(line => <q key={line}>{line}</q>)}</div>}
+          {openItem.regionIds.length > 1 && <div className="flip-item-regions" role="group" aria-label="Its highlights on the sheet">{openItem.regionIds.map(id => { const r = visible.find(x => x.id === id); return r ? <button key={id} aria-pressed={selected?.id === id} onClick={() => setRegionId(id)}>{r.number}<small>{r.status === "pending-review" ? "Awaiting review" : "Approved"}</small></button> : null; })}</div>}
+        </Panel>}
         {mode === "regions" && selected && <Panel className="flip-region-detail">
           <div className="flip-detail-title"><span style={{ background: `${colors.get(selected.packageId)}1f`, color: colors.get(selected.packageId) }}>{selected.origin === "ai" ? <Bot size={19}/> : <UserRound size={19}/>}</span><div><small>{selected.number} · {selected.origin === "ai" ? "STRUCTOR PROPOSAL" : "ESTIMATOR REGION"}</small><h2>{selected.label}</h2></div></div>
           <div className={`flip-review-state ${selected.status}`}><ShieldCheck size={18}/><div><strong>{selected.status === "pending-review" ? "Contractor review required" : "Trade assignment approved"}</strong><small>{selected.reviewedBy ? `${selected.reviewedBy} · ${activityDate(selected.reviewedAt)}` : "Review or correct this assignment before it is relied on."}</small></div></div>
@@ -695,12 +825,11 @@ export function DrawingFlipWorkspace({ projectName, notify, navigate }: ViewProp
           {selected.status === "pending-review" && <Button variant="primary" onClick={() => act(current => approveRegion(current, selected.id, CURRENT_USER), `${selected.number} approved.`)}><Check size={15}/>Approve trade assignment</Button>}
           <Button onClick={() => zoomTo(selected.id)}><ZoomIn size={15}/>Zoom to highlight</Button>
           <RedrawOutlineButton onClick={startRedraw}/><div className="flip-detail-actions"><Button onClick={() => { setReassignTo(""); setReassignReason(""); setReassignOpen(true); }}><RotateCcw size={15}/>Correct trade</Button><Button onClick={() => { setNotes(selected.notes); setNotesOpen(true); }}><PencilRuler size={15}/>Notes</Button></div>
-          <div className="flip-scope-links"><header><div><Link2 size={15}/><strong>Linked scope items</strong></div><Badge>{linkedScopes.length}</Badge></header>{linkedScopes.map(scope => <article key={scope.id}><div><strong>{scope.title}</strong><small>{scope.source || "No source reference"}</small></div><button aria-label={`Unlink ${scope.title}`} onClick={() => act(current => unlinkScope(current, selected.id, scope.id, CURRENT_USER), "Scope item unlinked.")}><Unlink size={14}/></button></article>)}{!linkedScopes.length && <p>This region is not linked to a bid-form item yet.</p>}{availableScopes.length > 0 && <div className="flip-link-picker"><select aria-label="Scope item to link" value={linkId} onChange={event => setLinkId(event.target.value)}><option value="">Choose scope item…</option>{availableScopes.map(scope => <option value={scope.id} key={scope.id}>{scope.title}</option>)}</select><button disabled={!linkId} aria-label="Link scope item" onClick={() => { if (linkId && act(current => linkScope(current, procurement, selected.id, linkId, CURRENT_USER), "Scope item linked to the drawing.")) setLinkId(""); }}><Link2 size={15}/></button></div>}</div>
+          <div className="flip-scope-links"><header><div><Link2 size={15}/><strong>Linked scope items</strong></div><Badge>{linkedScopes.length}</Badge></header>{linkedScopes.map(scope => <article key={scope.id}><div><strong>{scope.title}</strong><small>{scope.source || "No source reference"}</small></div><button aria-label={`Open ${scope.title} in Scopes & bid forms`} title="Open in Scopes & bid forms" onClick={() => openInScopes(scope.id)}><ExternalLink size={14}/></button><button aria-label={`Unlink ${scope.title}`} onClick={() => act(current => unlinkScope(current, selected.id, scope.id, CURRENT_USER), "Scope item unlinked.")}><Unlink size={14}/></button></article>)}{!linkedScopes.length && (wordsFound.length ? wordsFound.map(scope => <article key={scope.id} className="flip-found-line"><div><strong>{scope.title}</strong><small>Found by the words it quotes · not linked yet</small></div><button aria-label={`Open ${scope.title} in Scopes & bid forms`} title="Open in Scopes & bid forms" onClick={() => openInScopes(scope.id)}><ExternalLink size={14}/></button><button aria-label={`Link ${scope.title}`} title="Link this line to the highlight" onClick={() => act(current => linkScope(current, procurement, selected.id, scope.id, CURRENT_USER), "Scope item linked to the drawing.")}><Link2 size={14}/></button></article>) : <p>This region is not linked to a bid-form item yet.</p>)}{availableScopes.length > 0 && <div className="flip-link-picker"><select aria-label="Scope item to link" value={linkId} onChange={event => setLinkId(event.target.value)}><option value="">Choose scope item…</option>{availableScopes.map(scope => <option value={scope.id} key={scope.id}>{scope.title}</option>)}</select><button disabled={!linkId} aria-label="Link scope item" onClick={() => { if (linkId && act(current => linkScope(current, procurement, selected.id, linkId, CURRENT_USER), "Scope item linked to the drawing.")) setLinkId(""); }}><Link2 size={15}/></button></div>}</div>
           {history}
         </Panel>}
-        {mode === "regions" && !selected && <Panel><Empty title="Select a region" description="Choose a numbered drawing overlay to inspect its trade, evidence, and scope links."/></Panel>}
-        {mode === "corrections" && <Panel title="Correction log" subtitle="Every trade reassignment stays visible."><div className="flip-log">{correctionLog.map(item => <button key={`${item.regionId}-${item.at}`} onClick={() => { const correctedRegion = state.regions.find(region => region.id === item.regionId); if (correctedRegion) { setPageId(correctedRegion.pageId); setRegionId(correctedRegion.id); setMode("regions"); } }}><RotateCcw size={15}/><span><strong>{item.number}</strong><small>{procurement.packages.find(pkg => pkg.id === item.from)?.name} → {procurement.packages.find(pkg => pkg.id === item.to)?.name}</small><p>{item.reason || "No reason recorded"}</p><em>{item.by} · {activityDate(item.at)}</em></span></button>)}{!correctionLog.length && <Empty title="No corrections yet" description="Trade changes will be retained here."/>}</div></Panel>}
-        {mode === "unlocated" && <Panel title="Scope without a drawing location" subtitle="Link these items to a region so estimators can see where the work occurs."><div className="flip-unlocated">{missing.map(scope => <button key={scope.id} onClick={() => { const pkgRegion = state.regions.find(region => region.packageId === scope.packageId); if (pkgRegion) { setPageId(pkgRegion.pageId); setRegionId(pkgRegion.id); setMode("regions"); setLinkId(scope.id); } }}><LocateFixed size={15}/><span><strong>{scope.title}</strong><small>{procurement.packages.find(pkg => pkg.id === scope.packageId)?.name} · {scope.source || "No source"}</small></span><ChevronRight size={14}/></button>)}{!missing.length && <Empty title="Every scope item is located" description="All bid-form items connect to at least one drawing region."/>}</div></Panel>}
+        {mode === "corrections" && <Panel title="Correction log" subtitle="Every trade reassignment stays visible."><div className="flip-log">{correctionLog.map(item => <button key={`${item.regionId}-${item.at}`} onClick={() => { const correctedRegion = state.regions.find(region => region.id === item.regionId); if (correctedRegion) { setPageId(correctedRegion.pageId); setPanel({ pageId: correctedRegion.pageId, trade: correctedRegion.packageId, item: "" }); setRegionId(correctedRegion.id); setMode("regions"); } }}><RotateCcw size={15}/><span><strong>{item.number}</strong><small>{procurement.packages.find(pkg => pkg.id === item.from)?.name} → {procurement.packages.find(pkg => pkg.id === item.to)?.name}</small><p>{item.reason || "No reason recorded"}</p><em>{item.by} · {activityDate(item.at)}</em></span></button>)}{!correctionLog.length && <Empty title="No corrections yet" description="Trade changes will be retained here."/>}</div></Panel>}
+        {mode === "unlocated" && <Panel title="Scope without a drawing location" subtitle="Link these items to a region so estimators can see where the work occurs."><div className="flip-unlocated">{missing.map(scope => <button key={scope.id} onClick={() => { const pkgRegion = state.regions.find(region => region.packageId === scope.packageId); if (pkgRegion) { setPageId(pkgRegion.pageId); setPanel({ pageId: pkgRegion.pageId, trade: pkgRegion.packageId, item: "" }); setRegionId(pkgRegion.id); setMode("regions"); setLinkId(scope.id); } }}><LocateFixed size={15}/><span><strong>{scope.title}</strong><small>{procurement.packages.find(pkg => pkg.id === scope.packageId)?.name} · {scope.source || "No source"}</small></span><ChevronRight size={14}/></button>)}{!missing.length && <Empty title="Every scope item is located" description="All bid-form items connect to at least one drawing region."/>}</div></Panel>}
       </aside>
     </div>
     <PreviewNote>Check every region against the original sheet. Trade regions, approvals, corrections, scope links, and history are saved with the project.</PreviewNote>

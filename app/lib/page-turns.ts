@@ -16,6 +16,8 @@
 // take the same time either way (above). Drawing into a canvas kept in ordinary memory (willReadFrequently) held 1.1 GB
 // but drew 2.6 times slower, so it was left out.
 
+import { memoryTier } from "./device-memory";
+
 /** Pages being drawn at once in the whole tab by the readers: the automatic run's trades, OCR, an upload's title blocks. */
 export const PAGES_AT_ONCE = 1;
 /**
@@ -25,6 +27,18 @@ export const PAGES_AT_ONCE = 1;
  * 1.7 GB against 1.5 GB for one in the 12 Nov measurements (above), and only while someone is opening sheets.
  */
 export const ASKED_AT_ONCE = 1;
+
+/**
+ * On a small computer (lib/device-memory, 8 GB or less) a page a person asked to see shares the readers' turn instead,
+ * going ahead of every reader's page that waits, so the tab never draws two pages at once (4 Dec, Rawad's tab ran out of
+ * memory extracting scopes). One of Whittier's dense sheets (140,000 to 260,000 drawing steps) takes the tab from about
+ * 0.4 GB to 1.4 GB while it is drawn, and neither cleaning the document after each sheet (1.6 GB) nor opening it afresh
+ * (1.6 GB) lowered that; two drawn at once, a sheet opened in Drawing Flip during the run beside the run's own, cost about
+ * twice that. A page asked for waits only for the page being drawn, a few seconds.
+ */
+let shared = memoryTier() === "small";
+/** For the checks only. */
+export const setSharedTurn = (on: boolean) => { shared = on; };
 
 /**
  * A page still drawing after this long gives its turn to the next one and finishes in the background (13 Nov). A Whittier
@@ -37,7 +51,10 @@ let stuckAfter = STUCK_AFTER_MS;
 export const setStuckAfter = (ms: number) => { stuckAfter = ms; };
 
 /** Turns in use and pages waiting, in two lanes: pages a person asked to see, and the readers working through many sheets. */
-const lanes = { asked: { busy: 0, most: ASKED_AT_ONCE, waiting: [] as (() => void)[] }, behind: { busy: 0, most: PAGES_AT_ONCE, waiting: [] as (() => void)[] } };
+type Waiting = { go: () => void; asked: boolean };
+const lanes = { asked: { busy: 0, most: ASKED_AT_ONCE, waiting: [] as Waiting[] }, behind: { busy: 0, most: PAGES_AT_ONCE, waiting: [] as Waiting[] } };
+/** Pages still being drawn, a stuck one that gave its turn up included: a document isn't closed under them (lib/pdf-keeper). */
+let drawing = 0;
 
 /**
  * Runs `draw` (one page drawn, or its drawing read) once a turn in its lane is free, and gives the turn up when it ends or
@@ -46,20 +63,28 @@ const lanes = { asked: { busy: 0, most: ASKED_AT_ONCE, waiting: [] as (() => voi
  * own ASKED_AT_ONCE, so it never waits for a reader's page.
  */
 export async function pageTurn<T>(draw: () => Promise<T>, behind = false): Promise<T> {
-  const lane = behind ? lanes.behind : lanes.asked;
+  const asked = !behind, lane = behind || shared ? lanes.behind : lanes.asked;
   if (lane.busy < lane.most) lane.busy++;
-  else await new Promise<void>(resolve => { lane.waiting.push(resolve); });
+  else await new Promise<void>(go => {
+    // In the shared turn a page a person asked for goes ahead of the readers' pages, after those asked for before it.
+    const at = asked && shared ? lane.waiting.findIndex(w => !w.asked) : -1;
+    lane.waiting.splice(at < 0 ? lane.waiting.length : at, 0, { go, asked });
+  });
   let given = false;
   const giveUp = () => { // the turn passes straight on, once
     if (given) return;
     given = true;
     const next = lane.waiting.shift();
-    if (next) next(); else lane.busy--;
+    if (next) next.go(); else lane.busy--;
   };
   const stuck = setTimeout(giveUp, stuckAfter);
+  drawing++;
   try { return await draw(); }
-  finally { clearTimeout(stuck); giveUp(); }
+  finally { drawing--; clearTimeout(stuck); giveUp(); }
 }
 
 /** Pages being drawn and waiting, both lanes together, for the checks. */
 export const pageTurns = () => ({ busy: lanes.asked.busy + lanes.behind.busy, waiting: lanes.asked.waiting.length + lanes.behind.waiting.length });
+
+/** Whether any page is being drawn, or waiting for its turn, anywhere in the tab. */
+export const drawingPages = () => drawing > 0 || lanes.asked.waiting.length + lanes.behind.waiting.length > 0;

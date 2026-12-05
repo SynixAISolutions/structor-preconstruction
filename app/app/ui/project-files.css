@@ -36,7 +36,11 @@
 
 /* Explorer (Marcel, 24 Oct: "like a Google Drive"): folders, breadcrumbs, drag and drop, right-click menu. */
 .pf-explorer .cm-library-toolbar { flex-wrap: wrap; gap: 10px; }
-.pf-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; flex: 1 1 100%; min-width: 0; font-size: 13px; }
+/* Marcel, 4 Dec: a "+ New folder" at the top "so people don't get lost". The page header had one, out of sight of the
+   folder being browsed, so it also sits on the folder path's row, beside the folder it creates in. */
+.pf-path-row { display: flex; align-items: center; gap: 10px; flex: 1 1 100%; min-width: 0; }
+.pf-path-row .pf-new-folder { flex: none; }
+.pf-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; flex: 1 1 auto; min-width: 0; font-size: 13px; }
 .pf-crumb-wrap { display: inline-flex; align-items: center; gap: 2px; color: var(--muted); min-width: 0; }
 .pf-crumb { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; padding: 5px 8px; border: 1px dashed transparent; border-radius: 6px; background: none; color: var(--muted); font: inherit; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-crumb:hover { background: var(--canvas); color: var(--ink); }
