@@ -50,7 +50,14 @@ export type FacadeElevation = {
   named: { tags: number; notes: number; hatch: number; legend?: number; unnamed: number };
 };
 
-export type FacadeReading = { elevations: FacadeElevation[]; materials: FacadeMaterial[]; readAt: string; warnings: string[]; cost?: number };
+/** A window, storefront or louver type's size from its schedule or legend sheet (lib/facade-window-types). */
+export type OpeningType = { tag: string; width: number; height: number; widthLabel: string; heightLabel: string; source: PlanSource };
+
+export type FacadeReading = {
+  elevations: FacadeElevation[]; materials: FacadeMaterial[]; readAt: string; warnings: string[]; cost?: number;
+  /** Sizes of the opening types the tags name, from the window schedule or legend sheets. Readings before 5 Dec have none. */
+  openingTypes?: OpeningType[];
+};
 
 const has = (name: string, pattern: RegExp) => pattern.test(name);
 
@@ -61,7 +68,7 @@ export function materialKind(text: string): FacadeKind {
   if (has(t, /SCREEN\s*WALL|MECH(?:ANICAL|\.)?\s+SCREEN|EQUIPMENT\s+SCREEN|\bSCREEN\b/)) return "screen";
   if (has(t, /LOUVER|LOUVRE/)) return "louver";
   if (has(t, /SPANDREL/)) return "spandrel";
-  if (has(t, /STOREFRONT|CURTAIN\s*WALL|WINDOW|GLAZ|\bGLASS\b|^W\d+[A-Z]?$/)) return "glass";
+  if (has(t, /STOREFRONT|CURTAIN\s*WALL|WINDOW|GLAZ|\bGLASS\b|^W\d+(?:\.\d+)?[A-Z]?$/)) return "glass";
   if (has(t, /\bDOORS?\b|OVERHEAD|COILING/)) return "door";
   if (has(t, /EIFS|EXTERIOR INSULATION AND FINISH/)) return "eifs";
   if (has(t, /FIBER\s*CEMENT|FIBRE\s*CEMENT|HARDIE|CEMENTITIOUS\s+PANEL/)) return "fiber-cement";

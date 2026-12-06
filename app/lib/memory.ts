@@ -53,8 +53,11 @@ export type MemoryInput = {
   kind: MemoryKind; text: string; detail?: string; projectId?: string | null; trades?: string[]; section?: string | null;
   origin?: MemoryOrigin; source?: Record<string, string>; events?: string[];
 };
-/** What an estimator can change on an entry. */
-export type MemoryChange = { status?: MemoryStatus; text?: string; detail?: string; trades?: string[]; section?: string | null };
+/**
+ * What an estimator can change on an entry. `source` sets keys on the entry's source record, the others kept; an empty
+ * value removes its key (a checklist line printed in red in the contractor's Word file: lib/standard-scope).
+ */
+export type MemoryChange = { status?: MemoryStatus; text?: string; detail?: string; trades?: string[]; section?: string | null; source?: Record<string, string> };
 
 export class MemoryRuleError extends Error { constructor(message: string) { super(message); this.name = "MemoryRuleError"; } }
 const fail = (message: string): never => { throw new MemoryRuleError(message); };

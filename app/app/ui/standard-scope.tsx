@@ -1,9 +1,11 @@
 "use client";
 
-// A trade's standard scope tab (Marcel's issues log, item 17): the contractor's scope checklist for the trade, as
-// printed, put on the bid form of any project in one click, for one trade or every trade. The trade's own checklist is
-// ticked; other checklists from the same division (precast or playground surfacing under Concrete) are offered unticked
-// for projects that have that work. Logic: lib/standard-scope.
+// A trade's General scope tab (Marcel's issues log, item 17; since 4 Dec the first of the trade's two tabs, "the standard
+// items from Drive → Templates → General Scopes"): the contractor's scope checklist for the trade, as printed, put on the
+// bid form of any project in one click, for one trade or every trade. The trade's own checklist is ticked; other
+// checklists from the same division (precast or playground surfacing under Concrete) are offered unticked for projects
+// that have that work, and so is each line printed in red in the checklist, which isn't on every project (Marcel, 4 Dec:
+// "incorporating permanent sheeting"). Logic: lib/standard-scope.
 
 import { useEffect, useState } from "react";
 import { Check, ListPlus, Layers3 } from "lucide-react";
@@ -34,6 +36,8 @@ export function StandardScopePanel({ state, pkg, run, notify, by }: { state: Pro
   const [lines, setLines] = useState<StandardLine[] | null>(null);
   // The checklists to put on this bid form: the trade's own, and any already on it (from an earlier pick).
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  // Lines printed in red, ticked one by one for this project.
+  const [optionalPicked, setOptionalPicked] = useState<Set<string>>(new Set());
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -48,13 +52,16 @@ export function StandardScopePanel({ state, pkg, run, notify, by }: { state: Pro
     return () => { live = false; };
   }, [pkg.id, pkg.code, pkg.name]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (error) return <Empty title="The standard scope couldn't be loaded" description={error}/>;
-  if (!lines) return <div className="std-scope"><p className="std-note">Loading {pkg.name}'s standard scope…</p></div>;
-  if (!lines.length) return <Empty title={`No standard scope for ${pkg.name} yet`} description="Add the trade's scope checklist in AI memory (Workspace → AI memory). Its lines then show here on every project."/>;
+  if (error) return <Empty title="The general scope couldn't be loaded" description={error}/>;
+  if (!lines) return <div className="std-scope"><p className="std-note">Loading {pkg.name}'s general scope…</p></div>;
+  if (!lines.length) return <Empty title={`No general scope for ${pkg.name} yet`} description="Add the trade's scope checklist in AI memory (Workspace → AI memory). Its lines then show here on every project."/>;
 
   const groups = checklistGroups(lines);
-  const chosen = lines.filter(l => picked.has(l.checklist));
+  // A red line goes on the bid form only when ticked for this project.
+  const chosen = lines.filter(l => picked.has(l.checklist) && (!l.optional || optionalPicked.has(l.key)));
   const missing = missingStandard(state, pkg.id, chosen);
+  const absent = new Set(missingStandard(state, pkg.id, lines).map(l => l.key));
+  const optional = lines.filter(l => l.optional).length;
   const fillIns = missing.filter(l => l.fillIn).length;
   const own = groups.filter(g => g.own).map(g => g.checklist || "scope checklist");
   const others = groups.filter(g => !g.own).length;
@@ -87,17 +94,25 @@ export function StandardScopePanel({ state, pkg, run, notify, by }: { state: Pro
     notify(failed ?? (added ? `${added} standard lines added across ${trades} trade${trades === 1 ? "" : "s"}.` : "Every trade already has its standard scope."));
   }
 
+  const toggleOptional = (key: string) => setOptionalPicked(current => {
+    const next = new Set(current);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
   const list = (rows: StandardLine[], title: string) => rows.length ? <section className="std-group"><h4>{title}<small>{rows.length}</small></h4><ul>{rows.map(l => {
-    const on = !missing.includes(l);
-    return <li key={l.key} className={on ? "on" : ""}><span className="std-mark" aria-label={on ? "On this bid form" : "Not on this bid form"}>{on ? <Check size={13}/> : null}</span>
-      <span><strong>{l.section === "excludes" ? l.title.replace(/^Excluded:\s*/, "") : l.title}</strong>{l.detail && <small>{l.detail}</small>}</span>
-      {l.fillIn && <Badge tone="amber">Fill in for this project</Badge>}</li>;
+    const on = !absent.has(l.key), text = l.section === "excludes" ? l.title.replace(/^Excluded:\s*/, "") : l.title;
+    return <li key={l.key} className={`${on ? "on" : ""}${l.optional ? " optional" : ""}`}>
+      {l.optional && !on
+        ? <input type="checkbox" className="std-pick" checked={optionalPicked.has(l.key)} onChange={() => toggleOptional(l.key)} aria-label={`Add to this project: ${text}`}/>
+        : <span className="std-mark" aria-label={on ? "On this bid form" : "Not on this bid form"}>{on ? <Check size={13}/> : null}</span>}
+      <span><strong>{text}</strong>{l.detail && <small>{l.detail}</small>}</span>
+      <span className="std-badges">{l.optional && <Badge tone="red">Not every project</Badge>}{l.fillIn && <Badge tone="amber">Fill in for this project</Badge>}</span></li>;
   })}</ul></section> : null;
 
   return <div className="std-scope">
     <div className="std-head">
       <span className="std-icon"><Layers3 size={18}/></span>
-      <div><h3>Standard scope · {pkg.name}</h3><p>From your scope checklist{own.length > 1 ? "s" : ""} {own.join(", ")}: carried on every project, whatever the drawings show. {chosen.length - missing.length} of {chosen.length} ticked lines are on this bid form.{others ? ` ${others} more checklist${others === 1 ? "" : "s"} from this division ${others === 1 ? "is" : "are"} below; tick one when this project has that work.` : ""}</p></div>
+      <div><h3>General scope · {pkg.name}</h3><p>Your standard scope for this trade, from your scope checklist{own.length > 1 ? "s" : ""} {own.join(", ")}: carried on every project, whatever the drawings show. {chosen.length - missing.length} of {chosen.length} ticked lines are on this bid form.{optional ? ` ${optional} line${optional === 1 ? " is" : "s are"} printed in red in the checklist and ${optional === 1 ? "isn't" : "aren't"} on every project: tick ${optional === 1 ? "it" : "one"} when this project has that work.` : ""}{others ? ` ${others} more checklist${others === 1 ? "" : "s"} from this division ${others === 1 ? "is" : "are"} below; tick one when this project has that work.` : ""}</p></div>
       <div className="std-actions">
         <Button variant="primary" onClick={addHere} disabled={!missing.length}><ListPlus size={15}/>{missing.length ? `Add ${missing.length} to this bid form` : chosen.length ? "All on this bid form" : "No checklist ticked"}</Button>
         <Button onClick={addEverywhere} disabled={busy}>{busy ? "Adding…" : "Add standard scope to every trade"}</Button>
@@ -114,6 +129,6 @@ export function StandardScopePanel({ state, pkg, run, notify, by }: { state: Pro
         {on && <>{list(g.lines.filter(l => l.section === "includes"), "Carried by this trade")}{list(g.lines.filter(l => l.section === "excludes"), "Exclusions")}</>}
       </section>;
     })}
-    <p className="std-note">Only ticked checklists are added. Added lines are approved and marked "Standard scope" on the bid form; lines with blanks stay drafts until this project's value is written in. "Every trade" adds each other trade's own checklist. Edit or remove any line per project.</p>
+    <p className="std-note">Only ticked checklists are added, and of their red lines only the ones ticked. Added lines are approved and marked "Standard scope" on the bid form; lines with blanks stay drafts until this project's value is written in. "Every trade" adds each other trade's own checklist without its red lines. Edit or remove any line per project.</p>
   </div>;
 }

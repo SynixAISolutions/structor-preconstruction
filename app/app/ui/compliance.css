@@ -7,3 +7,22 @@
 .compliance-table .compliance-note { display: block; margin-top: 4px; }
 .compliance-table tfoot th, .compliance-table tfoot td { border-top: 2px solid #dfe6e0; background: #f7f9f6; }
 .cm-bidder-certs { margin-top: 4px !important; color: #3f8f5b !important; font-size: 10px !important; font-weight: 600; }
+/* Marcel, 4 Dec (item 6): the RFP's requirements, and every invited bidder against them by trade. */
+.compliance-checks { list-style: none; margin: 0; padding: 0 21px 18px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 10px; }
+.compliance-checks li { padding: 10px 12px; border: 1px solid #edf0ec; border-radius: 8px; min-width: 0; }
+.compliance-checks strong { display: block; font-size: 12px; font-weight: 600; color: #2f4650; }
+.compliance-checks small { display: block; margin-top: 3px; font-size: 10px; color: #8b979c; overflow-wrap: anywhere; }
+.product-app .compliance-invited { margin-bottom: 0; }
+.product-app .compliance-invited td, .product-app .compliance-invited tbody th { vertical-align: top; }
+.product-app .compliance-invited tr.compliance-trade th { height: auto; padding: 10px 19px 8px; background: #f7f9f6; color: #3e525d; font-size: 11px; letter-spacing: 0; text-transform: none; font-weight: 620; }
+.product-app .compliance-invited tr.compliance-trade th small { display: inline; margin-left: 8px; }
+.product-app .compliance-invited tr.muted :is(th, td) { opacity: .6; }
+.product-app .compliance-invited select.compliance-mark { height: 28px; min-width: 150px; font-size: 10px; font-weight: 600; border: 1px solid #e0e6e2; border-radius: 6px; background: #fff; color: #6c7f88; }
+.product-app .compliance-invited select.compliance-mark.compliant { color: #3f7f58; border-color: #cfe4d6; background: #f3f9f5; }
+.product-app .compliance-invited select.compliance-mark.not-compliant { color: #b36160; border-color: #f0d6d4; background: #fbf2f1; }
+html.new-look[data-structor-theme="dark"] .compliance-checks li { border-color: var(--nl-line); }
+html.new-look[data-structor-theme="dark"] .compliance-checks strong { color: var(--nl-ink); }
+html.new-look[data-structor-theme="dark"] .compliance-checks small { color: var(--nl-muted); }
+html.new-look[data-structor-theme="dark"] .compliance-invited tr.compliance-trade th { background: var(--nl-surface-quiet); color: var(--nl-ink); border-color: var(--nl-line); }
+html.new-look[data-structor-theme="dark"] .compliance-invited select.compliance-mark.compliant { background: var(--nl-positive-surface); color: var(--nl-positive); }
+html.new-look[data-structor-theme="dark"] .compliance-invited select.compliance-mark.not-compliant { background: var(--nl-danger-surface); color: var(--nl-danger); }

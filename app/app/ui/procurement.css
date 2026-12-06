@@ -121,3 +121,9 @@ html[data-structor-theme="dark"] .std-checklist { border-color: var(--nl-line); 
 html[data-structor-theme="dark"] .std-checklist:not(.picked) { background: var(--nl-surface-quiet); }
 html[data-structor-theme="dark"] .std-checklist-head small { color: var(--nl-muted); }
 html[data-structor-theme="dark"] .std-checklist-head input { accent-color: #4f9b6f; }
+/* General scope: checklist lines printed in red are for some projects only (Marcel, 4 Dec), ticked one by one. */
+.std-badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.std-badges:empty { display: none; }
+.std-pick { width: 16px; height: 16px; margin: 2px 0 0 1px; accent-color: #b4412f; cursor: pointer; }
+.std-group li.optional:not(.on) { border-color: #f1d3cf; }
+html[data-structor-theme="dark"] .std-group li.optional:not(.on) { border-color: rgba(220, 110, 95, .35); }

@@ -7,8 +7,11 @@
 // --box is the view on the sheet as page fractions (x0,y0,x1,y1, as the sheet is viewed). --reading stands in for the AI's
 // reading of the view: { "levels": [{ "name", "elevation", "at": [x, y] }], "notes": [{ "text", "tag", "points": [[x, y]] }],
 // "legend": [{ "tag", "name", "note" }], "levelsModel": [{ "order", "elevation" }] }, points as fractions of the box.
-// Tags in the PDF's own text inside the box are found here as the app finds them. Writes <page>-areas.png (the areas),
-// <page>-materials.png (the named materials over the view) and prints each material's square feet.
+// Tags in the PDF's own text inside the box are found here as the app finds them. Writes <page>-materials.png (the named
+// materials over the view, each piece boxed) and <page>-facade.json (the reading as the app keeps it), and prints each
+// material's square feet, then the windows, doors, louvers, railings and screen walls as pieces (lib/facade-pieces).
+// --types-page 82 also reads that page's window type sizes (lib/facade-window-types, as the app reads 2626's A1015) and
+// sets them beside the pieces.
 
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createRequire, register } from "node:module";
@@ -22,6 +25,9 @@ const M = await import("../lib/facade-materials.ts");
 const { readElevationView } = await import("../lib/facade-reading.ts");
 const { pageTextBoxes } = await import("../lib/text-anchor.ts");
 const { viewTextTags } = await import("../lib/facade-text-tags.ts");
+const P = await import("../lib/facade-pieces.ts");
+const { legendTypeSizes, typeKey } = await import("../lib/facade-window-types.ts");
+const { drawingTextRuns } = await import("../lib/drawing-dimensions.ts");
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((pairs, a, i, all) => (a.startsWith("--") ? [...pairs, [a.slice(2), all[i + 1]]] : pairs), []));
 if (!args.pdf || !existsSync(args.pdf) || !args.out || !args.page || !args.box) {
@@ -88,6 +94,25 @@ console.log(`${elevation.title}: ${elevation.width} x ${elevation.height} ft vie
 console.log("named areas:", elevation.named);
 for (const a of elevation.areas) { const m = materials.find(x => x.id === a.material); console.log(`  ${M.KIND_LABELS[m.kind].padEnd(16)} ${String(a.sf).padStart(6)} sf  ${m.id === m.name ? m.name : `${m.id}: ${m.name}`}`); }
 
+// The pieces, as the Exterior model lists them, with the type sizes from a schedule page when one is named.
+let openingTypes = [];
+if (args["types-page"]) {
+  const typesPage = await pdf.getPage(Number(args["types-page"])), tvp = typesPage.getViewport({ scale: 1 });
+  const text = drawingTextRuns((await typesPage.getTextContent()).items.filter(item => "str" in item), tvp);
+  const typeStrokes = vectorsFromOperators(await typesPage.getOperatorList(), pdfjs.OPS, tvp.transform).segments;
+  openingTypes = legendTypeSizes(text, typeStrokes).map(t => ({ ...t, source: { documentId: "local", sheet: `p${args["types-page"]}`, page: Number(args["types-page"]) } }));
+  console.log(`${openingTypes.length} opening types on page ${args["types-page"]}: ${openingTypes.map(t => `${t.tag} ${t.widthLabel} x ${t.heightLabel}`).join(", ")}`);
+}
+const pieces = P.elevationPieces(elevation, 0, materials);
+const placed = pieces.map(piece => ({ ...piece, parts: [], inner: true, counted: true }));
+const facade = { elevations: [elevation], materials, readAt: "", warnings: [], openingTypes };
+console.log(`${pieces.length} pieces:`);
+for (const row of P.pieceSummaries(facade, placed, [])) {
+  const m = row.material, type = row.type ? `  schedule ${row.type.widthLabel} x ${row.type.heightLabel}` : "";
+  const size = row.kind === "opening" ? `typical ${P.feetInches(row.width)} x ${P.feetInches(row.height)}${type}` : `${row.length} ft long, ${P.feetInches(row.height)} high`;
+  console.log(`  ${row.kind.padEnd(8)} ${String(row.count).padStart(3)} x ${(m.tag ?? m.name).padEnd(8)} (${row.pieces} pieces) ${String(row.sf).padStart(5)} sf (${row.sfBasis}; ${row.drawnSf} drawn)  ${size}`);
+}
+
 // The material grid as stored, over the faded view.
 const shot = createCanvas(width, height), s = shot.getContext("2d");
 s.drawImage(canvas, 0, 0);
@@ -99,9 +124,18 @@ for (let r = 0; r < elevation.rows; r++) for (let c = 0; c < elevation.cols; c++
   s.fillStyle = M.materialColor(materials[v], materials) + "c0";
   s.fillRect(c * cellPx, r * cellPx, cellPx + .5, cellPx + .5);
 }
+// Each piece's box, as the model places it.
+const ptPerFt = 72 / feetPerInch;
+s.lineWidth = 3;
+for (const piece of pieces) {
+  s.strokeStyle = piece.kind === "opening" ? "#0050ff" : piece.kind === "railing" ? "#ff6a00" : "#00a0a0";
+  s.strokeRect(piece.x[0] * ptPerFt * pxPerPt, (elevation.top - piece.z[1]) * ptPerFt * pxPerPt, (piece.x[1] - piece.x[0]) * ptPerFt * pxPerPt, (piece.z[1] - piece.z[0]) * ptPerFt * pxPerPt);
+}
 s.fillStyle = "#ff00ff";
 for (const note of reading.notes ?? []) for (const [x, y] of note.points) { s.beginPath(); s.arc(x * width, y * height, 6, 0, 7); s.fill(); }
 s.fillStyle = "#00c000";
 for (const tag of textTags) { s.beginPath(); s.arc(tag.at[0] * width, tag.at[1] * height, 5, 0, 7); s.fill(); }
 writeFileSync(resolve(out, `p${args.page}-materials.png`), shot.encodeSync("png"));
+// The reading as the app keeps it, for a stand-in model on the local dev server.
+writeFileSync(resolve(out, `p${args.page}-facade.json`), JSON.stringify({ ...facade, readAt: new Date().toISOString(), warnings }));
 console.log("wrote", resolve(out, `p${args.page}-materials.png`));

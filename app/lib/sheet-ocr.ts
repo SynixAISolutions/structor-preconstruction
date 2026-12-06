@@ -7,19 +7,32 @@
 // TextBox shape as a text layer (sheetWords). It reads
 // tile by tile and stops once the quotes are found; what it read is kept for the session, so the next quote
 // on the sheet starts from there. The AI scope run uses it too, to check the quotes the AI read from a sheet's
-// image (lib/scope-reading). The sheet never leaves the browser; only the OCR engine and its English model are
-// downloaded once, from jsDelivr.
+// image (lib/scope-reading). Since 6 Dec the strips are drawn and read on the server (lib/server-pages ocrRow, the same
+// engine, model and settings) unless the browser is set to do it itself (lib/project-files-client pagesOnServer); here, the
+// OCR engine and its English model are downloaded once, from jsDelivr.
 
 import type { StoredDocument } from "./project-files";
-import { openStoredPdf, renderStoredRow, type RowPart } from "./project-files-client";
+import { askPageServer, openStoredPdf, pagesOnServer, renderStoredRow, type RowPart } from "./project-files-client";
 import { findOnSheet, MAX_TAG_MARKS, ocrStrips, ocrTiles, sheetWords, type Box, type OcrTile, type TextBox } from "./text-anchor";
 import { workerPool } from "./worker-pool";
+import { memoryTier, type MemoryTier } from "./device-memory";
 
 export type OcrProgress = { done: number; total: number };
 
 type Worker = Awaited<ReturnType<typeof import("tesseract.js")["createWorker"]>>;
+/**
+ * OCR workers for a computer with `cores` cores and memory `tier` (lib/device-memory): one per three cores, at most four, on a
+ * large computer; at most two on a medium one; one on a small one (4 Dec, Rawad's tab ran out of memory extracting scopes).
+ * Each busy worker holds the sheet tile it reads and grows to about 140 MB (13 Nov: four idle workers held 560 MB), so four
+ * cost about 400 MB more than one at the run's peak, while the AI's quotes are checked on the sheets. Sheets waiting for a
+ * worker wait as small JPEGs (lib/project-files-client renderStoredRow): fewer workers is slower, never heavier.
+ */
+export function ocrWorkersFor(tier: MemoryTier, cores: number | undefined): number {
+  const byCores = Math.max(1, Math.min(4, Math.floor((cores || 4) / 3)));
+  return tier === "small" ? 1 : tier === "medium" ? Math.min(2, byCores) : byCores;
+}
 /** OCR workers, made on first use; sheets read at once share them in turn (30 Oct: one worker read 43 scanned sheets in about 40 minutes). */
-export const OCR_WORKERS = typeof navigator === "undefined" ? 2 : Math.max(1, Math.min(4, Math.floor((navigator.hardwareConcurrency || 4) / 3)));
+export const OCR_WORKERS = typeof navigator === "undefined" ? 2 : ocrWorkersFor(memoryTier(), navigator.hardwareConcurrency);
 /**
  * The workers end once no sheet has needed them for this long, and are made again when one does.
  * Each keeps the memory it grew to while reading: measured 13 Nov on 8 Whittier sheets, four idle workers held 560 MB
@@ -35,6 +48,22 @@ const workers = workerPool<Worker>(async () => {
   await created.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT, debug_file: "/dev/null" });
   return created;
 }, OCR_WORKERS, OCR_IDLE_MS);
+
+/**
+ * Sheets read by OCR on the server at once (6 Dec; lib/server-pages ocrRow), each a strip of up to SERVER_OCR_PARTS tiles a
+ * request (about 16 s on a local PC for six tiles of Whittier's CIV0707). Tiles bigger than the server draws are read here.
+ */
+export const SERVER_OCR_AT_ONCE = 3;
+const SERVER_OCR_PARTS = 8;
+const SERVER_OCR_MAX_PX = 3000;
+let serverOcrOpen = 0;
+const serverOcrWaiting: (() => void)[] = [];
+async function serverStrips(read: () => Promise<void>): Promise<void> {
+  if (serverOcrOpen >= SERVER_OCR_AT_ONCE) await new Promise<void>(resolve => serverOcrWaiting.push(resolve));
+  else serverOcrOpen++;
+  try { await read(); }
+  finally { const next = serverOcrWaiting.shift(); if (next) next(); else serverOcrOpen--; }
+}
 
 /** What the OCR workers have done since the tab opened, for the automatic run's time left (lib/run-time-left): tiles
  * read and the time workers were busy reading them, quote checks and the tiles they took, scanned sheets and theirs. */
@@ -55,7 +84,7 @@ function sheetRead(doc: StoredDocument, page: number): Promise<SheetRead> {
   const key = `${doc.id}:${page}`;
   if (!reads.has(key)) {
     const job = (async () => {
-      const view = (await (await openStoredPdf(doc)).getPage(page)).getViewport({ scale: 1 });
+      const view = pagesOnServer() ? await askPageServer<{ width: number; height: number }>(doc, page, "size") : (await (await openStoredPdf(doc)).getPage(page)).getViewport({ scale: 1 });
       const tiles = ocrTiles(view.width, view.height);
       return { ...tiles, strips: ocrStrips(tiles.boxes, view.width, view.height, tiles.size), tiles: [], queue: Promise.resolve() };
     })();
@@ -90,6 +119,7 @@ async function readTiles(doc: StoredDocument, page: number, enough: (words: Text
   let readHere = 0;
   const run = read.queue.then(async () => {
     if (enough(sheetWords(read.tiles))) return;
+    if (pagesOnServer() && read.size <= SERVER_OCR_MAX_PX) { await serverStrips(() => readOnServer()); return; }
     const { slot, worker } = workers.claim();
     try {
       const ocr = await worker;
@@ -97,6 +127,21 @@ async function readTiles(doc: StoredDocument, page: number, enough: (words: Text
       try { await readAll(ocr); } finally { busy(slot, -1); }
     } finally { workers.release(); }
   });
+  // A strip of tiles at a time, drawn and read on the server (6 Dec): the tab holds no sheet and no OCR worker.
+  async function readOnServer() {
+    const started = Date.now();
+    try {
+      while (read.tiles.length < read.boxes.length && !signal?.aborted) {
+        const i = read.tiles.length;
+        onProgress?.({ done: i, total: read.boxes.length });
+        const strip = read.strips.find(s => s.includes(i))!.filter(k => k >= i).slice(0, SERVER_OCR_PARTS);
+        const tiles = await askPageServer<OcrTile[]>(doc, page, "ocr", { boxes: strip.map(k => { const b = read.boxes[k]; return [b.x, b.y, b.width, b.height]; }), size: read.size });
+        read.tiles.push(...tiles);
+        work.tiles += tiles.length; readHere += tiles.length;
+        if (enough(sheetWords(read.tiles))) break;
+      }
+    } finally { work.busyMs += Date.now() - started; }
+  }
   async function readAll(ocr: Worker) {
     // The tiles still to read of the strip just drawn, each used once; any left when the reading stops are let go.
     const drawn = new Map<number, RowPart>();

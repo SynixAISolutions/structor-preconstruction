@@ -42,9 +42,11 @@ export type BuyoutState = { entries: BuyoutEntry[] };
 export const EMPTY_BUYOUT: BuyoutState = { entries: [] };
 
 export type BuyoutStatus = "awaiting-bids" | "ready-for-review" | "review-scheduled" | "negotiating" | "awarded" | "contract-out" | "executed";
+// Marcel, 4 Dec (item 2): "Execute subcontract … marks the trade as Awarded" here, so an executed trade reads Awarded, and one
+// chosen but not yet out is "Sub selected" (Executed stays its own column).
 export const BUYOUT_STATUS_LABEL: Record<BuyoutStatus, string> = {
   "awaiting-bids": "Awaiting bids", "ready-for-review": "Ready for scope review", "review-scheduled": "Scope review scheduled",
-  negotiating: "Negotiating", awarded: "Awarded", "contract-out": "Contract out", executed: "Executed",
+  negotiating: "Negotiating", awarded: "Sub selected", "contract-out": "Contract out", executed: "Awarded",
 };
 /** Whose move it is: ours, the subcontractor's, or nobody's yet. */
 export type BallInCourt = "contractor" | "subcontractor" | null;
@@ -189,8 +191,9 @@ export function buyoutRows(input: BuyoutInput, today = new Date().toISOString().
     let status: BuyoutStatus, ballInCourt: BallInCourt, next: string;
     if (stage === "executed") [status, ballInCourt, next] = ["executed", null, "Bought out"];
     else if (stage && stage !== "exhibit-draft" && stage !== "exhibit-agreed" && stage !== "cancelled") {
-      const theirs = stage === "exhibit-shared" || stage === "signature-pending";
+      const theirs = stage === "exhibit-shared" || stage === "signature-pending" || stage === "agreement-subcontractor";
       [status, ballInCourt, next] = ["contract-out", theirs ? "subcontractor" : "contractor", {
+        "agreement-subcontractor": "Subcontractor reviewing the agreement", "agreement-contractor": "Answer the subcontractor's comments", "agreement-agreed": "Execute the subcontract",
         "exhibit-shared": "Subcontractor reviewing Exhibit A", "exhibit-changes-requested": "Answer the Exhibit A comments",
         "subcontract-draft": "Send the subcontract for signature", "signature-pending": "Subcontractor to sign",
         "subcontractor-signed": "Countersign the subcontract", countersigned: "Execute the subcontract",

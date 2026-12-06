@@ -15,13 +15,15 @@ import { inAiPool } from "./ai-pool";
 import { useActiveProject } from "./project-scope";
 import { pageTextBoxes, type TextBox } from "./text-anchor";
 import { paintPage } from "./pdf-paint";
-import { compactFloorPlanFromText, compactFloorPlanTitle } from "./floor-plan-label";
-import { eachPageInRuns, freeCanvas, openLocalPdf, PAGES_PER_OPEN, pdfDecoders, readersFor } from "./local-pdf";
-import { pageTurn } from "./page-turns";
+import { compactFloorPlanTitle } from "./floor-plan-label";
+import { freeCanvas, openLocalPdf, PAGES_PER_OPEN, pdfDecoders, retryOnMemory } from "./local-pdf";
+import { drawingPages, pageTurn } from "./page-turns";
+import { documentKeeper, SWEEP_EVERY_MS } from "./pdf-keeper";
 import { keepPageImage, keepPageWords, keptPageImage, keptPageWords, pageImageKey, pageWordsKey } from "./page-image-cache";
 import { fetchWholeRange } from "./range-fetch";
+import { sha256OfBlob } from "./sha256";
 import {
-  chunkFor, emptyIndex, kindForCategory, MAX_RANGE_BYTES, sourcePath, TEXT_CHUNK,
+  chunkFor, emptyIndex, kindForCategory, MAX_RANGE_BYTES, READ_BATCH_PAGES, sourcePath, TEXT_CHUNK,
   textSource, type PageText, type ProjectFileIndex, type StoredDocument, type StoredSheet,
 } from "./project-files";
 
@@ -38,6 +40,57 @@ async function api<T>(input: string, init?: RequestInit): Promise<T> {
   const body = await response.json().catch(() => ({ error: `Request failed (${response.status}).` }));
   if (!response.ok) throw new Error(body.error ?? `Request failed (${response.status}).`);
   return body as T;
+}
+
+// ── Pages on the server ─────────────────────────────────────────────────────
+
+/**
+ * Whether the AI's sheets are drawn, laid out and read by OCR on the server (6 Dec; app/api/project-files/page), so the run
+ * never opens a PDF in this tab. On unless this browser is set to do it itself, to compare the two: localStorage
+ * "structor-pages" = "browser". The viewer still draws the sheet someone opens here, one at a time.
+ */
+export function pagesOnServer(): boolean {
+  try { return typeof localStorage === "undefined" || localStorage.getItem("structor-pages") !== "browser"; } catch { return true; }
+}
+
+/** Largest picture the server draws, in pixels on its longest side (app/api/project-files/page); bigger ones are drawn here. */
+const SERVER_MAX_SIZE = 3000;
+/** Page requests this tab keeps going at once: each is a sheet drawn or read on the server, a few seconds to half a minute. */
+export const PAGE_CALLS_AT_ONCE = 4;
+/** Waits before asking again when the server fails, is busy or ran out of time: about 40 seconds in all. */
+export const PAGE_RETRY_MS = [2_000, 8_000, 30_000];
+type PageOp = "size" | "words" | "render" | "row" | "ocr";
+let pageCallsOpen = 0;
+const pageCallsWaiting: (() => void)[] = [];
+
+/**
+ * A page of a stored PDF drawn, laid out or read on the server. Server errors, 429s and dropped connections are tried again
+ * after each wait; other answers (signed out, no such page) fail at once. `get` is the request (the checks give their own).
+ */
+export async function askPageServer<T>(doc: StoredDocument, page: number, op: PageOp, params: Record<string, unknown> = {}, waits: number[] = PAGE_RETRY_MS, get: typeof fetch = (...args) => fetch(...args)): Promise<T> {
+  if (pageCallsOpen >= PAGE_CALLS_AT_ONCE) await new Promise<void>(resolve => pageCallsWaiting.push(resolve));
+  else pageCallsOpen++;
+  try {
+    for (let attempt = 0; ; attempt++) {
+      let failure: Error;
+      try {
+        const response = await get("/api/project-files/page", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: doc.projectId, docId: doc.id, page, op, ...params }) });
+        const body = await response.json().catch(() => ({ error: `The server answered ${response.status}.` }));
+        if (response.ok) return body as T;
+        failure = new Error(body.error ?? `The server answered ${response.status}.`);
+        if (response.status < 500 && response.status !== 429) throw Object.assign(failure, { final: true });
+      } catch (error) {
+        if ((error as { final?: boolean }).final) throw error;
+        failure = error instanceof Error ? error : new Error("The server could not be reached.");
+      }
+      if (attempt >= waits.length) throw failure;
+      await new Promise(resolve => setTimeout(resolve, waits[attempt]));
+    }
+  } finally {
+    // The next request waiting takes this one's place.
+    const next = pageCallsWaiting.shift();
+    if (next) next(); else pageCallsOpen--;
+  }
 }
 
 export function loadIndex(projectId: string, fresh = false): Promise<ProjectFileIndex> {
@@ -72,10 +125,14 @@ export async function resplitManual(doc: StoredDocument): Promise<StoredDocument
   return setIndex(await saveSections(doc)).documents;
 }
 
-/** A PDF's SHA-256, in hex. */
-async function fingerprint(file: File): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
-  return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
+/**
+ * A PDF's SHA-256, in hex, read 8 MB at a time (lib/sha256): the whole file in one buffer failed on Marcel's Whittier
+ * volumes (4 Dec, "Array buffer allocation failed"). Undefined if even that fails: the file is then stored without
+ * looking for an earlier copy, rather than not stored at all.
+ */
+async function fingerprint(file: File): Promise<string | undefined> {
+  try { return await sha256OfBlob(file); }
+  catch (error) { console.warn(`${file.name}: no fingerprint, stored without looking for a copy`, error); return undefined; }
 }
 
 /** Deletes everything a deleted project stored (lib/project-delete, lib/project-files-store removeProject). A PDF another project reuses stays for it. */
@@ -126,56 +183,65 @@ export function useProjectDocuments(projectId?: string) {
 /** `uploaded`: while pages are read during the upload, how much of the file has been sent, in percent. */
 export type UploadProgress = { stage: "uploading" | "reading" | "saving" | "title-blocks"; done: number; total: number; uploaded?: number };
 
-type TextItem = { str: string; transform: number[] };
-const SHEET = /^[A-Z]{1,3}[-.]?\d{1,3}(?:\.\d{1,3})?[A-Z]?$/;
+type PagesRead = { pageCount: number; pages: PageText[]; sheets: StoredSheet[] };
+type ReadSource = { projectId: string; docId: string; url: string; size: number; kind: StoredDocument["kind"] };
 
-/** The sheet number printed largest in a page's title-block corner (bottom right), if the page has text. */
-function sheetFromItems(items: TextItem[], width: number, height: number): string {
-  let best = { size: 0, text: "" };
-  for (const item of items) {
-    const text = item.str.trim();
-    const [a, b, , , x, y] = item.transform;
-    const size = Math.hypot(a, b);
-    if (SHEET.test(text) && x > width * 0.65 && y < height * 0.35 && size > best.size) best = { size, text };
-  }
-  return best.text;
-}
+/** Read requests the browser keeps going at once while the server reads an upload's pages. */
+const READS_AT_ONCE = 3;
+/** Waits before asking again for a batch the server failed to read (a busy or restarting server, a dropped connection). */
+export const READ_RETRY_MS = [5_000, 15_000];
 
 /**
- * Every page's text, and for drawings the sheet number in each title block. Several pdf.js readers share the pages
- * (Danial, 30 Oct: reading a 2,074-page manual on one core took 7–8 minutes). Each reads the file in the ranges its pages
- * need and opens it afresh every few pages (lib/local-pdf). Each open document costs its file's full size in committed
- * memory (Windows), so the readers a file gets are capped by its size (readersFor): Marcel's Chrome tab ran out of memory on 9 Nov.
+ * Every page's text, and for drawings the sheet number each text layer prints, read by the server from the stored copy a
+ * batch at a time (app/api/project-files/read, 5 Dec). A batch the server fails to read is asked for again after a pause,
+ * then in halves, so one slow or broken stretch of a large set doesn't fail the whole upload. `ask` is the request
+ * (the checks give their own).
  */
-async function readPages(file: File, kind: StoredDocument["kind"], onPage: (done: number, total: number) => void) {
-  const pdfjs = await import("pdfjs-dist");
-  pdfjs.GlobalWorkerOptions.workerSrc = (await import("./pdf-worker")).pdfWorkerSrc();
-  const first = openLocalPdf(pdfjs, file);
-  const total = (await first.promise).numPages;
-  await first.destroy();
-  const cores = typeof navigator === "undefined" ? 4 : navigator.hardwareConcurrency || 4;
-  const readers = readersFor(file.size, Math.max(1, Math.min(6, cores - 2, Math.ceil(total / 40))));
-  const workers = Array.from({ length: readers }, () => new pdfjs.PDFWorker());
-  const pages: PageText[] = new Array(total), sheets: StoredSheet[] = new Array(total);
-  let done = 0;
-  try {
-    await eachPageInRuns(reader => openLocalPdf(pdfjs, file, { worker: workers[reader] }), Array.from({ length: total }, (_, i) => i + 1), readers, async (doc, i) => {
-      const page = await doc.getPage(i);
-      const content = await page.getTextContent();
-      const items = content.items.filter((item): item is typeof item & TextItem => "str" in item);
-      pages[i - 1] = { page: i, text: items.map(item => item.str + ("hasEOL" in item && item.hasEOL ? "\n" : "")).join("") };
-      if (kind === "drawings") {
-        const view = page.getViewport({ scale: 1 });
-        const printed = sheetFromItems(items, view.width, view.height);
-        const plan = compactFloorPlanFromText(pages[i - 1].text);
-        const sheet = plan && !/^A[-.]?\d/.test(printed) ? plan.sheet : printed;
-        sheets[i - 1] = { page: i, sheet, title: plan?.title ?? "", date: "" };
+export async function readOnServer(source: ReadSource, onPage: (done: number, total: number) => void, ask: (first: number, last: number) => Promise<PagesRead> = (first, last) => api<PagesRead>("/api/project-files/read", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...source, first, last }) }), waits: number[] = READ_RETRY_MS): Promise<{ pages: PageText[]; sheets: StoredSheet[] }> {
+  const batch = READ_BATCH_PAGES[source.kind];
+  const askAgain = async (first: number, last: number): Promise<PagesRead> => {
+    for (let attempt = 0; ; attempt++) {
+      try { return await ask(first, last); }
+      catch (error) {
+        if (attempt >= waits.length) throw error;
+        await new Promise(resolve => setTimeout(resolve, waits[attempt]));
       }
-      page.cleanup();
-      onPage(++done, total);
-    });
-  } finally { workers.forEach(worker => worker.destroy()); }
-  return { pages, sheets: kind === "drawings" ? sheets : [] };
+    }
+  };
+  const head = await askAgain(1, batch);
+  const total = head.pageCount;
+  const pages: PageText[] = new Array(total), sheets: StoredSheet[] = [];
+  let done = 0;
+  const take = (got: PagesRead) => {
+    for (const page of got.pages) if (!pages[page.page - 1]) { pages[page.page - 1] = page; done++; }
+    sheets.push(...got.sheets);
+    onPage(done, total);
+  };
+  take(head);
+  const queue: { first: number; last: number }[] = [];
+  const afterHead = (head.pages.at(-1)?.page ?? 0) + 1;
+  for (let first = afterHead; first <= total; first += batch) queue.push({ first, last: Math.min(total, first + batch - 1) });
+  await Promise.all(Array.from({ length: Math.min(READS_AT_ONCE, queue.length) }, async () => {
+    for (let range = queue.shift(); range; range = queue.shift()) {
+      let got: PagesRead;
+      try { got = await askAgain(range.first, range.last); }
+      catch (error) {
+        // Halves of a batch that kept failing; a single page that can't be read fails the upload with the server's reason.
+        if (range.first === range.last) throw error;
+        const middle = Math.floor((range.first + range.last) / 2);
+        queue.push({ first: range.first, last: middle }, { first: middle + 1, last: range.last });
+        continue;
+      }
+      const upTo = got.pages.at(-1)?.page;
+      if (!upTo || upTo < range.first) throw new Error(`The server read none of pages ${range.first} to ${range.last}.`);
+      take(got);
+      // The server stops early on pages with a lot of text; the rest of the batch is asked for again.
+      if (upTo < range.last) queue.push({ first: upTo + 1, last: range.last });
+    }
+  }));
+  for (let i = 0; i < total; i++) pages[i] ??= { page: i + 1, text: "" };
+  sheets.sort((a, b) => a.page - b.page);
+  return { pages, sheets: source.kind === "drawings" ? sheets : [] };
 }
 
 /**
@@ -204,23 +270,18 @@ async function storePdf(args: Parameters<typeof uploadProjectPdf>[0]): Promise<S
   const kind = revisionOf?.kind ?? kindForCategory(category);
   // The same PDF stored before (the same drawing set uploaded to another project) is reused, not stored again.
   const hash = await fingerprint(file);
-  const reused = await api<{ reused: boolean; document?: StoredDocument; index?: ProjectFileIndex }>("/api/project-files", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
+  const reused = !hash ? null : await api<{ reused: boolean; document?: StoredDocument; index?: ProjectFileIndex }>("/api/project-files", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
     op: "reuse", projectId, hash, size: file.size, kind,
     document: { id, name: file.name, category: revisionOf?.category ?? category, series: revisionOf?.series ?? id, revision: (revisionOf?.revision ?? 0) + 1 },
   }) }).catch(() => null);
   if (reused?.reused && reused.document && reused.index) { setIndex(reused.index); return reused.document; }
-  // The pages are read while the file uploads, not after it (30 Oct: "it needs to be at least 90% faster").
-  let sent = { done: 0, total: file.size }, read = { done: 0, total: 0 };
-  const report = () => args.onProgress?.(read.total && read.done < read.total
-    ? { stage: "reading", ...read, uploaded: Math.round((sent.done / Math.max(1, sent.total)) * 100) }
-    : { stage: "uploading", ...sent });
-  const [stored, { pages, sheets }] = await Promise.all([
-    upload(sourcePath(projectId, id), file, {
-      access: "private", handleUploadUrl: "/api/project-files/upload", contentType: "application/pdf", multipart: file.size > 20 * 1024 * 1024,
-      onUploadProgress: event => { sent = { done: event.loaded, total: event.total }; report(); },
-    }),
-    readPages(file, kind, (done, total) => { read = { done, total }; report(); }),
-  ]);
+  // The file is sent first, then the server reads its pages from the stored copy (5 Dec): reading them here, while it
+  // uploaded, needed a block of memory as long as the whole file, and Marcel's busy tab didn't have one.
+  const stored = await upload(sourcePath(projectId, id), file, {
+    access: "private", handleUploadUrl: "/api/project-files/upload", contentType: "application/pdf", multipart: file.size > 20 * 1024 * 1024,
+    onUploadProgress: event => args.onProgress?.({ stage: "uploading", done: event.loaded, total: event.total }),
+  });
+  const { pages, sheets } = await readOnServer({ projectId, docId: id, url: stored.url, size: file.size, kind }, (done, total) => args.onProgress?.({ stage: "reading", done, total, uploaded: 100 }));
   const chunks = Math.ceil(pages.length / TEXT_CHUNK);
   let saved = 0, nextChunk = 0;
   await Promise.all(Array.from({ length: Math.min(6, chunks) }, async () => {
@@ -238,9 +299,39 @@ async function storePdf(args: Parameters<typeof uploadProjectPdf>[0]): Promise<S
   setIndex(await api<ProjectFileIndex>("/api/project-files", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: "register", projectId, document }) }));
   if (kind !== "drawings") return document;
   // Sheet number, title and issue date from each title block (most sheets have no text layer).
-  const named = { ...document, sheets: await readTitleBlocks(file, document.sheets, (done, total) => args.onProgress?.({ stage: "title-blocks", done, total })) };
+  const titleProgress = (done: number, total: number) => args.onProgress?.({ stage: "title-blocks", done, total });
+  const named = { ...document, sheets: pagesOnServer() ? await readTitleBlocksOnServer(document, document.sheets, titleProgress) : await readTitleBlocks(file, document.sheets, titleProgress) };
   await updateProjectDocument(named).catch(() => null);
   return named;
+}
+
+/** What the AI read from a sheet's title block, kept on the sheet. */
+function takeTitleBlock(sheet: StoredSheet, read: Awaited<ReturnType<typeof readTitleBlock>>) {
+  if (compactFloorPlanTitle(sheet.title)) {
+    // The compact title can sit outside the strip the title-block reader sees.
+    if (read.date) sheet.date = read.date;
+  } else if (read.sheet) Object.assign(sheet, { sheet: read.sheet, title: read.title, date: read.date });
+}
+
+/** The title-block strip: right 8.5% of a sheet's lower half, drawn at the scale that gives the whole sheet 2,200 px. */
+const TITLE_BLOCK = { box: [0.915, 0.5, 0.085, 0.5], pageSize: 2200 };
+
+/**
+ * Every sheet's title block read by the AI, six at a time, the strip drawn on the server from the stored copy (6 Dec), so
+ * the browser doesn't open the file it has just sent. A sheet that can't be drawn or read keeps its text layer's number.
+ */
+async function readTitleBlocksOnServer(doc: StoredDocument, sheets: StoredSheet[], onProgress: (done: number, total: number) => void): Promise<StoredSheet[]> {
+  const out = sheets.map(s => ({ ...s }));
+  let done = 0, next = 0;
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    while (next < out.length) {
+      const sheet = out[next++];
+      try { takeTitleBlock(sheet, await readTitleBlock((await askPageServer<{ image: string }>(doc, sheet.page, "render", TITLE_BLOCK)).image)); }
+      catch { /* keep what the text layer gave; the sheet can be named in List of drawings */ }
+      onProgress(++done, out.length);
+    }
+  }));
+  return out;
 }
 
 /**
@@ -252,12 +343,17 @@ async function readTitleBlocks(file: File, sheets: StoredSheet[], onProgress: (d
   const pdfjs = await import("pdfjs-dist");
   pdfjs.GlobalWorkerOptions.workerSrc = (await import("./pdf-worker")).pdfWorkerSrc();
   const out = sheets.map(s => ({ ...s }));
-  let done = 0;
+  let done = 0, gaveUp = false;
   for (let start = 0; start < out.length; start += PAGES_PER_OPEN) {
-    const task = openLocalPdf(pdfjs, file), run = out.slice(start, start + PAGES_PER_OPEN);
-    let next = 0;
+    const run = out.slice(start, start + PAGES_PER_OPEN);
+    let next = 0, task: ReturnType<typeof openLocalPdf<typeof pdfjs>> | null = null;
     try {
-      const pdf = await task.promise;
+      // A run that can't be opened even after a pause keeps the text layer's sheet numbers (4 Dec: the file is stored by
+      // then, and failing here reported a stored file as not stored), and so do the runs after it (5 Dec): a tab without
+      // the memory to open the file won't find it a minute later, and each run waited a minute to find out.
+      const pdf = gaveUp ? null : await retryOnMemory(async () => { task = openLocalPdf(pdfjs, file); try { return await task.promise; } catch (error) { await task.destroy(); task = null; throw error; } })
+        .catch(error => { gaveUp = true; console.warn(`${file.name}: title blocks from ${start + 1} on left to the text layer`, error); return null; });
+      if (!pdf) { done += run.length; onProgress(done, out.length); continue; }
       await Promise.all(Array.from({ length: 6 }, async () => {
         while (next < run.length) {
           const sheet = run[next++];
@@ -282,17 +378,12 @@ async function readTitleBlocks(file: File, sheets: StoredSheet[], onProgress: (d
               freeCanvas(canvas);
               return jpeg;
             }, true);
-            const read = await readTitleBlock(image);
-            const plan = compactFloorPlanTitle(sheet.title);
-            if (plan) {
-              // The compact title can sit outside the strip the title-block reader sees.
-              if (read.date) sheet.date = read.date;
-            } else if (read.sheet) Object.assign(sheet, { sheet: read.sheet, title: read.title, date: read.date });
+            takeTitleBlock(sheet, await readTitleBlock(image));
           } catch { /* keep what the text layer gave; the sheet can be named in List of drawings */ }
           onProgress(++done, out.length);
         }
       }));
-    } finally { await task.destroy(); }
+    } finally { await (task as { destroy: () => Promise<void> } | null)?.destroy(); }
   }
   return out;
 }
@@ -348,12 +439,44 @@ export async function savePageOcrText(doc: StoredDocument, page: number, text: s
 }
 
 type PdfDoc = { getPage: (n: number) => Promise<any>; numPages: number };
-const opened = new Map<string, Promise<PdfDoc>>();
+type OpenPdf = PdfDoc & { destroy: () => Promise<void> };
 
-/** Opens a stored PDF without downloading it: pdf.js asks for the byte ranges each page needs. */
+/** The stored PDFs open now: each is closed once idle while no page is being drawn in the tab (lib/pdf-keeper). */
+const keeper = documentKeeper<OpenPdf>({ busy: drawingPages });
+let sweeping: ReturnType<typeof setInterval> | null = null;
+const handles = new Map<string, Promise<PdfDoc>>();
+
+/** The open document behind a stored PDF, opened again if it was closed; asking for it counts as using it. */
+function liveStoredPdf(doc: StoredDocument): Promise<OpenPdf> {
+  const pdf = keeper.use(doc.id, () => loadStoredPdf(doc));
+  sweeping ??= setInterval(() => {
+    keeper.sweep();
+    if (!keeper.open().length && sweeping) { clearInterval(sweeping); sweeping = null; }
+  }, SWEEP_EVERY_MS);
+  return pdf;
+}
+
+/** Ids of the stored PDFs open in this tab now, for the memory checks. */
+export const storedPdfsOpen = () => keeper.open();
+
+/**
+ * Opens a stored PDF without downloading it: pdf.js asks for the byte ranges each page needs. What comes back can be
+ * kept and used for the life of the tab: the document behind it is closed when the tab stops using it (lib/pdf-keeper),
+ * giving back the memory as large as the file that pdf.js holds for it, and opened again for the next page asked of it.
+ */
 export function openStoredPdf(doc: StoredDocument): Promise<PdfDoc> {
-  if (opened.has(doc.id)) return opened.get(doc.id)!;
-  const promise = (async () => {
+  let handle = handles.get(doc.id);
+  if (!handle) {
+    const made = liveStoredPdf(doc).then(pdf => ({ numPages: pdf.numPages, getPage: (n: number) => liveStoredPdf(doc).then(open => open.getPage(n)) }));
+    made.catch(() => { if (handles.get(doc.id) === made) handles.delete(doc.id); });
+    handles.set(doc.id, made);
+    handle = made;
+  }
+  return handle;
+}
+
+function loadStoredPdf(doc: StoredDocument): Promise<OpenPdf> {
+  return (async () => {
     const pdfjs = await import("pdfjs-dist");
     pdfjs.GlobalWorkerOptions.workerSrc = (await import("./pdf-worker")).pdfWorkerSrc();
     const transport = new pdfjs.PDFDataRangeTransport(doc.size, null);
@@ -363,11 +486,11 @@ export function openStoredPdf(doc: StoredDocument): Promise<PdfDoc> {
     transport.requestDataRange = (begin: number, end: number) => {
       fetchWholeRange(url, begin, end, MAX_RANGE_BYTES).then(bytes => transport.onDataRange(begin, bytes), error => console.error(error));
     };
-    return pdfjs.getDocument({ ...pdfDecoders(pdfjs.version), range: transport, rangeChunkSize: 1 << 20, disableAutoFetch: true, disableStream: true }).promise as Promise<PdfDoc>;
+    const task = pdfjs.getDocument({ ...pdfDecoders(pdfjs.version), range: transport, rangeChunkSize: 1 << 20, disableAutoFetch: true, disableStream: true });
+    const pdf = await task.promise;
+    // Closing ends the document's pdf.js worker, with the buffer it keeps as long as the file.
+    return { numPages: pdf.numPages, getPage: (n: number) => pdf.getPage(n), destroy: () => task.destroy() };
   })();
-  promise.catch(() => opened.delete(doc.id));
-  opened.set(doc.id, promise);
-  return promise;
 }
 
 const textBoxes = new Map<string, Promise<TextBox[]>>();
@@ -382,9 +505,13 @@ export function readPageTextBoxes(doc: StoredDocument, pageNumber: number): Prom
     // Kept in the browser once read (lib/page-image-cache): finding a highlight then doesn't need the PDF at all.
     const job = keptPageWords<TextBox>(pageWordsKey(doc.id, pageNumber)).then(async kept => {
       if (kept) return kept;
-      const page = await (await openStoredPdf(doc)).getPage(pageNumber);
-      const boxes = pageTextBoxes((await page.getTextContent()).items, page.getViewport({ scale: 1 }));
-      page.cleanup();
+      let boxes: TextBox[];
+      if (pagesOnServer()) boxes = (await askPageServer<{ boxes: TextBox[] }>(doc, pageNumber, "words")).boxes;
+      else {
+        const page = await (await openStoredPdf(doc)).getPage(pageNumber);
+        boxes = pageTextBoxes((await page.getTextContent()).items, page.getViewport({ scale: 1 }));
+        page.cleanup();
+      }
       void keepPageWords(pageWordsKey(doc.id, pageNumber), boxes);
       return boxes;
     });
@@ -399,6 +526,16 @@ export function readPageTextBoxes(doc: StoredDocument, pageNumber: number): Prom
  * (lib/sheet-blocks). The boxes come from the browser's kept copy when there is one; the page is opened for its size.
  */
 export async function readPageLayout(doc: StoredDocument, pageNumber: number): Promise<{ boxes: TextBox[]; aspect: number }> {
+  if (pagesOnServer()) {
+    const kept = await keptPageWords<TextBox>(pageWordsKey(doc.id, pageNumber));
+    if (kept) {
+      const { width, height } = await askPageServer<{ width: number; height: number }>(doc, pageNumber, "size");
+      return { boxes: kept, aspect: width / height };
+    }
+    const { boxes, width, height } = await askPageServer<{ boxes: TextBox[]; width: number; height: number }>(doc, pageNumber, "words");
+    void keepPageWords(pageWordsKey(doc.id, pageNumber), boxes);
+    return { boxes, aspect: width / height };
+  }
   const page = await (await openStoredPdf(doc)).getPage(pageNumber);
   try {
     const viewport = page.getViewport({ scale: 1 });
@@ -468,6 +605,8 @@ export const coolStoredPage = (doc: StoredDocument, pageNumber: number, size = 2
 
 /** Draws a page of a stored PDF in its turn (lib/page-turns): the PDF's bytes for it are fetched, then it is painted. */
 function drawStoredPage(doc: StoredDocument, pageNumber: number, size: number, behind: boolean): Promise<{ image: string; aspect: number }> {
+  // The AI's sheets (drawn behind) on the server; the sheet someone opens, here.
+  if (behind && pagesOnServer() && size <= SERVER_MAX_SIZE) return askPageServer(doc, pageNumber, "render", { box: [0, 0, 1, 1], size });
   {
     return openStoredPdf(doc).then(pdf => pageTurn(async () => {
       const page = await pdf.getPage(pageNumber);
@@ -493,6 +632,7 @@ type Box = [number, number, number, number];
  * its turn like a whole page (lib/page-turns): drawing a part still reads the whole page. `behind` as in renderStoredPage.
  */
 export async function renderStoredRegion(doc: StoredDocument, pageNumber: number, box: Box, size = 2000, behind = false): Promise<string> {
+  if (pagesOnServer() && size <= SERVER_MAX_SIZE) return (await askPageServer<{ image: string }>(doc, pageNumber, "render", { box, size })).image;
   const pdf = await openStoredPdf(doc);
   return pageTurn(async () => {
     const page = await pdf.getPage(pageNumber);
@@ -550,6 +690,7 @@ export type RowPart = { image: string; width: number; height: number; box: Box }
  * `size` is the longest side of the first part, as in renderStoredRegion; `behind` as in renderStoredPage.
  */
 export async function renderStoredRow(doc: StoredDocument, pageNumber: number, boxes: Box[], size = 2000, behind = false): Promise<RowPart[]> {
+  if (pagesOnServer() && size <= SERVER_MAX_SIZE && boxes.length <= 8) return askPageServer<RowPart[]>(doc, pageNumber, "row", { boxes, size });
   const pdf = await openStoredPdf(doc);
   return pageTurn(async () => {
     const page = await pdf.getPage(pageNumber);

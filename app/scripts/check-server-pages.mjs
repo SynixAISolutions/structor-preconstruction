@@ -1,0 +1,134 @@
+// Sheets drawn, laid out and read by OCR on the server (6 Dec, lib/server-pages, app/api/project-files/page): Marcel's and
+// Rawad's tabs ran out of memory drawing and OCR-reading sheets for the AI run, so the run asks the server instead. These
+// checks hold the server's pictures and word boxes to what the browser made, and the browser's asking to its limits.
+// OCR itself needs Tesseract's English model from jsDelivr: set STRUCTOR_CHECK_OCR=1 to read a strip too.
+import assert from "node:assert/strict";
+import { register } from "node:module";
+
+register("./ts-resolver.mjs", import.meta.url);
+const S = await import("../lib/server-pages.ts");
+const T = await import("../lib/text-anchor.ts");
+const { loadImage } = await import("@napi-rs/canvas");
+const { PDFDocument, StandardFonts, rgb } = await import("pdf-lib");
+
+// A 36" × 24" sheet: a black block top left, a note in Helvetica (a font the PDF names but doesn't carry), a big title.
+const made = await PDFDocument.create(), font = await made.embedFont(StandardFonts.Helvetica);
+const sheet = made.addPage([2592, 1728]);
+sheet.drawRectangle({ x: 100, y: 1428, width: 300, height: 200, color: rgb(0, 0, 0) });
+sheet.drawText("GYPSUM BOARD CEILING", { x: 800, y: 900, size: 72, font });
+sheet.drawText("A-101", { x: 2300, y: 120, size: 48, font });
+made.addPage([612, 792]).drawText("Page two", { x: 72, y: 700, size: 24, font });
+const bytes = await made.save();
+let reads = 0;
+const source = { key: "test-sheet", size: bytes.length, read: async (b, e) => { reads++; return bytes.slice(b, e); } };
+const pixels = async dataUrl => {
+  const image = await loadImage(Buffer.from(dataUrl.split(",")[1], "base64"));
+  const { createCanvas } = await import("@napi-rs/canvas");
+  const canvas = createCanvas(image.width, image.height), context = canvas.getContext("2d");
+  context.drawImage(image, 0, 0);
+  const data = context.getImageData(0, 0, image.width, image.height).data;
+  return { width: image.width, height: image.height, at: (x, y) => data[(Math.round(y) * image.width + Math.round(x)) * 4] };
+};
+
+{
+  assert.deepEqual(await S.pageSize(source, 1), { width: 2592, height: 1728 }, "A page's size in points");
+  await assert.rejects(S.pageSize(source, 3), /no page 3/, "A page the file doesn't have");
+
+  // Word boxes: the same as the browser's (lib/text-anchor pageTextBoxes on pdf.js's text), with the page's size.
+  const words = await S.pageWords(source, 1);
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const page = await (await pdfjs.getDocument({ data: bytes.slice(), verbosity: 0 }).promise).getPage(1);
+  assert.deepEqual(words.boxes, T.pageTextBoxes((await page.getTextContent()).items, page.getViewport({ scale: 1 })), "Word boxes as the browser read them");
+  assert.ok(words.boxes.some(b => b.str === "GYPSUM BOARD CEILING") && words.width === 2592 && words.height === 1728);
+
+  // The whole sheet, longest side 1296 px (half scale): the block is black, the paper white, the note drawn in its font.
+  const whole = await S.renderRegion(source, 1, [0, 0, 1, 1], { size: 1296 });
+  assert.match(whole.image, /^data:image\/jpeg;base64,/);
+  assert.equal(whole.aspect, 2592 / 1728);
+  const p = await pixels(whole.image);
+  assert.deepEqual([p.width, p.height], [1296, 864], "Longest side as asked");
+  assert.ok(p.at(125, 100) < 40, "The black block, top left");
+  assert.ok(p.at(1000, 300) > 215, "White paper");
+  let ink = 0;
+  for (let x = 400; x < 1100; x += 2) for (let y = 395; y < 430; y += 2) if (p.at(x, y) < 128) ink++;
+  assert.ok(ink > 200, `The note drawn from pdf.js's own Helvetica (${ink} dark samples)`);
+
+  // A part of it, and the title-block strip at the whole sheet's scale (the upload's title-block reading).
+  const part = await pixels((await S.renderRegion(source, 1, [0, 0, 0.25, 0.25], { size: 800 })).image);
+  assert.deepEqual([part.width, part.height], [800, 534], "A part, longest side as asked");
+  assert.ok(part.at(300, 250) < 40 && part.at(600, 450) > 215, "The block, in the top-left part, and paper beside it");
+  const strip = await pixels((await S.renderRegion(source, 1, [0.915, 0.5, 0.085, 0.5], { pageSize: 2200 })).image);
+  assert.deepEqual([strip.width, strip.height], [Math.ceil(0.085 * 2592 * (2200 / 2592)), Math.ceil(0.5 * 1728 * (2200 / 2592))], "The title-block strip at the whole sheet's scale");
+
+  // A row of parts drawn as one strip and cut apart: each part's box as drawn, side by side, with the page's height share.
+  const row = await S.renderRow(source, 1, [[0, 0.5, 0.25, 0.5], [0.25, 0.5, 0.25, 0.5], [0.5, 0.5, 0.25, 0.5]], 648);
+  assert.equal(row.length, 3);
+  assert.deepEqual(row.map(r => [r.width, r.height]), [[486, 648], [486, 648], [486, 648]], "Each part at the strip's scale, 648 px on its longest side");
+  row.forEach((r, i) => { assert.ok(Math.abs(r.box[0] - i * 0.25) < 1e-6 && Math.abs(r.box[2] - 0.25) < 1e-6 && r.box[1] === 0.5, `Part ${i + 1}'s box as drawn`); assert.match(r.image, /^data:image\/jpeg;base64,/); });
+
+  // The document stays open between requests: a second drawing fetches nothing more.
+  const before = reads;
+  await S.renderRegion(source, 1, [0, 0, 1, 1], { size: 200 });
+  assert.equal(reads, before, "Kept open, nothing fetched again");
+}
+
+// A range the store won't give fails the request at once instead of leaving it waiting.
+{
+  // 3 MB of image-like bytes first, so the page sits past the first megabyte range, as in a real set.
+  const big = await PDFDocument.create();
+  big.context.register(big.context.stream((await import("node:crypto")).randomBytes(3_000_000)));
+  big.addPage([612, 792]).drawText("Late page", { x: 72, y: 700, size: 24, font: await big.embedFont(StandardFonts.Helvetica) });
+  const bigBytes = await big.save();
+  let calls = 0;
+  const broken = { key: "broken", size: bigBytes.length, read: async (b, e) => { if (calls++) throw new Error("The stored file could not be read (403)."); return bigBytes.slice(b, e); } };
+  await assert.rejects(Promise.race([S.renderRegion(broken, 1, [0, 0, 1, 1], { size: 200 }), new Promise((_, reject) => setTimeout(() => reject(new Error("still waiting")), 10_000))]), /could not be read \(403\)/);
+}
+
+if (process.env.STRUCTOR_CHECK_OCR === "1") {
+  const tiles = await S.ocrRow(source, 1, [[0.25, 0.4, 0.4, 0.2]], 2000);
+  assert.ok(T.sheetWords(tiles).some(w => w.str === "GYPSUM"), "OCR reads the note");
+}
+await S.closeServerPages();
+
+// The route: only what it can do, only parts of a page, pictures no bigger than a function's answer allows.
+{
+  const { POST } = await import("../app/api/project-files/page/route.ts");
+  const ask = body => POST(new Request("http://x/api/project-files/page", { method: "POST", body: JSON.stringify(body) }));
+  const good = { projectId: "proj0001", docId: "doc00001", page: 3 };
+  for (const [bad, why] of [
+    [{ ...good, op: "print" }, "an unknown operation"],
+    [{ ...good, page: 0, op: "size" }, "page 0"],
+    [{ ...good, projectId: "../x", op: "size" }, "a bad project id"],
+    [{ ...good, op: "render", box: [0, 0, 1, 1], size: 5000 }, "a picture too big for an answer"],
+    [{ ...good, op: "render", box: [0.5, 0, 0.8, 1], size: 1000 }, "a part past the page's edge"],
+    [{ ...good, op: "render", box: [0, 0, 1, 1] }, "no size"],
+    [{ ...good, op: "render", box: [0, 0, 1, 1], size: 1000, pageSize: 2000 }, "two sizes"],
+    [{ ...good, op: "ocr", boxes: Array(9).fill([0, 0, 0.1, 0.1]), size: 2400 }, "more than 8 parts"],
+    [{ ...good, op: "row", boxes: [], size: 2400 }, "no parts"],
+  ]) assert.equal((await ask(bad)).status, 400, `Refused: ${why}`);
+}
+
+// The browser asking: server errors tried again, other refusals at once, never more than PAGE_CALLS_AT_ONCE at a time.
+{
+  globalThis.localStorage = { getItem: () => null };
+  const C = await import("../lib/project-files-client.ts");
+  assert.equal(C.pagesOnServer(), true, "On the server unless the browser is set otherwise");
+  globalThis.localStorage = { getItem: key => key === "structor-pages" ? "browser" : null };
+  assert.equal(C.pagesOnServer(), false, "\"structor-pages\" = \"browser\" draws here");
+  delete globalThis.localStorage;
+  const doc = { projectId: "p1", id: "d1" };
+  let tries = 0;
+  const flaky = async () => (++tries < 3 ? new Response("busy", { status: 503 }) : Response.json({ width: 1, height: 2 }));
+  assert.deepEqual(await C.askPageServer(doc, 1, "size", {}, [0, 0, 0], flaky), { width: 1, height: 2 });
+  assert.equal(tries, 3, "Asked again after each server error");
+  let refused = 0;
+  await assert.rejects(C.askPageServer(doc, 1, "size", {}, [0, 0, 0], async () => { refused++; return Response.json({ error: "No such document." }, { status: 404 }); }), /No such document/);
+  assert.equal(refused, 1, "A refusal isn't asked again");
+  let open = 0, most = 0;
+  const slow = async (_url, init) => { most = Math.max(most, ++open); await new Promise(r => setTimeout(r, 5)); open--; return Response.json(JSON.parse(init.body)); };
+  const answers = await Promise.all(Array.from({ length: 11 }, (_, i) => C.askPageServer(doc, i + 1, "words", {}, [], slow)));
+  assert.equal(most, C.PAGE_CALLS_AT_ONCE, "Never more page requests at once than the limit");
+  assert.deepEqual(answers.map(a => [a.page, a.op, a.projectId, a.docId]), Array.from({ length: 11 }, (_, i) => [i + 1, "words", "p1", "d1"]), "Every request answered, each with its own page");
+}
+
+console.log("server pages: ok");
