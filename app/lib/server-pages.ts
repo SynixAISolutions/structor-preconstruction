@@ -9,6 +9,7 @@
 
 import { tmpdir } from "node:os";
 import { createCanvas, type Canvas } from "@napi-rs/canvas";
+import { ocrWorkerLibraries } from "./ocr-worker-libraries";
 import { openServerPdf, type ReadRange } from "./server-pdfjs";
 import { pageTextBoxes, type OcrTile, type TextBox } from "./text-anchor";
 
@@ -144,6 +145,8 @@ const OCR_IDLE_MS = 30_000;
 function ocrWorker(): Promise<OcrWorker> {
   if (ocrIdle) { clearTimeout(ocrIdle); ocrIdle = null; }
   ocr ??= (async () => {
+    // Never true: names the worker thread's libraries for the build (lib/ocr-worker-libraries).
+    if (process.env.STRUCTOR_OCR_LIBRARIES === "load") await ocrWorkerLibraries();
     const { createWorker, PSM } = await import("tesseract.js");
     // The English model the browser used (jsDelivr's 4.0.0_best_int), kept in the server's temporary folder once fetched.
     // A worker thread that can't start never answers (6 Dec on Vercel: a library left out of the build, and the request
