@@ -1,7 +1,17 @@
+/** Files pdf.js reads from disk on the server (lib/server-pdfjs): fonts a PDF doesn't carry, character maps, image decoders. */
+const pdfjsFiles = ["./node_modules/pdfjs-dist/standard_fonts/**", "./node_modules/pdfjs-dist/cmaps/**", "./node_modules/pdfjs-dist/wasm/**"];
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // Local demos use next start; standalone packaging remains available for deployment.
   output: process.env.STRUCTOR_STANDALONE === "1" ? "standalone" : undefined,
+  // Sheets drawn and read by OCR on the server (lib/server-pages, 6 Dec): the drawing library is native code and Tesseract
+  // starts its own worker thread from its package's files, so both load from node_modules rather than the bundle.
+  serverExternalPackages: ["@napi-rs/canvas", "tesseract.js", "tesseract.js-core"],
+  outputFileTracingIncludes: {
+    "/api/project-files/page": [...pdfjsFiles, "./node_modules/tesseract.js/**", "./node_modules/.pnpm/tesseract.js-core@*/**"],
+    "/api/project-files/read": pdfjsFiles,
+  },
 };
 
 export default nextConfig;

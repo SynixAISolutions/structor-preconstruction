@@ -7,11 +7,12 @@
 // TextBox shape as a text layer (sheetWords). It reads
 // tile by tile and stops once the quotes are found; what it read is kept for the session, so the next quote
 // on the sheet starts from there. The AI scope run uses it too, to check the quotes the AI read from a sheet's
-// image (lib/scope-reading). The sheet never leaves the browser; only the OCR engine and its English model are
-// downloaded once, from jsDelivr.
+// image (lib/scope-reading). Since 6 Dec the strips are drawn and read on the server (lib/server-pages ocrRow, the same
+// engine, model and settings) unless the browser is set to do it itself (lib/project-files-client pagesOnServer); here, the
+// OCR engine and its English model are downloaded once, from jsDelivr.
 
 import type { StoredDocument } from "./project-files";
-import { openStoredPdf, renderStoredRow, type RowPart } from "./project-files-client";
+import { askPageServer, openStoredPdf, pagesOnServer, renderStoredRow, type RowPart } from "./project-files-client";
 import { findOnSheet, MAX_TAG_MARKS, ocrStrips, ocrTiles, sheetWords, type Box, type OcrTile, type TextBox } from "./text-anchor";
 import { workerPool } from "./worker-pool";
 import { memoryTier, type MemoryTier } from "./device-memory";
@@ -48,6 +49,22 @@ const workers = workerPool<Worker>(async () => {
   return created;
 }, OCR_WORKERS, OCR_IDLE_MS);
 
+/**
+ * Sheets read by OCR on the server at once (6 Dec; lib/server-pages ocrRow), each a strip of up to SERVER_OCR_PARTS tiles a
+ * request (about 16 s on a local PC for six tiles of Whittier's CIV0707). Tiles bigger than the server draws are read here.
+ */
+export const SERVER_OCR_AT_ONCE = 3;
+const SERVER_OCR_PARTS = 8;
+const SERVER_OCR_MAX_PX = 3000;
+let serverOcrOpen = 0;
+const serverOcrWaiting: (() => void)[] = [];
+async function serverStrips(read: () => Promise<void>): Promise<void> {
+  if (serverOcrOpen >= SERVER_OCR_AT_ONCE) await new Promise<void>(resolve => serverOcrWaiting.push(resolve));
+  else serverOcrOpen++;
+  try { await read(); }
+  finally { const next = serverOcrWaiting.shift(); if (next) next(); else serverOcrOpen--; }
+}
+
 /** What the OCR workers have done since the tab opened, for the automatic run's time left (lib/run-time-left): tiles
  * read and the time workers were busy reading them, quote checks and the tiles they took, scanned sheets and theirs. */
 const work = { tiles: 0, busyMs: 0, checks: 0, checkTiles: 0, sheets: 0, sheetTiles: 0 };
@@ -67,7 +84,7 @@ function sheetRead(doc: StoredDocument, page: number): Promise<SheetRead> {
   const key = `${doc.id}:${page}`;
   if (!reads.has(key)) {
     const job = (async () => {
-      const view = (await (await openStoredPdf(doc)).getPage(page)).getViewport({ scale: 1 });
+      const view = pagesOnServer() ? await askPageServer<{ width: number; height: number }>(doc, page, "size") : (await (await openStoredPdf(doc)).getPage(page)).getViewport({ scale: 1 });
       const tiles = ocrTiles(view.width, view.height);
       return { ...tiles, strips: ocrStrips(tiles.boxes, view.width, view.height, tiles.size), tiles: [], queue: Promise.resolve() };
     })();
@@ -102,6 +119,7 @@ async function readTiles(doc: StoredDocument, page: number, enough: (words: Text
   let readHere = 0;
   const run = read.queue.then(async () => {
     if (enough(sheetWords(read.tiles))) return;
+    if (pagesOnServer() && read.size <= SERVER_OCR_MAX_PX) { await serverStrips(() => readOnServer()); return; }
     const { slot, worker } = workers.claim();
     try {
       const ocr = await worker;
@@ -109,6 +127,21 @@ async function readTiles(doc: StoredDocument, page: number, enough: (words: Text
       try { await readAll(ocr); } finally { busy(slot, -1); }
     } finally { workers.release(); }
   });
+  // A strip of tiles at a time, drawn and read on the server (6 Dec): the tab holds no sheet and no OCR worker.
+  async function readOnServer() {
+    const started = Date.now();
+    try {
+      while (read.tiles.length < read.boxes.length && !signal?.aborted) {
+        const i = read.tiles.length;
+        onProgress?.({ done: i, total: read.boxes.length });
+        const strip = read.strips.find(s => s.includes(i))!.filter(k => k >= i).slice(0, SERVER_OCR_PARTS);
+        const tiles = await askPageServer<OcrTile[]>(doc, page, "ocr", { boxes: strip.map(k => { const b = read.boxes[k]; return [b.x, b.y, b.width, b.height]; }), size: read.size });
+        read.tiles.push(...tiles);
+        work.tiles += tiles.length; readHere += tiles.length;
+        if (enough(sheetWords(read.tiles))) break;
+      }
+    } finally { work.busyMs += Date.now() - started; }
+  }
   async function readAll(ocr: Worker) {
     // The tiles still to read of the strip just drawn, each used once; any left when the reading stops are let go.
     const drawn = new Map<number, RowPart>();

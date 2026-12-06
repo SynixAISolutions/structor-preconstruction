@@ -9,6 +9,7 @@
 
 import { compactFloorPlanFromText } from "./floor-plan-label";
 import { MAX_READ_CHARS, type DocKind, type PageText, type StoredSheet } from "./project-files";
+import { openServerPdf, type ReadRange } from "./server-pdfjs";
 
 type TextItem = { str: string; transform: number[] };
 const SHEET = /^[A-Z]{1,3}[-.]?\d{1,3}(?:\.\d{1,3})?[A-Z]?$/;
@@ -36,8 +37,7 @@ export function pageReading(n: number, kind: DocKind, items: unknown[], width: n
   return { page, sheet: { page: n, sheet, title: plan?.title ?? "", date: "" } };
 }
 
-/** Bytes `begin` to `end` (exclusive) of the PDF, however they are fetched. */
-export type ReadRange = (begin: number, end: number) => Promise<Uint8Array>;
+export type { ReadRange } from "./server-pdfjs";
 
 /**
  * Pages `first` to `last` (1-based, inclusive, clipped to the document) of a PDF `size` bytes long, read with pdf.js from
@@ -45,25 +45,14 @@ export type ReadRange = (begin: number, end: number) => Promise<Uint8Array>;
  * after at least one page, once the text passes MAX_READ_CHARS: the caller asks again from the page after the last one.
  */
 export async function readPdfPages(size: number, read: ReadRange, kind: DocKind, first: number, last: number): Promise<{ pageCount: number; pages: PageText[]; sheets: StoredSheet[] }> {
-  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  // pdf.js reads in this thread on a server; with its worker module already loaded it doesn't look for the file.
-  const g = globalThis as { pdfjsWorker?: unknown };
-  // @ts-expect-error pdf.js ships no types for its worker module
-  g.pdfjsWorker ??= await import("pdfjs-dist/legacy/build/pdf.worker.mjs");
-  let fail: (error: unknown) => void = () => {};
-  const failed = new Promise<never>((_, reject) => { fail = reject; });
-  failed.catch(() => {});
-  const transport = new pdfjs.PDFDataRangeTransport(size, null);
-  transport.requestDataRange = (begin: number, end: number) => { read(begin, end).then(bytes => transport.onDataRange(begin, bytes), fail); };
-  const task = pdfjs.getDocument({ range: transport, rangeChunkSize: 1 << 20, disableAutoFetch: true, disableStream: true, verbosity: 0, useSystemFonts: false });
+  const { pdf: doc, guard, destroy } = await openServerPdf(size, read);
   try {
-    const doc = await Promise.race([task.promise, failed]);
     const pageCount = doc.numPages;
     const pages: PageText[] = [], sheets: StoredSheet[] = [];
     let chars = 0;
     for (let n = Math.max(1, first); n <= Math.min(last, pageCount) && (!pages.length || chars < MAX_READ_CHARS); n++) {
-      const page = await Promise.race([doc.getPage(n), failed]);
-      const content = await Promise.race([page.getTextContent(), failed]);
+      const page = await guard(doc.getPage(n));
+      const content = await guard(page.getTextContent());
       const view = page.getViewport({ scale: 1 });
       const got = pageReading(n, kind, content.items, view.width, view.height);
       pages.push(got.page);
@@ -72,5 +61,5 @@ export async function readPdfPages(size: number, read: ReadRange, kind: DocKind,
       page.cleanup();
     }
     return { pageCount, pages, sheets };
-  } finally { await task.destroy(); }
+  } finally { await destroy(); }
 }

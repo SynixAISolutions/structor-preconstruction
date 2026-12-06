@@ -51,6 +51,7 @@
     "node --experimental-strip-types --no-warnings scripts/check-project-files.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-upload-memory.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-server-reading.mjs",
+    "node --experimental-strip-types --no-warnings scripts/check-server-pages.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-project-setup.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-leveling-live.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-company-forms.mjs",
@@ -133,6 +134,7 @@
   ],
   "dependencies": {
     "@anthropic-ai/sdk": "^1.3.0",
+    "@napi-rs/canvas": "^1.0.11",
     "@neondatabase/serverless": "1.2.0",
     "@vercel/blob": "2.8.0",
     "fflate": "0.8.2",
