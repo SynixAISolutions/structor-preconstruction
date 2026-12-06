@@ -4,6 +4,7 @@
 //
 // Server only.
 
+import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { createCanvas, DOMMatrix, ImageData, Path2D } from "@napi-rs/canvas";
 
@@ -46,8 +47,22 @@ class ServerCanvasFactory {
   }
 }
 
+/**
+ * pdf.js's package folder on disk. On Vercel only its real folder in pnpm's store is there (next.config packages its files
+ * by that path, not through the node_modules/pdfjs-dist link, which Vercel refuses), so it is looked for there.
+ */
+let pdfjsRoot: string | null = null;
+function pdfjsPackage(): string {
+  if (pdfjsRoot) return pdfjsRoot;
+  const top = path.join(process.cwd(), "node_modules", "pdfjs-dist");
+  const store = path.join(process.cwd(), "node_modules", ".pnpm");
+  const stored = existsSync(store) ? readdirSync(store).find(d => d.startsWith("pdfjs-dist@")) : undefined;
+  pdfjsRoot = stored && existsSync(path.join(store, stored, "node_modules", "pdfjs-dist", "standard_fonts")) ? path.join(store, stored, "node_modules", "pdfjs-dist") : top;
+  return pdfjsRoot;
+}
+
 /** A folder of pdf.js's own files (fonts the PDF doesn't carry, character maps, image decoders), as a path on disk ending in "/". */
-const pdfjsFolder = (name: string) => `${path.join(process.cwd(), "node_modules", "pdfjs-dist", name).split(path.sep).join("/")}/`;
+const pdfjsFolder = (name: string) => `${path.join(pdfjsPackage(), name).split(path.sep).join("/")}/`;
 
 /** Bytes `begin` to `end` (exclusive) of the PDF, however they are fetched. */
 export type ReadRange = (begin: number, end: number) => Promise<Uint8Array>;
