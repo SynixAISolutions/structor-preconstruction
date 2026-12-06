@@ -128,6 +128,12 @@ await S.closeServerPages();
   const slow = async (_url, init) => { most = Math.max(most, ++open); await new Promise(r => setTimeout(r, 5)); open--; return Response.json(JSON.parse(init.body)); };
   const answers = await Promise.all(Array.from({ length: 11 }, (_, i) => C.askPageServer(doc, i + 1, "words", {}, [], slow)));
   assert.equal(most, C.PAGE_CALLS_AT_ONCE, "Never more page requests at once than the limit");
+  // A page the server was too slow to draw (422, drawHere): not asked again, and drawn in this browser from then on.
+  let slowAsked = 0;
+  const tooSlow = async () => { slowAsked++; return Response.json({ error: "Page 7 was too slow to draw on the server.", drawHere: true }, { status: 422 }); };
+  const failed = await C.askPageServer(doc, 7, "render", {}, [0, 0, 0], tooSlow).catch(error => error);
+  assert.ok(C.drawnHere(failed) && slowAsked === 1, "A slow page fails at once, marked for the browser");
+  assert.ok(C.slowOnServer(doc, 7) && !C.slowOnServer(doc, 8), "Only that page is drawn here from now on");
   assert.deepEqual(answers.map(a => [a.page, a.op, a.projectId, a.docId]), Array.from({ length: 11 }, (_, i) => [i + 1, "words", "p1", "d1"]), "Every request answered, each with its own page");
 }
 

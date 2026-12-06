@@ -67,6 +67,12 @@ const pageCallsWaiting: (() => void)[] = [];
  * A page of a stored PDF drawn, laid out or read on the server. Server errors, 429s and dropped connections are tried again
  * after each wait; other answers (signed out, no such page) fail at once. `get` is the request (the checks give their own).
  */
+/** Pages the server was too slow to draw (6 Dec: Whittier's A-506 stalled on Vercel): this tab draws them itself. */
+const slowPages = new Set<string>();
+export const slowOnServer = (doc: StoredDocument, page: number) => slowPages.has(`${doc.id}:${page}`);
+/** Whether a page request failed because the server was too slow to draw the page, so the browser should draw it. */
+export const drawnHere = (error: unknown) => !!(error as { drawHere?: boolean } | null)?.drawHere;
+
 export async function askPageServer<T>(doc: StoredDocument, page: number, op: PageOp, params: Record<string, unknown> = {}, waits: number[] = PAGE_RETRY_MS, get: typeof fetch = (...args) => fetch(...args)): Promise<T> {
   if (pageCallsOpen >= PAGE_CALLS_AT_ONCE) await new Promise<void>(resolve => pageCallsWaiting.push(resolve));
   else pageCallsOpen++;
@@ -78,6 +84,8 @@ export async function askPageServer<T>(doc: StoredDocument, page: number, op: Pa
         const body = await response.json().catch(() => ({ error: `The server answered ${response.status}.` }));
         if (response.ok) return body as T;
         failure = new Error(body.error ?? `The server answered ${response.status}.`);
+        // A page too slow for the server (422, drawHere) is drawn in this browser from now on (slowOnServer).
+        if (body.drawHere) { slowPages.add(`${doc.id}:${page}`); throw Object.assign(failure, { final: true, drawHere: true }); }
         if (response.status < 500 && response.status !== 429) throw Object.assign(failure, { final: true });
       } catch (error) {
         if ((error as { final?: boolean }).final) throw error;
@@ -604,9 +612,12 @@ export function warmStoredPage(doc: StoredDocument, pageNumber: number, size = 2
 export const coolStoredPage = (doc: StoredDocument, pageNumber: number, size = 2000) => { if (warming === `${doc.id}:${pageNumber}:${size}`) warming = null; };
 
 /** Draws a page of a stored PDF in its turn (lib/page-turns): the PDF's bytes for it are fetched, then it is painted. */
-function drawStoredPage(doc: StoredDocument, pageNumber: number, size: number, behind: boolean): Promise<{ image: string; aspect: number }> {
-  // The AI's sheets (drawn behind) on the server; the sheet someone opens, here.
-  if (behind && pagesOnServer() && size <= SERVER_MAX_SIZE) return askPageServer(doc, pageNumber, "render", { box: [0, 0, 1, 1], size });
+async function drawStoredPage(doc: StoredDocument, pageNumber: number, size: number, behind: boolean): Promise<{ image: string; aspect: number }> {
+  // The AI's sheets (drawn behind) on the server; the sheet someone opens, and one the server was too slow for, here.
+  if (behind && pagesOnServer() && size <= SERVER_MAX_SIZE && !slowOnServer(doc, pageNumber)) {
+    try { return await askPageServer(doc, pageNumber, "render", { box: [0, 0, 1, 1], size }); }
+    catch (error) { if (!drawnHere(error)) throw error; }
+  }
   {
     return openStoredPdf(doc).then(pdf => pageTurn(async () => {
       const page = await pdf.getPage(pageNumber);
@@ -632,7 +643,10 @@ type Box = [number, number, number, number];
  * its turn like a whole page (lib/page-turns): drawing a part still reads the whole page. `behind` as in renderStoredPage.
  */
 export async function renderStoredRegion(doc: StoredDocument, pageNumber: number, box: Box, size = 2000, behind = false): Promise<string> {
-  if (pagesOnServer() && size <= SERVER_MAX_SIZE) return (await askPageServer<{ image: string }>(doc, pageNumber, "render", { box, size })).image;
+  if (pagesOnServer() && size <= SERVER_MAX_SIZE && !slowOnServer(doc, pageNumber)) {
+    try { return (await askPageServer<{ image: string }>(doc, pageNumber, "render", { box, size })).image; }
+    catch (error) { if (!drawnHere(error)) throw error; }
+  }
   const pdf = await openStoredPdf(doc);
   return pageTurn(async () => {
     const page = await pdf.getPage(pageNumber);
@@ -690,7 +704,10 @@ export type RowPart = { image: string; width: number; height: number; box: Box }
  * `size` is the longest side of the first part, as in renderStoredRegion; `behind` as in renderStoredPage.
  */
 export async function renderStoredRow(doc: StoredDocument, pageNumber: number, boxes: Box[], size = 2000, behind = false): Promise<RowPart[]> {
-  if (pagesOnServer() && size <= SERVER_MAX_SIZE && boxes.length <= 8) return askPageServer<RowPart[]>(doc, pageNumber, "row", { boxes, size });
+  if (pagesOnServer() && size <= SERVER_MAX_SIZE && boxes.length <= 8 && !slowOnServer(doc, pageNumber)) {
+    try { return await askPageServer<RowPart[]>(doc, pageNumber, "row", { boxes, size }); }
+    catch (error) { if (!drawnHere(error)) throw error; }
+  }
   const pdf = await openStoredPdf(doc);
   return pageTurn(async () => {
     const page = await pdf.getPage(pageNumber);
