@@ -7,6 +7,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { createCanvas, DOMMatrix, ImageData, Path2D } from "@napi-rs/canvas";
+import { fetchRange } from "./range-fetch";
 
 type PdfJs = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
 
@@ -66,6 +67,23 @@ const pdfjsFolder = (name: string) => `${path.join(pdfjsPackage(), name).split(p
 
 /** Bytes `begin` to `end` (exclusive) of the PDF, however they are fetched. */
 export type ReadRange = (begin: number, end: number) => Promise<Uint8Array>;
+
+/**
+ * The bytes of a PDF in the private Blob store, a range at a time, each request given a time limit: a request that never
+ * answers would leave pdf.js waiting for its bytes for ever (6 Dec: Whittier's A-506 never finished drawing on Vercel, though
+ * its text read in 3 s and it drew in 3 s on a PC). One past its limit is asked again (lib/range-fetch). Slow or large
+ * ranges are logged, to see in Vercel's logs what a page waited for.
+ */
+export function storedRanges(url: string, token: string | undefined, label: string): ReadRange {
+  return async (begin, end) => {
+    const limit = 30_000 + Math.ceil((end - begin) / 1e6) * 1000, started = Date.now();
+    const get: typeof fetch = (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(limit), headers: { ...(init?.headers as Record<string, string>), authorization: `Bearer ${token}` } });
+    const bytes = await fetchRange(url, begin, end, undefined, get);
+    const ms = Date.now() - started;
+    if (ms > 5_000 || end - begin > 8e6) console.log(`${label}: bytes ${begin}-${end} (${((end - begin) / 1e6).toFixed(1)} MB) in ${(ms / 1000).toFixed(1)} s`);
+    return bytes;
+  };
+}
 
 /**
  * A PDF `size` bytes long, opened from the ranges `read` gives. `guard` races anything asked of the document against a

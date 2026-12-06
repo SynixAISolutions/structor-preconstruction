@@ -49,7 +49,13 @@ async function withPage<T>(source: PdfSource, n: number, use: (page: Page, guard
     const { pdf, guard } = await entry.opening;
     if (!Number.isInteger(n) || n < 1 || n > pdf.numPages) throw new Error(`The file has no page ${n}.`);
     const page = await guard(pdf.getPage(n));
-    try { return await use(page, guard); } finally { page.cleanup(); }
+    try { return await use(page, guard); }
+    catch (error) {
+      // A page that stalled may leave pdf.js busy with it: the document is closed so the next page starts clean.
+      if (error instanceof SlowPage && open.get(source.key) === entry) { open.delete(source.key); void entry.opening.then(d => d.destroy(), () => {}); }
+      throw error;
+    }
+    finally { page.cleanup(); }
   } finally {
     entry.users--; entry.used = Date.now();
     closeIdle();
@@ -89,10 +95,31 @@ export const pageWords = (source: PdfSource, n: number): Promise<{ boxes: TextBo
     return { boxes: pageTextBoxes((await guard(page.getTextContent())).items as Parameters<typeof pageTextBoxes>[0], view), width: view.width, height: view.height };
   }));
 
+/**
+ * Longest a page may take to be read into drawing steps, and to be painted from them. Whittier's A-506 (finish schedules)
+ * drew in 4 s on a PC but never finished on Vercel (6 Dec): a stalled page now fails with where it stalled, the browser
+ * draws it instead (lib/project-files-client askPageServer), and the server stops waiting for it.
+ */
+export const READ_STEPS_MS = 60_000, PAINT_MS = 60_000;
+
+/** A page that took too long on the server: the browser draws it instead of asking again. */
+export class SlowPage extends Error {}
+
+function limit<T>(work: Promise<T>, ms: number, message: string, onLate: () => void): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => { onLate(); reject(new SlowPage(message)); }, ms); })]).finally(() => clearTimeout(timer));
+}
+
 async function paint(page: Page, guard: Opened["guard"], width: number, height: number, viewport: ReturnType<Page["getViewport"]>): Promise<Canvas> {
+  const started = Date.now();
+  // The page's drawing steps first, on their own, so a page that stalls says whether reading or painting stalled.
+  const steps = await limit(guard(page.getOperatorList({ intent: "print" })), READ_STEPS_MS, `reading its drawing steps took over ${READ_STEPS_MS / 1000} s`, () => {});
+  const read = Date.now() - started;
   const canvas = createCanvas(Math.max(1, width), Math.max(1, height));
   // The print intent, as the browser drew (lib/pdf-paint).
-  await guard(page.render({ canvas: canvas as unknown as HTMLCanvasElement, canvasContext: canvas.getContext("2d") as unknown as CanvasRenderingContext2D, viewport, intent: "print" }).promise);
+  const task = page.render({ canvas: canvas as unknown as HTMLCanvasElement, canvasContext: canvas.getContext("2d") as unknown as CanvasRenderingContext2D, viewport, intent: "print" });
+  await limit(guard(task.promise), PAINT_MS, `painting its ${steps.fnArray.length} drawing steps (read in ${(read / 1000).toFixed(1)} s) took over ${PAINT_MS / 1000} s`, () => task.cancel());
+  console.log(`page ${page.pageNumber}: ${steps.fnArray.length} steps read in ${(read / 1000).toFixed(1)} s, painted at ${width}x${height} in ${((Date.now() - started - read) / 1000).toFixed(1)} s`);
   return canvas;
 }
 

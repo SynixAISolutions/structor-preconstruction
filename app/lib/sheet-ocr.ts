@@ -12,7 +12,7 @@
 // OCR engine and its English model are downloaded once, from jsDelivr.
 
 import type { StoredDocument } from "./project-files";
-import { askPageServer, openStoredPdf, pagesOnServer, renderStoredRow, type RowPart } from "./project-files-client";
+import { askPageServer, drawnHere, openStoredPdf, pagesOnServer, renderStoredRow, slowOnServer, type RowPart } from "./project-files-client";
 import { findOnSheet, MAX_TAG_MARKS, ocrStrips, ocrTiles, sheetWords, type Box, type OcrTile, type TextBox } from "./text-anchor";
 import { workerPool } from "./worker-pool";
 import { memoryTier, type MemoryTier } from "./device-memory";
@@ -119,7 +119,12 @@ async function readTiles(doc: StoredDocument, page: number, enough: (words: Text
   let readHere = 0;
   const run = read.queue.then(async () => {
     if (enough(sheetWords(read.tiles))) return;
-    if (pagesOnServer() && read.size <= SERVER_OCR_MAX_PX) { await serverStrips(() => readOnServer()); return; }
+    if (pagesOnServer() && read.size <= SERVER_OCR_MAX_PX && !slowOnServer(doc, page)) {
+      // A sheet the server is too slow to draw is read by OCR here, from the tile it got to.
+      try { await serverStrips(() => readOnServer()); return; }
+      catch (error) { if (!drawnHere(error)) throw error; }
+      if (enough(sheetWords(read.tiles)) || read.tiles.length >= read.boxes.length) return;
+    }
     const { slot, worker } = workers.claim();
     try {
       const ocr = await worker;

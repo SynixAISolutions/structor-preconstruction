@@ -1,5 +1,5 @@
 import { readPdfPages } from "../../../../lib/pdf-page-text";
-import { fetchRange } from "../../../../lib/range-fetch";
+import { storedRanges } from "../../../../lib/server-pdfjs";
 import { MAX_READ_PAGES, MAX_SOURCE_BYTES, sourcePath, validId, type DocKind } from "../../../../lib/project-files";
 
 // The text of a batch of pages of a PDF just uploaded to a project (lib/pdf-page-text), read here from byte ranges of the
@@ -23,10 +23,9 @@ export async function POST(request: Request) {
   if (source.protocol !== "https:" || !source.hostname.endsWith(".blob.vercel-storage.com") || decodeURIComponent(source.pathname) !== `/${sourcePath(projectId, docId)}`) {
     return Response.json({ error: "That isn't this project's stored file." }, { status: 400 });
   }
-  const token = process.env.BLOB_READ_WRITE_TOKEN;
-  const get: typeof fetch = (input, init) => fetch(input, { ...init, headers: { ...(init?.headers as Record<string, string>), authorization: `Bearer ${token}` } });
+
   try {
-    const read = await readPdfPages(size, (begin, end) => fetchRange(source.toString(), begin, end, undefined, get), kind as DocKind, first, last);
+    const read = await readPdfPages(size, storedRanges(source.toString(), process.env.BLOB_READ_WRITE_TOKEN, `read ${docId} pp${first}-${last}`), kind as DocKind, first, last);
     return Response.json(read);
   } catch (error) {
     console.error(`read ${projectId}/${docId} pages ${first}-${last}`, error);
