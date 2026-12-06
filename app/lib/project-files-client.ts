@@ -73,14 +73,36 @@ export const slowOnServer = (doc: StoredDocument, page: number) => slowPages.has
 /** Whether a page request failed because the server was too slow to draw the page, so the browser should draw it. */
 export const drawnHere = (error: unknown) => !!(error as { drawHere?: boolean } | null)?.drawHere;
 
+/**
+ * How long this tab waits for the server to draw or OCR-read a page, and how long after one that didn't come back it draws
+ * everything itself (6 Dec, live: Whittier's A-506 never finished on Vercel, the server's own 60 s limit couldn't fire, and
+ * the sheets asked after it waited behind it). A page drawn on the server takes 3 to 25 s there.
+ */
+export const pageServerLimits = { drawMs: 75_000, pauseMs: 10 * 60_000 };
+let drawingPausedUntil = 0;
+const DRAW_OPS = new Set<PageOp>(["render", "row", "ocr"]);
+/** Whether this tab's sheets are drawn on the server now: on (pagesOnServer) and not paused after a page that stalled. */
+export const drawingOnServer = () => pagesOnServer() && Date.now() >= drawingPausedUntil;
+/** Back to drawing on the server (the checks). */
+export const resumeServerDrawing = () => { drawingPausedUntil = 0; };
+
 export async function askPageServer<T>(doc: StoredDocument, page: number, op: PageOp, params: Record<string, unknown> = {}, waits: number[] = PAGE_RETRY_MS, get: typeof fetch = (...args) => fetch(...args)): Promise<T> {
+  const drawing = DRAW_OPS.has(op);
+  const drawHere = (message: string) => { slowPages.add(`${doc.id}:${page}`); return Object.assign(new Error(message), { final: true, drawHere: true }); };
+  if (drawing && !drawingOnServer()) throw drawHere("Drawing on the server is paused after a page that didn't come back.");
   if (pageCallsOpen >= PAGE_CALLS_AT_ONCE) await new Promise<void>(resolve => pageCallsWaiting.push(resolve));
   else pageCallsOpen++;
   try {
     for (let attempt = 0; ; attempt++) {
       let failure: Error;
       try {
-        const response = await get("/api/project-files/page", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: doc.projectId, docId: doc.id, page, op, ...params }) });
+        const response = await get("/api/project-files/page", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: doc.projectId, docId: doc.id, page, op, ...params }), ...(drawing ? { signal: AbortSignal.timeout(pageServerLimits.drawMs) } : {}) })
+          .catch(error => {
+            // No answer in time: this page and, for a while, every page is drawn here (the server may still be stuck on it).
+            if (drawing && (error as Error)?.name === "TimeoutError") { drawingPausedUntil = Date.now() + pageServerLimits.pauseMs; throw drawHere(`Page ${page} took over ${pageServerLimits.drawMs / 1000} s on the server.`); }
+            throw error;
+          });
+        if (drawing && response.status === 504) { drawingPausedUntil = Date.now() + pageServerLimits.pauseMs; throw drawHere(`Page ${page} ran out of time on the server.`); }
         const body = await response.json().catch(() => ({ error: `The server answered ${response.status}.` }));
         if (response.ok) return body as T;
         failure = new Error(body.error ?? `The server answered ${response.status}.`);
@@ -614,7 +636,7 @@ export const coolStoredPage = (doc: StoredDocument, pageNumber: number, size = 2
 /** Draws a page of a stored PDF in its turn (lib/page-turns): the PDF's bytes for it are fetched, then it is painted. */
 async function drawStoredPage(doc: StoredDocument, pageNumber: number, size: number, behind: boolean): Promise<{ image: string; aspect: number }> {
   // The AI's sheets (drawn behind) on the server; the sheet someone opens, and one the server was too slow for, here.
-  if (behind && pagesOnServer() && size <= SERVER_MAX_SIZE && !slowOnServer(doc, pageNumber)) {
+  if (behind && drawingOnServer() && size <= SERVER_MAX_SIZE && !slowOnServer(doc, pageNumber)) {
     try { return await askPageServer(doc, pageNumber, "render", { box: [0, 0, 1, 1], size }); }
     catch (error) { if (!drawnHere(error)) throw error; }
   }
@@ -643,7 +665,7 @@ type Box = [number, number, number, number];
  * its turn like a whole page (lib/page-turns): drawing a part still reads the whole page. `behind` as in renderStoredPage.
  */
 export async function renderStoredRegion(doc: StoredDocument, pageNumber: number, box: Box, size = 2000, behind = false): Promise<string> {
-  if (pagesOnServer() && size <= SERVER_MAX_SIZE && !slowOnServer(doc, pageNumber)) {
+  if (drawingOnServer() && size <= SERVER_MAX_SIZE && !slowOnServer(doc, pageNumber)) {
     try { return (await askPageServer<{ image: string }>(doc, pageNumber, "render", { box, size })).image; }
     catch (error) { if (!drawnHere(error)) throw error; }
   }
@@ -704,7 +726,7 @@ export type RowPart = { image: string; width: number; height: number; box: Box }
  * `size` is the longest side of the first part, as in renderStoredRegion; `behind` as in renderStoredPage.
  */
 export async function renderStoredRow(doc: StoredDocument, pageNumber: number, boxes: Box[], size = 2000, behind = false): Promise<RowPart[]> {
-  if (pagesOnServer() && size <= SERVER_MAX_SIZE && boxes.length <= 8 && !slowOnServer(doc, pageNumber)) {
+  if (drawingOnServer() && size <= SERVER_MAX_SIZE && boxes.length <= 8 && !slowOnServer(doc, pageNumber)) {
     try { return await askPageServer<RowPart[]>(doc, pageNumber, "row", { boxes, size }); }
     catch (error) { if (!drawnHere(error)) throw error; }
   }
