@@ -1,7 +1,7 @@
 import { validId } from "../../../../lib/project-files";
 import { readIndex } from "../../../../lib/project-files-store";
 import { fetchRange } from "../../../../lib/range-fetch";
-import { ocrRow, pageSize, pageWords, renderRegion, renderRow, type PdfSource } from "../../../../lib/server-pages";
+import { ocrRow, pageSize, pageWords, renderRegion, renderRow, SlowPage, type PdfSource } from "../../../../lib/server-pages";
 
 // One page of a stored PDF drawn, laid out or read by OCR on the server (lib/server-pages, 6 Dec), so the AI scope run
 // never opens a PDF in the browser. The document is looked up in the project's files; its bytes come straight from the
@@ -51,6 +51,8 @@ export async function POST(request: Request) {
   } catch (error) {
     const message = error instanceof Error ? error.message : "unknown error";
     console.error(`page ${op} ${projectId}/${docId} p${n}`, error);
+    // A page too slow for the server is drawn by the browser (422 tells it not to ask again).
+    if (error instanceof SlowPage) return Response.json({ error: `Page ${n} of ${doc.name} was too slow to draw on the server: ${message}.`, drawHere: true }, { status: 422 });
     return Response.json({ error: `Page ${n} of ${doc.name} could not be ${op === "ocr" ? "read" : "drawn"} on the server (${message}).` }, { status: /no page/.test(message) ? 400 : 500 });
   }
 }
