@@ -1,7 +1,7 @@
 import { validId } from "../../../../lib/project-files";
 import { readIndex } from "../../../../lib/project-files-store";
-import { fetchRange } from "../../../../lib/range-fetch";
 import { ocrRow, pageSize, pageWords, renderRegion, renderRow, SlowPage, type PdfSource } from "../../../../lib/server-pages";
+import { storedRanges } from "../../../../lib/server-pdfjs";
 
 // One page of a stored PDF drawn, laid out or read by OCR on the server (lib/server-pages, 6 Dec), so the AI scope run
 // never opens a PDF in the browser. The document is looked up in the project's files; its bytes come straight from the
@@ -36,9 +36,7 @@ export async function POST(request: Request) {
   }
   const doc = (await readIndex(projectId)).documents.find(d => d.id === docId) ?? (await readIndex(projectId, true)).documents.find(d => d.id === docId);
   if (!doc) return Response.json({ error: "No such document." }, { status: 404 });
-  const token = process.env.BLOB_READ_WRITE_TOKEN;
-  const get: typeof fetch = (input, init) => fetch(input, { ...init, headers: { ...(init?.headers as Record<string, string>), authorization: `Bearer ${token}` } });
-  const source: PdfSource = { key: doc.sourceUrl, size: doc.size, read: (begin, end) => fetchRange(doc.sourceUrl, begin, end, undefined, get) };
+  const source: PdfSource = { key: doc.sourceUrl, size: doc.size, read: storedRanges(doc.sourceUrl, process.env.BLOB_READ_WRITE_TOKEN, doc.name) };
   const n = page as number;
   try {
     switch (op) {
