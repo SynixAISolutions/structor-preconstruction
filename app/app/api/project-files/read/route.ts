@@ -6,7 +6,8 @@ import { MAX_READ_PAGES, MAX_SOURCE_BYTES, sourcePath, validId, type DocKind } f
 // stored copy so the browser never has to hold the whole file (5 Dec: Marcel's Whittier upload, "Array buffer allocation
 // failed"). The browser asks for every batch, then saves the text and registers the file as before.
 export const runtime = "nodejs";
-export const maxDuration = 300;
+// Its own function, apart from /api/ai and the page route (app/api/project-files/page: a limit no other route has).
+export const maxDuration = 280;
 
 const KINDS: DocKind[] = ["drawings", "manual", "other"];
 const whole = (n: unknown, min: number, max: number): n is number => Number.isInteger(n) && (n as number) >= min && (n as number) <= max;

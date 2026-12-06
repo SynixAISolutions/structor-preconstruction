@@ -7,7 +7,10 @@ import { ocrRow, pageSize, pageWords, renderRegion, renderRow, type PdfSource } 
 // never opens a PDF in the browser. The document is looked up in the project's files; its bytes come straight from the
 // private store, in the ranges the page needs.
 export const runtime = "nodejs";
-export const maxDuration = 300;
+// Its own function, apart from /api/ai: Vercel puts routes with the same settings in one function, and on 6 Dec the AI
+// scope run's requests and the sheets drawn here shared its 2 GB until it was killed (exit 137, logged under /api/ai).
+// A limit no other route has keeps it apart (the upload reader has its own, 280 s).
+export const maxDuration = 290;
 
 type Box = [number, number, number, number];
 const OPS = ["size", "words", "render", "row", "ocr"] as const;

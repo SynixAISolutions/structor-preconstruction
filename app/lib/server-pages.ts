@@ -59,9 +59,23 @@ async function withPage<T>(source: PdfSource, n: number, use: (page: Page, guard
 /** Drawing and OCR one at a time in this server: each can take a gigabyte for a dense sheet. */
 let turn: Promise<unknown> = Promise.resolve();
 function inTurn<T>(job: () => Promise<T>): Promise<T> {
-  const run = turn.then(job, job);
+  const run = turn.then(job, job).finally(giveBack);
   turn = run.catch(() => {});
   return run;
+}
+
+/**
+ * The server's memory, in bytes, above which a finished job lets go of what pdf.js keeps: its fonts and images (cleanup), and
+ * past FREE_ALL_BYTES the open documents too, each holding a block as long as its file (6 Dec on Vercel: a run's drawing
+ * reached the function's 2 GB and was killed). Measured locally on Whittier Vol 1: the five Drywall sheets drawn in a row
+ * grew to 1.2 GB with the set kept open.
+ */
+export const CLEANUP_BYTES = 700 * 1024 * 1024, FREE_ALL_BYTES = 1100 * 1024 * 1024;
+async function giveBack() {
+  const used = process.memoryUsage().rss;
+  if (used < CLEANUP_BYTES) return;
+  if (used >= FREE_ALL_BYTES) { closeIdle(true); return; }
+  for (const [, o] of open) if (!o.users) await o.opening.then(d => d.pdf.cleanup(), () => {});
 }
 
 /** A page's size in points, as drawn (turned sheets turned). */
