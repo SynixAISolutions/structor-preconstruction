@@ -132,6 +132,12 @@ export const renderRow = (source: PdfSource, n: number, boxes: Box[], size: numb
 type OcrWorker = Awaited<ReturnType<typeof import("tesseract.js")["createWorker"]>>;
 let ocr: Promise<OcrWorker> | null = null;
 let ocrIdle: ReturnType<typeof setTimeout> | null = null;
+/** How long the OCR engine may take to start (its English model fetched once per server), and to read one tile. */
+const OCR_START_MS = 60_000, OCR_TILE_MS = 90_000;
+function within<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); })]).finally(() => clearTimeout(timer));
+}
 /** The OCR worker ends once unused this long, giving back the 100 MB or more it grows to. */
 const OCR_IDLE_MS = 30_000;
 
@@ -140,7 +146,9 @@ function ocrWorker(): Promise<OcrWorker> {
   ocr ??= (async () => {
     const { createWorker, PSM } = await import("tesseract.js");
     // The English model the browser used (jsDelivr's 4.0.0_best_int), kept in the server's temporary folder once fetched.
-    const made = await createWorker("eng", undefined, { cachePath: tmpdir() });
+    // A worker thread that can't start never answers (6 Dec on Vercel: a library left out of the build, and the request
+    // waited until it timed out at 5 minutes), so its start is given a minute.
+    const made = await within(createWorker("eng", undefined, { cachePath: tmpdir() }), OCR_START_MS, "The OCR engine didn't start on the server.");
     await made.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT, debug_file: "/dev/null" });
     return made;
   })();
@@ -164,7 +172,11 @@ export const ocrRow = (source: PdfSource, n: number, boxes: Box[], size: number)
       const worker = await ocrWorker();
       const tiles: OcrTile[] = [];
       for (const part of parts) {
-        const { data } = await worker.recognize(part.jpeg, {}, { blocks: true });
+        const { data } = await within(worker.recognize(part.jpeg, {}, { blocks: true }), OCR_TILE_MS, "OCR took too long on a tile.").catch(error => {
+          // A worker that stopped answering is ended, so the next request starts a fresh one.
+          if (ocr) { const ending = ocr; ocr = null; void ending.then(w => w.terminate(), () => {}); }
+          throw error;
+        });
         const words = (data.blocks ?? []).flatMap(b => b.paragraphs.flatMap(p => p.lines.flatMap(l => l.words)));
         const [x, y, width, height] = part.box;
         tiles.push({ box: { x, y, width, height }, width: part.width, height: part.height, words: words.map(word => ({ text: word.text, confidence: word.confidence, bbox: word.bbox })) });
