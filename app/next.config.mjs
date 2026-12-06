@@ -1,5 +1,11 @@
+// Every path below names a package's real folder in pnpm's store (node_modules/.pnpm/<name>@<version>/node_modules/<name>),
+// never a path through pnpm's links (node_modules/<name>): files given through a link failed Vercel's production upload on
+// 6 Dec ("The framework produced an invalid deployment package ... files in symlinked directories"), and earlier previews
+// failed on and off ("vhs task failed: no such file or directory").
+const real = (name, inner) => `./node_modules/.pnpm/${name}@*/node_modules/${name}/${inner}`;
+
 /** Files pdf.js reads from disk on the server (lib/server-pdfjs): fonts a PDF doesn't carry, character maps, image decoders. */
-const pdfjsFiles = ["./node_modules/pdfjs-dist/standard_fonts/**", "./node_modules/pdfjs-dist/cmaps/**", "./node_modules/pdfjs-dist/wasm/**"];
+const pdfjsFiles = [real("pdfjs-dist", "standard_fonts/**"), real("pdfjs-dist", "cmaps/**"), real("pdfjs-dist", "wasm/**")];
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -16,7 +22,7 @@ const nextConfig = {
     // module build (6 Dec on Vercel: "Cannot find module .../wasm-feature-detect/dist/cjs/index.cjs"). Given by its real
     // folder: three builds that named more of these libraries through pnpm's links failed Vercel's upload ("vhs task
     // failed: no such file or directory").
-    "/api/project-files/page": [...pdfjsFiles, "./node_modules/tesseract.js/src/**", "./node_modules/.pnpm/tesseract.js-core@*/**", "./node_modules/.pnpm/wasm-feature-detect@*/node_modules/wasm-feature-detect/dist/cjs/**"],
+    "/api/project-files/page": [...pdfjsFiles, real("tesseract.js", "src/**"), real("tesseract.js-core", "**"), real("wasm-feature-detect", "dist/cjs/**")],
     "/api/project-files/read": pdfjsFiles,
   },
 };
