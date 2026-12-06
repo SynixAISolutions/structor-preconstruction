@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,7 +20,12 @@ async function ocrWorkerFiles() {
     const { nodeFileTrace } = require("next/dist/compiled/@vercel/nft");
     const entry = realpathSync(require.resolve("tesseract.js/src/worker-script/node/index.js"));
     const { fileList } = await nodeFileTrace([entry], { base: here });
-    return [...fileList].map(file => `./${relative(here, `${here}${file}`).split(sep).join("/")}`);
+    // pnpm's package links are given as a path through the link to its files, as the pdf.js folders are above: naming a
+    // link itself stopped Vercel's upload ("vhs task failed: no such file or directory").
+    return [...fileList].map(file => {
+      const path = `./${relative(here, `${here}${file}`).split(sep).join("/")}`;
+      return lstatSync(path).isSymbolicLink() ? `${path}/**` : path;
+    });
   } catch (error) {
     console.warn("OCR worker files not traced; server OCR will fail:", error);
     return [];
