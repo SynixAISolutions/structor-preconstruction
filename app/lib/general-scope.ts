@@ -6,7 +6,7 @@
 // into a few general lines, each saying which detailed items it covers, so nothing is lost and nothing invented.
 // Kept on the trade package (TradePackage.general). Pure; the AI job is "general-scope" (lib/ai-jobs-more).
 
-import type { Procurement, ScopeItem, TradePackage } from "./procurement";
+import { moveScope, type Procurement, type ScopeItem, type TradePackage } from "./procurement";
 
 export type GeneralLine = { id: string; text: string; /** The detailed scope items (ids) this line covers. */ members: string[]; /** Changed by hand since the AI wrote it. */ edited?: boolean };
 export type GeneralScope = { lines: GeneralLine[]; /** The detailed items it was written from (generalBasis), to tell when it's out of date. */ basis: string; at: string; by: string; model: string };
@@ -120,3 +120,41 @@ export const addGeneralLine = (state: Procurement, packageId: string, text: stri
   if (!t) throw new Error("Write the line.");
   return change(state, packageId, g => ({ ...g, lines: [...g.lines, { id: newId(), text: t, members: [], edited: true }] }));
 };
+
+/**
+ * Puts bid-form lines under one of their trade's headings, or under none (`lineId` null): they leave whichever heading
+ * held them (Marcel, 7 Dec: "I created a header ... now if I want to move this to under this header, I can't").
+ */
+export function placeUnderHeading(state: Procurement, packageId: string, ids: string[], lineId: string | null): Procurement {
+  if (!ids.length) throw new Error("Tick the lines to place.");
+  const moving = new Set(ids);
+  return change(state, packageId, g => {
+    if (lineId && !g.lines.some(l => l.id === lineId)) throw new Error("That heading is no longer in this trade.");
+    return { ...g, lines: g.lines.map(l => ({ ...l, members: [...l.members.filter(m => !moving.has(m)), ...(l.id === lineId ? ids : [])] })) };
+  });
+}
+
+/**
+ * Moves bid-form lines to another trade together (Marcel, 7 Dec: "I want to move this whole group to another trade ... I
+ * can't do that", and ticking two lines moved only one). Each line moves as Move does (lib/procurement moveScope: a draft
+ * there, its estimator told). A heading all of whose lines move goes with them, worded as it was; the other lines go
+ * under `under`, a heading of the receiving trade, or under none.
+ */
+export function moveLinesToTrade(state: Procurement, ids: string[], toPackageId: string, by: string, under: string | null = null, at = new Date().toISOString()): { state: Procurement; headings: string[] } {
+  if (!ids.length) throw new Error("Tick the lines to move.");
+  const moving = new Set(ids);
+  const source = state.packages.find(p => p.id === state.scopes.find(s => s.id === ids[0])?.packageId);
+  const carried = (source?.general?.lines ?? []).filter(l => l.members.length && l.members.every(m => moving.has(m)));
+  let next = ids.reduce((s, id) => moveScope(s, id, toPackageId, by, at), state);
+  // The trade they leave lets go of them, and of the headings that went with them.
+  if (source?.general && source.id !== toPackageId) next = change(next, source.id, g => ({ ...g, lines: g.lines.filter(l => !carried.includes(l)).map(l => ({ ...l, members: l.members.filter(m => !moving.has(m)) })) }));
+  const inCarried = new Set(carried.flatMap(l => l.members)), loose = ids.filter(id => !inCarried.has(id));
+  const dest = next.packages.find(p => p.id === toPackageId)!;
+  if (!carried.length && !(under && dest.general)) return { state: next, headings: [] };
+  const general: GeneralScope = dest.general ?? { lines: [], basis: generalBasis(generalItems(next, dest.id)), at, by, model: "estimator" };
+  const lines = [
+    ...general.lines.map(l => l.id === under ? { ...l, members: [...l.members.filter(m => !moving.has(m)), ...loose] } : l),
+    ...carried.map(l => ({ id: newId(), text: l.text, members: l.members, edited: true })),
+  ];
+  return { state: { ...next, packages: next.packages.map(p => p.id === dest.id ? { ...p, general: { ...general, lines } } : p) }, headings: carried.map(l => l.text) };
+}

@@ -20,6 +20,7 @@ import {
   CalendarDays,
   Check,
   CheckCheck,
+  Download,
   FileText,
   History,
   LocateFixed,
@@ -44,7 +45,7 @@ import {
   inviteCandidates,
   logOutreach,
   markNotificationsRead,
-  copyScope, moveScope,
+  copyScope, editPackage, moveScope,
   outreachLog,
   packageStatus,
   publishBlockers,
@@ -71,7 +72,8 @@ import { ScopeSourceDialog } from "./scope-source-dialog";
 import { InlineScopeDrafts } from "./inline-scope-drafts";
 import { SCOPE_TABS, ScopeViewTabs, SectionCoverage } from "./section-coverage";
 import { inlineDrafts } from "../../lib/scope-review";
-import { ScopeDashboardView } from "./scope-dashboard";
+import { OwnerCircle, ScopeDashboardView, tradeOwnerChoices } from "./scope-dashboard";
+import { moveLinesToTrade, placeUnderHeading } from "../../lib/general-scope";
 import { BidThread, PortalLinkDialog, useBidMessages } from "./bid-portal-link";
 import { unreadMessages } from "../../lib/bid-portal";
 import { SAMPLE_PROJECT_ID, useActiveProject } from "../../lib/project-scope";
@@ -85,7 +87,7 @@ import { AiScopeWriter } from "./ai-scope-writer";
 import { ProposalWorkspace } from "./proposal-review";
 import { useLocalDraft } from "../../lib/use-local-draft";
 import { conversations, initialBidders, type Bidder } from "../../lib/data/commercial";
-import { displayDate } from "../../lib/format";
+import { displayDate, downloadText } from "../../lib/format";
 import {
   Badge,
   Button,
@@ -193,6 +195,12 @@ export function ProcurementScopesView({ projectName, notify, navigate }: ViewPro
   const [query, setQuery] = useState("");
   const [editor, setEditor] = useState<ScopeDraft | null>(null);
   const [moveItem, setMoveItem] = useState<ScopeItem | null>(null);
+  // Lines ticked to place under a heading or move to another trade together (Marcel, 7 Dec: "I want to move this whole
+  // group ... I can't"; "I wanna bulk move"; the approval box isn't a selection).
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  const [bulkTo, setBulkTo] = useState(""), [bulkUnder, setBulkUnder] = useState("");
+  const tick = (ids: string[], on: boolean) => setTicked(current => { const next = new Set(current); ids.forEach(id => on ? next.add(id) : next.delete(id)); return next; });
+  useEffect(() => { setTicked(new Set()); setBulkTo(""); setBulkUnder(""); }, [packageId, generalOpen, multipleOpen]);
   const [moveTo, setMoveTo] = useState("");
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const evidenceOf = useScopeEvidence();
@@ -211,6 +219,7 @@ export function ProcurementScopesView({ projectName, notify, navigate }: ViewPro
   const blockers = activePackage ? [...publishBlockers(state, activePackage.id), ...(pendingScopes.length ? [`${pendingScopes.length} AI scope proposal(s) still need a decision.`] : [])] : [];
   const packageState = activePackage ? packageStatus(state, activePackage.id) : "draft";
   const unread = unreadFor(state, CURRENT_USER);
+  const ownerChoices = useMemo(() => tradeOwnerChoices(state), [state]);
   const coverage = <SectionCoverage procurement={state} run={run} actor={CURRENT_USER} notify={notify} navigate={navigate} onBidForm={id => { setPackageId(id); setGeneralOpen(false); setSelectedId(""); setQuery(""); setScopeTab("Bid forms"); }}/>;
 
   function saveScope(draft: ScopeDraft) {
@@ -219,6 +228,18 @@ export function ProcurementScopesView({ projectName, notify, navigate }: ViewPro
       : runAndNotify(run, current => addScope(current, { packageId: draft.packageId, title: draft.title, detail: draft.detail, source: draft.source, origin: draft.origin }, CURRENT_USER), notify, "Scope item added for review.");
     if (ok && !draft.id && generalOpen) ok = runAndNotify(run,current => applyScopeToAllTrades(current,current.scopes.at(-1)!.id,CURRENT_USER),notify,"General item added to every trade.");
     if (ok) setEditor(null);
+  }
+
+  // Marcel, 7 Dec: "we need to have an export button instead [of publish] ... so I need to share the scopes with them":
+  // the trade's bid form as a PDF its subcontractors fill in (lib/bid-form-pdf).
+  async function exportBidForm(pkg: Procurement["packages"][number]) {
+    try {
+      const { bidFormSheet, bidFormPdf, bidFormFileName } = await import("../../lib/bid-form-pdf");
+      const sheet = bidFormSheet(state, pkg.id);
+      const bytes = await bidFormPdf([sheet], { projectName, exportedAt: displayDate(new Date().toISOString().slice(0, 10)), dateLabel: displayDate });
+      downloadText(bidFormFileName(projectName, sheet), bytes as Uint8Array<ArrayBuffer>, "application/pdf");
+      notify(`${pkg.name} bid form exported as a PDF${sheet.unapproved ? `. ${sheet.unapproved} of its ${sheet.lines} lines aren't approved yet and are in it` : ""}.`);
+    } catch (error) { notify(error instanceof Error ? error.message : "The bid form couldn't be exported."); }
   }
 
   function approveAll() {
@@ -236,8 +257,31 @@ export function ProcurementScopesView({ projectName, notify, navigate }: ViewPro
     notify((drafts.length + proposals.length ? `${drafts.length + proposals.length} scope items approved.` : "Every visible item is already approved.") + left);
   }
 
+  const tickedIds = form.filter(item => ticked.has(item.id)).map(item => item.id);
+  const bulkDest = state.packages.find(p => p.id === bulkTo);
+  const clearTicks = () => { setTicked(new Set()); setBulkTo(""); setBulkUnder(""); };
+  function placeTicked(lineId: string) {
+    const heading = activePackage?.general?.lines.find(l => l.id === lineId);
+    const message = run(current => placeUnderHeading(current, activePackage!.id, tickedIds, heading ? heading.id : null));
+    notify(message ?? `${tickedIds.length} line${tickedIds.length === 1 ? "" : "s"} ${heading ? `now under ${heading.text}` : "no longer under a heading"}.`);
+    if (!message) clearTicks();
+  }
+  function moveTicked() {
+    if (!bulkDest) return;
+    let headings: string[] = [];
+    const message = run(current => { const moved = moveLinesToTrade(current, tickedIds, bulkDest.id, CURRENT_USER, bulkUnder || null); headings = moved.headings; return moved.state; });
+    notify(message ?? `${tickedIds.length} line${tickedIds.length === 1 ? "" : "s"} moved to ${bulkDest.name}${headings.length ? `, with ${headings.length === 1 ? "the heading" : "the headings"} ${headings.join("; ")}` : ""}. They wait for review there${bulkDest.owner ? `, and ${bulkDest.owner} was told` : ""}.`);
+    if (!message) clearTicks();
+  }
+  function approveTicked() {
+    const drafts = form.filter(item => ticked.has(item.id) && item.status === "draft");
+    for (const item of drafts) { const message = review.approveScopeItem(item.id, CURRENT_USER); if (message) { notify(message); return; } }
+    notify(drafts.length ? `${drafts.length} line${drafts.length === 1 ? "" : "s"} approved.` : "The ticked lines are already approved.");
+  }
+
   // One bid-form line with its review controls, under its heading in the detailed scope (`label` numbers it there).
-  const scopeRow = (item: ScopeItem, label: string) => <article className={`proc-scope-row ${selected?.id === item.id ? "selected" : ""}`} key={item.id}>
+  const scopeRow = (item: ScopeItem, label: string) => <article className={`proc-scope-row ${selected?.id === item.id ? "selected" : ""} ${ticked.has(item.id) ? "ticked" : ""}`} key={item.id}>
+    <input type="checkbox" className="proc-tick" aria-label={`Tick ${item.title}`} title="Tick to place or move with other lines" checked={ticked.has(item.id)} onChange={e => tick([item.id], e.target.checked)}/>
     <button type="button" className={`proc-approval ${item.status}`} aria-label={`${item.status === "approved" ? "Reopen" : "Approve"} ${item.title}`} onClick={() => item.status === "approved" ? runAndNotify(run, current => reopenScope(current, item.id, CURRENT_USER), notify, "Scope item reopened for review.") : notify(review.approveScopeItem(item.id, CURRENT_USER) ?? "Scope item approved.")}>{item.status === "approved" && <Check size={12} strokeWidth={2.4} aria-hidden="true"/>}</button>
     <button className="proc-scope-copy" onClick={() => setSelectedId(item.id)}><span className="proc-scope-meta"><b>{label}</b><Badge tone={item.status === "approved" ? "green" : "amber"}>{item.status === "approved" ? "Approved" : "Needs review"}</Badge>{item.allTrades && <Badge tone="blue">All trades</Badge>}{item.quantity && <QuantityChip quantity={item.quantity}/>}</span><strong>{item.title}</strong><small><FileText size={12}/>{item.source || "Source not linked"} · {ORIGIN_LABELS[item.origin]}</small></button>
     <div className="proc-scope-row-actions">
@@ -255,9 +299,9 @@ export function ProcurementScopesView({ projectName, notify, navigate }: ViewPro
     <ScopeViewTabs value={scopeTab} onChange={setScopeTab}/>
     <div className="proc-view" role="tabpanel" id="scope-tab-panel" aria-labelledby={`scope-tab-${SCOPE_TABS.indexOf(scopeTab)}`}>{scopeTab === "Scope matrix" ? <ScopeMatrixView review={review} actor={CURRENT_USER} notify={notify} onOpen={(id, itemId) => { setScopeTab("Bid forms"); setGeneralOpen(id === null); if (id) setPackageId(id); setSelectedId(itemId); setQuery(""); }}/> : scopeTab === "Dashboard" ? <ScopeDashboardView state={state} run={run} proposed={proposedFor} notify={notify} onOpen={id => { setScopeTab("Bid forms"); setGeneralOpen(false); setPackageId(id); setSelectedId(""); }}/> : scopeTab === "Section coverage" ? coverage : <><Stats items={[{ label: "Trade packages", value: state.packages.length, detail: "One bid form per trade" }, { label: "Scope items", value: state.scopes.length, detail: "Project requirements" }, { label: "Approved", value: state.scopes.filter(item => item.status === "approved").length, detail: "Reviewed by an estimator", tone: "green" }, { label: "Published", value: state.packages.filter(pkg => packageStatus(state, pkg.id) === "published").length, detail: "Current with bidders" }]}/>
     <div className="proc-scope-layout">
-      <aside className="ui-panel proc-trades"><button className={generalOpen && !multipleOpen ? "active" : ""} onClick={() => { setGeneralOpen(true); setMultipleOpen(false); }}><span className="proc-division">01</span><span><strong>General</strong><small>Applies to every trade</small></span></button>{sheetRead && <button className={multipleOpen ? "active" : ""} onClick={() => setMultipleOpen(true)}><span className="proc-division">··</span><span><strong>Matched multiple trades</strong><small>{multipleWaiting ? `${multipleWaiting} note${multipleWaiting === 1 ? "" : "s"} to place` : "Nothing to choose"}</small></span>{multipleWaiting > 0 && <Badge tone="amber">{multipleWaiting}</Badge>}</button>}<div className="proc-aside-title">TRADE PACKAGES</div>{trades.map(pkg => { const items = bidForm(state, pkg.id); const status = packageStatus(state, pkg.id); const pending = review.extraction.drafts.filter(d => d.packageId === pkg.id && d.status === "pending-review").length; return <button className={!generalOpen && !multipleOpen && pkg.id === activePackage.id ? "active" : ""} key={pkg.id} onClick={() => { setGeneralOpen(false); setMultipleOpen(false); setPackageId(pkg.id); setSelectedId(""); }}><span className="proc-division">{pkg.division}</span><span><strong>{pkg.name}</strong><small>{items.filter(item => item.status === "approved").length}/{items.length} approved{pending > 0 && ` · ${pending} proposed`}</small></span><Badge tone={statusTone(status)}>{statusLabels[status]}</Badge></button>; })}{offeredScreen("packages") && <button className="proc-aside-link" onClick={() => navigate("packages")}>Manage bidders<ArrowRight size={14}/></button>}</aside>
+      <aside className="ui-panel proc-trades"><button className={generalOpen && !multipleOpen ? "active" : ""} onClick={() => { setGeneralOpen(true); setMultipleOpen(false); }}><span className="proc-division">01</span><span><strong>General</strong><small>Applies to every trade</small></span></button>{sheetRead && <button className={multipleOpen ? "active" : ""} onClick={() => setMultipleOpen(true)}><span className="proc-division">··</span><span><strong>Matched multiple trades</strong><small>{multipleWaiting ? `${multipleWaiting} note${multipleWaiting === 1 ? "" : "s"} to place` : "Nothing to choose"}</small></span>{multipleWaiting > 0 && <Badge tone="amber">{multipleWaiting}</Badge>}</button>}<div className="proc-aside-title">TRADE PACKAGES</div>{trades.map(pkg => { const items = bidForm(state, pkg.id); const status = packageStatus(state, pkg.id); const pending = review.extraction.drafts.filter(d => d.packageId === pkg.id && d.status === "pending-review").length; return <button className={!generalOpen && !multipleOpen && pkg.id === activePackage.id ? "active" : ""} key={pkg.id} onClick={() => { setGeneralOpen(false); setMultipleOpen(false); setPackageId(pkg.id); setSelectedId(""); }}><span className="proc-division">{pkg.division}</span><span><strong>{pkg.name}</strong><small>{items.filter(item => item.status === "approved").length}/{items.length} approved{pending > 0 && ` · ${pending} proposed`}</small></span><span className="proc-trade-end"><OwnerCircle owner={pkg.owner}/><Badge tone={statusTone(status)}>{statusLabels[status]}</Badge></span></button>; })}{offeredScreen("packages") && <button className="proc-aside-link" onClick={() => navigate("packages")}>Manage bidders<ArrowRight size={14}/></button>}</aside>
       {multipleOpen ? <MatchedMultipleTrades packages={state.packages} addLines={review.addFoundLines} notify={notify}/> : generalOpen ? <GeneralScopes review={review} by={CURRENT_USER} notify={notify} onEdit={item => setEditor({...item})} onAdd={() => setEditor({packageId:activePackage.id,title:"",detail:"",source:"",origin:"estimator"})}/> : <>
-      <Panel title={activePackage.name} subtitle={`${activePackage.code} · ${activePackage.owner ? `Owner: ${activePackage.owner}` : "No owner yet"} · Due ${displayDate(activePackage.due)}`} action={<Badge tone={statusTone(packageState)}>{statusLabels[packageState]}{activePackage.published ? ` · v${activePackage.published.version}` : ""}</Badge>} className="proc-scope-panel">
+      <Panel title={activePackage.name} subtitle={`${activePackage.code} · Due ${displayDate(activePackage.due)}`} action={<span className="proc-panel-actions"><label className="trade-owner-pick"><OwnerCircle owner={activePackage.owner}/><select aria-label={`Owner of ${activePackage.name}`} value={activePackage.owner} onChange={e => { const name = e.target.value; notify(run(s => editPackage(s, activePackage.id, { owner: name })) ?? (name ? `${name} owns ${activePackage.name}.` : "Owner removed.")); }}><option value="">No owner yet</option>{ownerChoices.map(o => <option key={o} value={o}>{o}</option>)}</select></label><Badge tone={statusTone(packageState)}>{statusLabels[packageState]}{activePackage.published ? ` · v${activePackage.published.version}` : ""}</Badge></span>} className="proc-scope-panel">
         <div className="general-scope-tabs trade-ask-toolbar">
           <Tabs tabs={["General scope", "Detailed scope"]} value={packageView} onChange={setPackageView}/>
           <AskAboutTrade trade={activePackage.name} code={activePackage.code}/>
@@ -266,10 +310,17 @@ export function ProcurementScopesView({ projectName, notify, navigate }: ViewPro
         <div className="ui-toolbar"><SearchBox value={query} onChange={setQuery} placeholder="Search this bid form…"/><RepeatedLines key={activePackage.id} pkg={activePackage} items={form} merge={groups => review.mergeRepeats(groups, CURRENT_USER)} notify={notify}/><Button onClick={approveAll}><CheckCheck size={15}/>Approve visible form</Button></div>
         <PossibleRepeats key={`repeats-${activePackage.id}`} pkg={activePackage} items={form} merge={groups => review.mergeRepeats(groups, CURRENT_USER)} by={CURRENT_USER} notify={notify}/>
         <PackageDrawingReferences key={activePackage.id} pkg={activePackage} packages={state.packages} colors={sourceColors}/>
-        <ScopeHeadings key={activePackage.id} projectId={projectId} state={state} pkg={activePackage} run={run} by={CURRENT_USER} notify={notify} items={visible} query={query} renderItem={scopeRow}
+        {tickedIds.length > 0 && <div className="proc-bulk-bar" role="region" aria-label="Ticked lines">
+          <strong>{tickedIds.length} line{tickedIds.length === 1 ? "" : "s"} ticked</strong>
+          {activePackage.general && activePackage.general.lines.length > 0 && <label>Put under heading<select value="" onChange={e => placeTicked(e.target.value)}><option value="" disabled>Choose a heading…</option>{activePackage.general.lines.map(l => <option key={l.id} value={l.id}>{l.text}</option>)}<option value="-">Not under a heading</option></select></label>}
+          <label>Move to trade<select value={bulkTo} onChange={e => { setBulkTo(e.target.value); setBulkUnder(""); }}><option value="">Choose a trade…</option>{trades.filter(p => p.id !== activePackage.id).map(p => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}</select></label>
+          {bulkDest?.general && bulkDest.general.lines.length > 0 && <label>Under its heading<select value={bulkUnder} onChange={e => setBulkUnder(e.target.value)}><option value="">None</option>{bulkDest.general.lines.map(l => <option key={l.id} value={l.id}>{l.text}</option>)}</select></label>}
+          <span className="proc-bulk-actions"><Button variant="primary" disabled={!bulkDest} onClick={moveTicked}><MoveRight size={15}/>Move</Button><Button onClick={approveTicked}><Check size={15}/>Approve</Button><Button onClick={clearTicks}>Clear</Button></span>
+        </div>}
+        <ScopeHeadings key={activePackage.id} projectId={projectId} state={state} pkg={activePackage} run={run} by={CURRENT_USER} notify={notify} items={visible} query={query} renderItem={scopeRow} ticked={ticked} onTick={tick}
           top={<div className="proc-scope-list"><InlineScopeDrafts key={activePackage.id} review={review} packageId={activePackage.id} query={query} sections={specSections} colors={sourceColors} by={CURRENT_USER} notify={notify} onMove={setPackageId}/></div>}/>
         {!visible.length && !proposed.some(d => (d.kind === "scope" ? d.title : d.kind === "region" ? d.label : d.item).toLowerCase().includes(query.toLowerCase())) && <Empty title="No scope items found" description="Add a requirement or adjust your search."/>}
-        <div className="proc-publish-bar"><div><strong>{form.filter(item => item.status === "approved").length} of {form.length} approved</strong>{blockers.map(reason => <span key={reason}>{reason}</span>)}</div><Button variant="primary" disabled={blockers.length > 0} onClick={() => runAndNotify(run, current => publishPackage(current, activePackage.id, CURRENT_USER), notify, activePackage.published ? "Revision published and bidder notifications recorded. No email was sent." : "Bid form published and bidder notifications recorded. No email was sent.")}><Send size={15}/>{activePackage.published ? "Publish revision" : "Publish to subcontractors"}</Button></div>
+        <div className="proc-publish-bar"><div><strong>{form.filter(item => item.status === "approved").length} of {form.length} approved</strong>{blockers.map(reason => <span key={reason}>{reason}</span>)}</div><div className="proc-publish-actions">{offeredScreen("packages") && <Button disabled={blockers.length > 0} onClick={() => runAndNotify(run, current => publishPackage(current, activePackage.id, CURRENT_USER), notify, activePackage.published ? "Revision published and bidder notifications recorded. No email was sent." : "Bid form published and bidder notifications recorded. No email was sent.")}><Send size={15}/>{activePackage.published ? "Publish revision" : "Publish to subcontractors"}</Button>}<Button variant="primary" disabled={!form.length} onClick={() => void exportBidForm(activePackage)}><Download size={15}/>Export PDF</Button></div></div>
         </>}
       </Panel>
       <div className="proc-detail-column">{selected ? <Panel title="Requirement detail" action={<Badge>{ORIGIN_LABELS[selected.origin]}</Badge>}><div className="proc-detail">

@@ -127,3 +127,23 @@ html[data-structor-theme="dark"] .std-checklist-head input { accent-color: #4f9b
 .std-pick { width: 16px; height: 16px; margin: 2px 0 0 1px; accent-color: #b4412f; cursor: pointer; }
 .std-group li.optional:not(.on) { border-color: #f1d3cf; }
 html[data-structor-theme="dark"] .std-group li.optional:not(.on) { border-color: rgba(220, 110, 95, .35); }
+/* Export PDF beside Publish in a trade's bar (Marcel, 7 Dec). */
+.proc-publish-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+/* The trade's owner circle and status at the end of each trade, and the owner picker on the open trade (Marcel, 7 Dec). */
+.proc-trade-end{display:inline-flex;align-items:center;gap:6px;margin-left:auto;flex:none}
+.proc-panel-actions{display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+/* Ticking lines to place under a heading or move together (Marcel, 7 Dec); the bar stays in view while scrolling. */
+.proc-tick{flex:none;width:15px;height:15px;margin:27px 0 0;accent-color:#e07a45;cursor:pointer}
+.general-scope-line>.proc-tick{margin:0 2px 0 0;align-self:center}
+.proc-scope-row.ticked{background:#fdf6f1}
+.proc-bulk-bar{position:sticky;top:64px;z-index:5;display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 14px;margin:0 18px 12px;padding:12px 14px;border:1px solid #f0d3c1;border-radius:10px;background:#fffaf6;box-shadow:0 6px 18px #1f2a3010}
+.proc-bulk-bar>strong{align-self:center;font-size:12px;color:#8a4a24}
+.proc-bulk-bar label{display:flex;flex-direction:column;gap:4px;font-size:10px;color:#6b7a80}
+.proc-bulk-bar select{height:30px;min-width:180px;max-width:260px;font-size:11px;border:1px solid #e0e6e2;border-radius:6px;background:#fff;color:#3e525d;padding:0 6px}
+.proc-bulk-actions{display:flex;gap:6px;margin-left:auto}
+/* The trade list and the line's detail stay in view while a long bid form scrolls (Marcel, 7 Dec). */
+@media(min-width:1401px){.proc-trades,.proc-detail-column{position:sticky;top:64px;max-height:calc(100vh - 80px);overflow:auto}}
+html.new-look[data-structor-theme="dark"] .proc-scope-row.ticked{background:var(--nl-accent-wash)}
+html.new-look[data-structor-theme="dark"] .proc-bulk-bar{background:var(--nl-surface);border-color:var(--nl-line);box-shadow:none}
+html.new-look[data-structor-theme="dark"] .proc-bulk-bar>strong{color:var(--nl-accent-text)}
+html.new-look[data-structor-theme="dark"] .proc-bulk-bar select{background:var(--nl-surface);border-color:var(--nl-line);color:var(--nl-ink)}

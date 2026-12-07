@@ -10,6 +10,22 @@ import "./scope-dashboard.css";
 
 const STATUS: Record<PackageStatus, { label: string; tone: string }> = { draft: { label: "Draft", tone: "amber" }, ready: { label: "Ready", tone: "blue" }, published: { label: "Published", tone: "green" }, revised: { label: "Revised", tone: "orange" } };
 const STAGES = ["All", "Not started", "Under way", "Done"] as const;
+
+/**
+ * Who can own a trade: everyone on the open project's team (Project information), and anyone already named on a package
+ * (Marcel, 6 Dec: "I already have team members. I can't click the team members").
+ */
+export function tradeOwnerChoices(state: Pick<Procurement, "packages">): string[] {
+  const team = ((loadProjects() ?? sampleProjectRecords).find(p => p.id === getActiveProjectId())?.team ?? []).map(m => m.name.trim()).filter(Boolean);
+  return [...new Set([...team, ...state.packages.map(p => p.owner.trim()).filter(Boolean)])].sort();
+}
+/** A person's initials for the owner circle: "Marcel Khoury" is MK, "Safi" is S. */
+export const ownerInitials = (name: string) => name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]!.toUpperCase()).join("");
+
+/** The owner of a trade as a circle with their initials (Marcel, 7 Dec: "who's in charge of every trade"). */
+export function OwnerCircle({ owner }: { owner: string }) {
+  return <span className={`trade-owner ${owner ? "" : "none"}`} title={owner ? `Owner: ${owner}` : "No owner yet"} aria-label={owner ? `Owner: ${owner}` : "No owner yet"}>{owner ? ownerInitials(owner) : "?"}</span>;
+}
 const percent = (share: number) => `${Math.round(share * 100)}%`;
 
 /**
@@ -24,8 +40,7 @@ export function ScopeDashboardView({ state, run, proposed, onOpen, notify }: { s
   const [query, setQuery] = useState("");
   // Marcel, 6 Dec: "I already have team members. I can't click the team members": anyone on the project team (Project
   // information) can own a trade, as well as anyone already named on a package.
-  const team = useMemo(() => ((loadProjects() ?? sampleProjectRecords).find(p => p.id === getActiveProjectId())?.team ?? []).map(m => m.name.trim()).filter(Boolean), []);
-  const owners = [...new Set([...team, ...state.packages.map(p => p.owner.trim()).filter(Boolean)])].sort();
+  const owners = useMemo(() => tradeOwnerChoices(state), [state]);
   const stageOf = (r: (typeof board.rows)[number]) => r.status !== "draft" ? "Done" : r.approved > 0 || r.proposed > 0 ? "Under way" : "Not started";
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = board.rows.filter(r => (stage === "All" || stageOf(r) === stage) && (!owner || (owner === "-" ? !r.owner : r.owner === owner)) && words.every(w => `${r.code} ${r.name} ${r.owner}`.toLowerCase().includes(w)));

@@ -108,4 +108,45 @@ s = G.removeGeneralLine(s, "demo", firstLine);
 assert.deepEqual(G.uncovered(s, s.packages[0]).map(i => i.id), ["s1", "s2"], "Removing a line uncovers its items");
 assert.throws(() => G.addGeneralLine(state, "steel", "x"), /no general scope yet/);
 
+// Lines placed under a heading, and moved to another trade together with their heading (Marcel, 7 Dec).
+{
+  const line = (id, packageId, title) => ({ id, packageId, title, detail: "", source: "", origin: "ai", status: "approved", allTrades: false, history: [] });
+  const heading = (id, text, members) => ({ id, text, members });
+  const base = {
+    packages: [
+      { id: "wet", name: "Wet utilities", division: "33", code: "33 10 00", owner: "", due: "", general: { lines: [heading("h1", "Water service", ["w1"]), heading("h2", "Geothermal well field piping and connections", ["g1", "g2"]), heading("h3", "Furnish and install", [])], basis: "", at: "", by: "", model: "" } },
+      { id: "geo", name: "Geothermal", division: "23", code: "23 21 13", owner: "Safi Rahimi", due: "", general: { lines: [heading("k1", "Well drilling", ["d1"])], basis: "", at: "", by: "", model: "" } },
+      { id: "plumb", name: "Plumbing", division: "22", code: "22 00 00", owner: "", due: "" },
+    ],
+    scopes: [line("w1", "wet", "Domestic water service"), line("g1", "wet", "Geothermal piping"), line("g2", "wet", "2 geothermal wells"), line("w3", "wet", "Fire service"), line("d1", "geo", "Drill wells")],
+    invitations: [], outreach: [], notifications: [],
+  };
+  // Within a trade: under a heading, out of the one that held it.
+  const placed = G.placeUnderHeading(base, "wet", ["g2", "w3"], "h3").packages[0].general.lines;
+  assert.deepEqual(placed.map(l => [l.id, l.members]), [["h1", ["w1"]], ["h2", ["g1"]], ["h3", ["g2", "w3"]]]);
+  assert.deepEqual(G.placeUnderHeading(base, "wet", ["g1"], null).packages[0].general.lines.map(l => l.members), [["w1"], ["g2"], []], "Under no heading");
+  assert.throws(() => G.placeUnderHeading(base, "wet", ["g1"], "gone"), /no longer in this trade/);
+  assert.throws(() => G.placeUnderHeading(base, "wet", [], "h1"), /Tick the lines/);
+
+  // A whole heading to another trade: its lines and the heading go; the trade it left keeps the rest.
+  const moved = G.moveLinesToTrade(base, ["g1", "g2"], "geo", "Marcel Khoury", null, "2026-12-07T20:00:00Z");
+  assert.deepEqual(moved.headings, ["Geothermal well field piping and connections"]);
+  assert.deepEqual(moved.state.scopes.filter(s => s.packageId === "geo").map(s => [s.id, s.status]), [["g1", "draft"], ["g2", "draft"], ["d1", "approved"]], "Moved lines are drafts in their new trade");
+  assert.deepEqual(moved.state.packages[0].general.lines.map(l => l.id), ["h1", "h3"], "The heading left with its lines");
+  assert.deepEqual(moved.state.packages[1].general.lines.map(l => [l.text, l.members]), [["Well drilling", ["d1"]], ["Geothermal well field piping and connections", ["g1", "g2"]]]);
+  assert.equal(moved.state.notifications.filter(n => n.recipient === "Safi Rahimi").length, 2, "The receiving owner is told of each line");
+
+  // Some lines of a heading: the heading stays; they go under the chosen heading of the receiving trade.
+  const some = G.moveLinesToTrade(base, ["g2", "w3"], "geo", "Marcel Khoury", "k1");
+  assert.deepEqual(some.headings, []);
+  assert.deepEqual(some.state.packages[0].general.lines.map(l => [l.id, l.members]), [["h1", ["w1"]], ["h2", ["g1"]], ["h3", []]]);
+  assert.deepEqual(some.state.packages[1].general.lines.map(l => [l.id, l.members]), [["k1", ["d1", "g2", "w3"]]]);
+
+  // A trade without headings takes a carried heading as its first.
+  const plain = G.moveLinesToTrade(base, ["g1", "g2"], "plumb", "Marcel Khoury");
+  assert.deepEqual(plain.state.packages[2].general.lines.map(l => [l.text, l.members]), [["Geothermal well field piping and connections", ["g1", "g2"]]]);
+  assert.deepEqual(G.moveLinesToTrade(base, ["w3"], "plumb", "Marcel Khoury").state.packages[2].general, undefined, "No heading to carry: none made");
+  assert.throws(() => G.moveLinesToTrade(base, [], "geo", "x"), /Tick the lines/);
+}
+
 console.log("General scope checked: the trade's own items (all of them, titles only above 300), the AI job's input, prompt and screening, the items left out asked again, applying lines to item ids, out-of-date detection, and the estimator's edits.");

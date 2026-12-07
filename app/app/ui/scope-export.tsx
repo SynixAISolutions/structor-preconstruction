@@ -12,7 +12,7 @@ import { initialBidders, type Bidder } from "../../lib/data/commercial";
 import { initialSpecSections } from "../../lib/data/preconstruction";
 import { Button, Modal } from "./shared";
 
-type Format = "excel" | "leveling" | "pdf" | "pdf-each";
+type Format = "excel" | "leveling" | "pdf" | "pdf-each" | "bid-form";
 
 /**
  * Export in Scopes & bid forms (Marcel's issues log, item 20): asks which trades, which scope and which format, then
@@ -40,7 +40,20 @@ export function ScopeExportButton({ state, projectName, notify }: { state: Procu
     try {
       const choice = { packageIds: chosen, general, detailed };
       const today = new Date().toISOString().slice(0, 10), options = { projectName, exportedAt: displayDate(today) };
-      if (format === "leveling") {
+      if (format === "bid-form") {
+        // The trades' bid forms for subcontractors to fill in (lib/bid-form-pdf): one PDF, or a PDF each in a .zip.
+        const { bidFormSheet, bidFormPdf, bidFormFileName } = await import("../../lib/bid-form-pdf");
+        const forms = chosen.map(id => bidFormSheet(state, id));
+        const pdfOptions = { projectName, exportedAt: displayDate(today), dateLabel: displayDate };
+        if (forms.length === 1) downloadText(bidFormFileName(projectName, forms[0]), await bidFormPdf(forms, pdfOptions) as Uint8Array<ArrayBuffer>, "application/pdf");
+        else {
+          const { zipSync } = await import("fflate");
+          const files: Record<string, Uint8Array> = {};
+          for (const form of forms) files[bidFormFileName(projectName, form)] = await bidFormPdf([form], pdfOptions);
+          downloadText(scopeExportFileName(projectName, today, "zip"), zipSync(files) as Uint8Array<ArrayBuffer>, "application/zip");
+        }
+        notify(`Exported ${trades(forms.length)} as bid forms for subcontractors${forms.length > 1 ? ", a PDF each, in one .zip" : ""}.`);
+      } else if (format === "leveling") {
         const directory = withStartingCompanies(savedDirectory, removedCompanies);
         const sheets = levelingSheets(state, chosen, {
           projectName, estimator: "", general, detailed,
@@ -91,10 +104,11 @@ export function ScopeExportButton({ state, projectName, notify }: { state: Procu
           <label><input type="radio" name="scope-export-format" checked={format === "excel"} onChange={() => setFormat("excel")}/> Excel workbook: a Summary tab, then a tab per trade</label>
           <label><input type="radio" name="scope-export-format" checked={format === "leveling"} onChange={() => setFormat("leveling")}/> Leveling sheet: your bid sheet's layout, a tab per trade with Sections 1 to 3, the headings over their lines, and a column block for each invited company</label>
           <label><input type="radio" name="scope-export-format" checked={format === "pdf"} onChange={() => setFormat("pdf")}/> PDF: one file, each trade from a new page</label>
+          <label><input type="radio" name="scope-export-format" checked={format === "bid-form"} onChange={() => setFormat("bid-form")}/> Bid form for subcontractors: a PDF each trade's subcontractors fill in, every line with Included Yes / No and notes, then their base bid and signature</label>
           <label><input type="radio" name="scope-export-format" checked={format === "pdf-each"} onChange={() => setFormat("pdf-each")}/> PDF per trade: a separate PDF for each trade, ready to send to its subcontractors, in one .zip</label>
         </fieldset>
         {error && <p role="alert" className="scope-export-error">{error}</p>}
-        <div className="proc-form-actions"><Button onClick={() => setOpen(false)} disabled={busy}>Cancel</Button><Button type="submit" variant="primary" disabled={busy || !chosen.length || (!general && !detailed)}><Download size={15}/>{busy ? "Exporting…" : `Export ${trades(chosen.length)} as ${label}`}</Button></div>
+        <div className="proc-form-actions"><Button onClick={() => setOpen(false)} disabled={busy}>Cancel</Button><Button type="submit" variant="primary" disabled={busy || !chosen.length || (format !== "bid-form" && !general && !detailed)}><Download size={15}/>{busy ? "Exporting…" : `Export ${trades(chosen.length)} as ${label}`}</Button></div>
       </form>
     </Modal>}
   </>;
