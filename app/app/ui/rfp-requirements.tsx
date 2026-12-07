@@ -6,7 +6,7 @@ import type { Project } from "../../lib/projects";
 import { latestDocuments, type StoredDocument } from "../../lib/project-files";
 import { useProjectDocuments } from "../../lib/project-files-client";
 import { readRequirements, triedReading, useRequirementReading } from "../../lib/rfp-requirements-client";
-import { EMPTY_REQUIREMENTS, MAX_REQUIREMENT_PAGES, PHASES, PLACEMENT_CHOICES, REQUIREMENTS_KEY, REQUIREMENT_GROUPS, REQUIREMENT_STATUSES, STAGE_LABELS, addRequirement, canRemove, filterRequirements, parsePlacementKey, placeRequirement, placementKey, placementOf, removeRequirement, requirementRows, requirementSections, requirementSummary, unreadFiles, updateRequirement, type Placement, type RequirementFilter, type RequirementGroup, type RequirementSection, type RequirementStage, type RequirementStatus, type RequirementsState, type RfpRequirement } from "../../lib/rfp-requirements";
+import { EMPTY_REQUIREMENTS, PHASES, PLACEMENT_CHOICES, REQUIREMENTS_KEY, REQUIREMENT_GROUPS, REQUIREMENT_STATUSES, STAGE_LABELS, addRequirement, canRemove, filterRequirements, parsePlacementKey, placeRequirement, placementKey, placementOf, removeRequirement, requirementRows, readingLimit, requirementSections, requirementSummary, unreadFiles, updateRequirement, type Placement, type RequirementFilter, type RequirementGroup, type RequirementSection, type RequirementStage, type RequirementStatus, type RequirementsState, type RfpRequirement } from "../../lib/rfp-requirements";
 import { sharedReady, useSharedStatus } from "../../lib/shared-sync";
 import { readDraft, useLocalDraft } from "../../lib/use-local-draft";
 import { StoredDocumentViewer } from "./project-file-viewer";
@@ -108,7 +108,7 @@ export function RfpRequirementsView({ project, navigate, notify }: ViewProps & {
               ? (progress.total ? `Read ${progress.done} of ${progress.total} pages…` : "Getting its pages…")
               : reading ? `${count} requirement${count === 1 ? "" : "s"} · read by ${aiName(reading.model)} on ${new Date(reading.at).toLocaleDateString("en-US")}${costNote(reading.cost ? ` · $${reading.cost.toFixed(2)}` : "")}` : "Not read yet"}</small>
               {reading && !active && reading.failedPages > 0 && <small className="error" role="alert">{reading.failedPages} page{reading.failedPages === 1 ? "" : "s"} could not be read. Read again to finish it.</small>}
-              {reading && !active && reading.capped && <small>Only the first {MAX_REQUIREMENT_PAGES} pages are read.</small>}
+              {reading && !active && reading.capped && <small>Only the first {readingLimit(reading)} pages are read.</small>}
               {failures[file.id] && !active && <small className="error" role="alert">{failures[file.id]}</small>}</div>
             <Button disabled={!!progress} onClick={() => void read(file)}>{active ? <><Sparkles size={15}/>Reading…</> : <><RefreshCw size={15}/>{reading ? "Read again" : "Read with AI"}</>}</Button>
           </li>;

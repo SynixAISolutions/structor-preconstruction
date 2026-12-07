@@ -49,6 +49,7 @@
     "node --experimental-strip-types --no-warnings scripts/check-contract-files.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-ve-bids.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-project-files.mjs",
+    "node --experimental-strip-types --no-warnings scripts/check-sheet-titles.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-upload-memory.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-server-reading.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-server-pages.mjs",
