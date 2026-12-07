@@ -59,14 +59,24 @@ export type RfpRequirement = FoundRequirement & {
   /** Lines saved before 4 Dec: their team (see LEGACY_TEAM_FOR_GROUP). */
   team?: string;
 };
-/** One reading of a file. `failedPages` were not read, so that reading flagged nothing as missing. */
-export type RequirementReading = { docId: string; docName: string; model: string; at: string; pages: number; failedPages: number; capped: boolean; cost: number | null };
+/**
+ * One reading of a file. `failedPages` were not read, so that reading flagged nothing as missing. `upTo`: the most pages it
+ * could read (MAX_REQUIREMENT_PAGES then); readings before 7 Dec stopped at 150 and have none.
+ */
+export type RequirementReading = { docId: string; docName: string; model: string; at: string; pages: number; failedPages: number; capped: boolean; upTo?: number; cost: number | null };
 export type RequirementsState = { items: RfpRequirement[]; readings: RequirementReading[] };
 export const EMPTY_REQUIREMENTS: RequirementsState = { items: [], readings: [] };
 export const REQUIREMENTS_KEY = "rfp-requirements";
 
-/** How much of a file is read, and how many pages go in one request, so one answer has room for every line on them. */
-export const MAX_REQUIREMENT_PAGES = 150, REQUIREMENT_BATCH_PAGES = 8;
+/**
+ * How much of a file is read, and how many pages go in one request, so one answer has room for every line on them. The
+ * whole RFP (Danial, 7 Dec: "why does it say only first 150 pages are read"): 150 pages cost about $0.07 with Haiku.
+ */
+export const MAX_REQUIREMENT_PAGES = 1000, REQUIREMENT_BATCH_PAGES = 8;
+/** The most pages a reading saved before 7 Dec read. */
+export const EARLIER_REQUIREMENT_PAGES = 150;
+/** The most pages a reading could read. */
+export const readingLimit = (reading: Pick<RequirementReading, "upTo">) => reading.upTo ?? EARLIER_REQUIREMENT_PAGES;
 
 const squeeze = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
 const clean = (value: unknown, max: number) => typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
@@ -223,7 +233,7 @@ const placementFields = (p: Partial<Placement>): Pick<FoundRequirement, "stage" 
  * page (a line read before 4 Dec takes the new reading's placement, having none of its own); a new one starts open.
  * After a full reading, lines of that file it didn't find are flagged (a dropped requirement, or the AI missing it: a
  * person decides), never removed. */
-export function mergeReading(state: RequirementsState, doc: { id: string; name: string; series: string }, found: FoundRequirement[], reading: Pick<RequirementReading, "model" | "at" | "pages" | "failedPages" | "capped" | "cost">): { state: RequirementsState; added: number; kept: number; missing: number } {
+export function mergeReading(state: RequirementsState, doc: { id: string; name: string; series: string }, found: FoundRequirement[], reading: Pick<RequirementReading, "model" | "at" | "pages" | "failedPages" | "capped" | "upTo" | "cost">): { state: RequirementsState; added: number; kept: number; missing: number } {
   const items = [...state.items], taken = new Set<string>();
   let added = 0, kept = 0;
   for (const line of found) {
@@ -252,9 +262,12 @@ export function mergeReading(state: RequirementsState, doc: { id: string; name: 
   return { state: { items: flagged, readings: [...state.readings.filter(r => r.docId !== doc.id), { docId: doc.id, docName: doc.name, ...reading }] }, added, kept, missing };
 }
 
-/** The newest revisions not read yet, oldest upload first. */
+/**
+ * The newest revisions not read yet, oldest upload first. A file whose reading stopped at a lower page limit than today's
+ * is read again (the lines found before keep their status, note and placement: mergeReading).
+ */
 export const unreadFiles = <T extends { id: string; uploadedAt: string }>(files: T[], state: RequirementsState): T[] =>
-  files.filter(f => !state.readings.some(r => r.docId === f.id)).sort((a, b) => a.uploadedAt.localeCompare(b.uploadedAt));
+  files.filter(f => !state.readings.some(r => r.docId === f.id && !(r.capped && readingLimit(r) < MAX_REQUIREMENT_PAGES))).sort((a, b) => a.uploadedAt.localeCompare(b.uploadedAt));
 
 /** Adds a line by hand; throws when it has no words or is already on the list. Without a placement the rules place it. */
 export function addRequirement(state: RequirementsState, input: { text: string; group: RequirementGroup; placement?: Placement | null; due?: string | null }): RequirementsState {

@@ -137,6 +137,16 @@ assert.equal(added.state.items[0].docId, "d1", "A repeated line stays with the f
 // ── Files to read ──
 const file = (id, uploadedAt) => ({ id, uploadedAt });
 assert.deepEqual(R.unreadFiles([file("x", "2026-02-01"), file("d1", "2026-01-01"), file("y", "2026-01-15")], first.state).map(f => f.id), ["y", "x"], "Unread, oldest first");
+// The whole RFP is read (Danial, 7 Dec: "why does it say only first 150 pages are read"), and a file a reading stopped at
+// 150 pages of is read again; one read whole, or cut off at today's limit, isn't.
+const readOnce = extra => ({ ...first.state, readings: [{ ...first.state.readings[0], ...extra }] });
+assert.equal(R.MAX_REQUIREMENT_PAGES, 1000);
+assert.deepEqual(R.unreadFiles([file("d1", "2026-01-01")], readOnce({ capped: true })).map(f => f.id), ["d1"], "Cut off at 150 pages: read again");
+assert.deepEqual(R.unreadFiles([file("d1", "2026-01-01")], readOnce({ capped: true, upTo: R.MAX_REQUIREMENT_PAGES })), [], "Cut off at today's limit: not again");
+assert.deepEqual(R.unreadFiles([file("d1", "2026-01-01")], readOnce({ capped: false })), [], "Read whole: not again");
+assert.deepEqual([R.readingLimit({}), R.readingLimit({ upTo: 1000 })], [150, 1000], "A reading says the limit it had");
+const reread = R.mergeReading(readOnce({ capped: true }), rfp, out, { ...info, capped: false, upTo: R.MAX_REQUIREMENT_PAGES });
+assert.deepEqual(reread.state.readings.map(r => [r.docId, r.capped, r.upTo]), [["d1", false, 1000]], "The new reading replaces the cut-off one");
 
 // ── By hand ──
 let hand = R.addRequirement(first.state, { text: "  Bring the site logistics plan ", group: "Job requirements", due: "2026-03-01" });

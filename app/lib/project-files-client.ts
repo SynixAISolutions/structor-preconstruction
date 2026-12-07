@@ -15,7 +15,7 @@ import { inAiPool } from "./ai-pool";
 import { useActiveProject } from "./project-scope";
 import { pageTextBoxes, type TextBox } from "./text-anchor";
 import { paintPage } from "./pdf-paint";
-import { compactFloorPlanTitle } from "./floor-plan-label";
+import { combineTitleReads, fillTitles, needsSecondLook, SHEET_TITLES_VERSION, sheetsNeedingTitles, takeTitleBlock, TITLE_CORNER, TITLE_STRIP, type TitleRead } from "./sheet-titles";
 import { freeCanvas, openLocalPdf, PAGES_PER_OPEN, pdfDecoders, retryOnMemory } from "./local-pdf";
 import { drawingPages, pageTurn } from "./page-turns";
 import { documentKeeper, SWEEP_EVERY_MS } from "./pdf-keeper";
@@ -335,16 +335,15 @@ async function storePdf(args: Parameters<typeof uploadProjectPdf>[0]): Promise<S
   return named;
 }
 
-/** What the AI read from a sheet's title block, kept on the sheet. */
-function takeTitleBlock(sheet: StoredSheet, read: Awaited<ReturnType<typeof readTitleBlock>>) {
-  if (compactFloorPlanTitle(sheet.title)) {
-    // The compact title can sit outside the strip the title-block reader sees.
-    if (read.date) sheet.date = read.date;
-  } else if (read.sheet) Object.assign(sheet, { sheet: read.sheet, title: read.title, date: read.date });
+/**
+ * One sheet's title block read by the AI from pictures drawn on the server: the right-hand strip, then the lower-right
+ * corner when the strip gave no number or no title (lib/sheet-titles).
+ */
+async function titleOnServer(doc: StoredDocument, page: number): Promise<TitleRead> {
+  const look = async (region: typeof TITLE_STRIP) => readTitleBlock((await askPageServer<{ image: string }>(doc, page, "render", region)).image);
+  const strip = await look(TITLE_STRIP);
+  return needsSecondLook(strip) ? combineTitleReads(strip, await look(TITLE_CORNER).catch(() => strip)) : strip;
 }
-
-/** The title-block strip: right 8.5% of a sheet's lower half, drawn at the scale that gives the whole sheet 2,200 px. */
-const TITLE_BLOCK = { box: [0.915, 0.5, 0.085, 0.5], pageSize: 2200 };
 
 /**
  * Every sheet's title block read by the AI, six at a time, the strip drawn on the server from the stored copy (6 Dec), so
@@ -356,7 +355,7 @@ async function readTitleBlocksOnServer(doc: StoredDocument, sheets: StoredSheet[
   await Promise.all(Array.from({ length: 6 }, async () => {
     while (next < out.length) {
       const sheet = out[next++];
-      try { takeTitleBlock(sheet, await readTitleBlock((await askPageServer<{ image: string }>(doc, sheet.page, "render", TITLE_BLOCK)).image)); }
+      try { takeTitleBlock(sheet, await titleOnServer(doc, sheet.page)); }
       catch { /* keep what the text layer gave; the sheet can be named in List of drawings */ }
       onProgress(++done, out.length);
     }
@@ -389,26 +388,31 @@ async function readTitleBlocks(file: File, sheets: StoredSheet[], onProgress: (d
           const sheet = run[next++];
           try {
             // Six sheets wait on the AI at once, but each is drawn in its turn.
-            const image = await pageTurn(async () => {
+            const [strip, corner] = await pageTurn(async () => {
               const page = await pdf.getPage(sheet.page);
               const view = page.getViewport({ scale: 1 });
               const scale = 2200 / Math.max(view.width, view.height);
               const viewport = page.getViewport({ scale });
-              // Render the whole sheet, then copy out the title-block strip (right 8.5%, lower half).
+              // Render the whole sheet, then copy out the title-block strip (right 8.5%, lower half) and the lower-right corner.
               const full = document.createElement("canvas");
               full.width = Math.ceil(viewport.width); full.height = Math.ceil(viewport.height);
               await paintPage(page, full, full.getContext("2d")!, viewport);
               page.cleanup();
-              const strip = { x: Math.floor(full.width * 0.915), y: Math.floor(full.height * 0.5) };
-              const canvas = document.createElement("canvas");
-              canvas.width = full.width - strip.x; canvas.height = full.height - strip.y;
-              canvas.getContext("2d")!.drawImage(full, strip.x, strip.y, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+              const cut = ({ box: [x, y, w, h] }: typeof TITLE_STRIP) => {
+                const canvas = document.createElement("canvas");
+                const left = Math.floor(full.width * x), top = Math.floor(full.height * y);
+                canvas.width = Math.min(full.width - left, Math.ceil(full.width * w)); canvas.height = Math.min(full.height - top, Math.ceil(full.height * h));
+                canvas.getContext("2d")!.drawImage(full, left, top, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+                const jpeg = canvas.toDataURL("image/jpeg", 0.8);
+                freeCanvas(canvas);
+                return jpeg;
+              };
+              const both = [cut(TITLE_STRIP), cut(TITLE_CORNER)];
               freeCanvas(full);
-              const jpeg = canvas.toDataURL("image/jpeg", 0.8);
-              freeCanvas(canvas);
-              return jpeg;
+              return both;
             }, true);
-            takeTitleBlock(sheet, await readTitleBlock(image));
+            const first = await readTitleBlock(strip);
+            takeTitleBlock(sheet, needsSecondLook(first) ? combineTitleReads(first, await readTitleBlock(corner).catch(() => first)) : first);
           } catch { /* keep what the text layer gave; the sheet can be named in List of drawings */ }
           onProgress(++done, out.length);
         }
@@ -416,6 +420,39 @@ async function readTitleBlocks(file: File, sheets: StoredSheet[], onProgress: (d
     } finally { await (task as { destroy: () => Promise<void> } | null)?.destroy(); }
   }
   return out;
+}
+
+/**
+ * Reads again, on the server, the title blocks of a stored drawing set's sheets that have no number or no title (Danial,
+ * 7 Dec: Whittier's 431 sheets had no title, and 207 no number, as they were stored on a day the browser couldn't read
+ * them; lib/sheet-titles), six at a time, and saves what it finds every 25 sheets, so the titles appear as they come.
+ * Only blanks are filled: a number or title typed meanwhile stays. Once every sheet was tried, and at most one in ten
+ * failed, the set is marked read (titlesVersion); a run cut short because the server stopped drawing, or one the AI kept
+ * failing, is tried again on a later load. Returns how many sheets got a number or a title.
+ */
+export async function readMissingSheetTitles(doc: StoredDocument, onProgress: (done: number, total: number) => void): Promise<number> {
+  const todo = sheetsNeedingTitles(doc);
+  const reads = new Map<number, TitleRead>();
+  let done = 0, next = 0, failed = 0, stopped = false;
+  const save = async (finished: boolean) => {
+    const latest = storedDocuments(doc.projectId)?.find(d => d.id === doc.id) ?? doc;
+    setIndex(await api<ProjectFileIndex>("/api/project-files", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
+      op: "update", projectId: doc.projectId, docId: doc.id,
+      document: { sheets: fillTitles(latest.sheets, reads), ...(finished ? { titlesVersion: SHEET_TITLES_VERSION } : {}) },
+    }) }));
+  };
+  onProgress(0, todo.length);
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    while (!stopped && next < todo.length) {
+      const sheet = todo[next++];
+      try { reads.set(sheet.page, await titleOnServer(doc, sheet.page)); }
+      catch (error) { failed++; if (drawnHere(error)) stopped = true; }
+      onProgress(++done, todo.length);
+      if (done % 25 === 0) await save(false).catch(() => null);
+    }
+  }));
+  await save(!stopped && failed <= todo.length / 10);
+  return [...reads.values()].filter(r => r.sheet || r.title).length;
 }
 
 export async function removeProjectDocument(doc: StoredDocument) {
@@ -779,10 +816,10 @@ export async function readOwnerBudget(doc: StoredDocument, signal?: AbortSignal)
   return { lines: answer.lines, model: answer.model };
 }
 
-/** Reads an RFP or addendum (the first 150 pages) a few pages at a time and returns everything it requires, each line with
+/** Reads an RFP or addendum (up to MAX_REQUIREMENT_PAGES pages) a few pages at a time and returns everything it requires, each line with
  * its page and quote (lib/rfp-requirements). A batch whose answer ran out of room is split; other failures are counted,
  * and the pages that did come back are kept. Throws only when nothing came back. */
-export async function readRfpRequirements(doc: StoredDocument, signal?: AbortSignal, onProgress?: (done: number, total: number) => void): Promise<{ found: FoundRequirement[]; model: string; pages: number; failedPages: number; capped: boolean; cost: number | null }> {
+export async function readRfpRequirements(doc: StoredDocument, signal?: AbortSignal, onProgress?: (done: number, total: number) => void): Promise<{ found: FoundRequirement[]; model: string; pages: number; failedPages: number; capped: boolean; upTo: number; cost: number | null }> {
   const pages = (await readStoredText(doc, { first: 1, last: Math.min(doc.pageCount, MAX_REQUIREMENT_PAGES) })).filter(p => p.text.trim()).map(p => ({ page: p.page, text: p.text }));
   if (!pages.length) throw new Error("This file has no text to read. Upload a PDF with selectable text, not a scan.");
   const found: FoundRequirement[] = [];
@@ -808,7 +845,7 @@ export async function readRfpRequirements(doc: StoredDocument, signal?: AbortSig
   };
   await Promise.all(requirementBatches(pages).map(read));
   if (failedPages === pages.length) throw new Error(lastError);
-  return { found, model, pages: pages.length, failedPages, capped: doc.pageCount > MAX_REQUIREMENT_PAGES, cost };
+  return { found, model, pages: pages.length, failedPages, capped: doc.pageCount > MAX_REQUIREMENT_PAGES, upTo: MAX_REQUIREMENT_PAGES, cost };
 }
 
 /** Reads a stored RFP and returns the project details it states, each with its page and quote, for the user to accept (lib/rfp applyRfpFacts). */

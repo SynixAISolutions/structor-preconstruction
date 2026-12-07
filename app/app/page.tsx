@@ -20,6 +20,7 @@ import { UserManual } from "./ui/user-manual";
 import { ProjectForm, ProjectInformation } from "./ui/project-record";
 import { TurnoverView } from "./ui/todo-ui";
 import { RfpRequirementsView, RfpAutoReader } from "./ui/rfp-requirements";
+import { SheetTitleReader } from "./ui/sheet-title-reader";
 import { SidebarNavigation } from "./ui/sidebar-navigation";
 import { SidebarToggle } from "./ui/sidebar-controls";
 import { WorkspacePage } from "./ui/workspace-page";
@@ -133,7 +134,7 @@ export default function StructorApp(){
   </div>
   {toast&&<div className="product-toast" role="status"><CheckCheck size={18}/><span>{toast}</span><button onClick={()=>setToast("")} aria-label="Dismiss notification"><X size={16}/></button></div>}
    {searchOpen&&<Modal title="Find your next step" subtitle="Find a screen or ask about this project." onClose={()=>setSearchOpen(false)}><SearchBox value={search} onChange={setSearch} placeholder="Search or ask Structor…"/><div className="command-list"><QuickFindAskResult query={search} onChoose={()=>setSearchOpen(false)}/>{searchScreens(search,sample).map(s=><button key={s.id} onClick={()=>navigate(s.id)}><NavIcon id={s.id} name={s.icon} size={19}/>{s.label}<ArrowRight size={15}/></button>)}</div></Modal>}
-  {deleting&&<DeleteProjectModal project={deleting} by="Marcel Khoury" onClose={()=>setDeleting(null)} onDeleted={projectDeleted}/>}<div className="work-status"><UploadBanner onOpenFiles={id => { if (id && id !== activeId) selectProject(id); navigate("documents"); }}/><AiRunCard projectId={activeId}/><RfpAutoReader projectId={activeId}/></div><OrbGreeting screen={screen} reduced={reduced}/>
+  {deleting&&<DeleteProjectModal project={deleting} by="Marcel Khoury" onClose={()=>setDeleting(null)} onDeleted={projectDeleted}/>}<div className="work-status"><UploadBanner onOpenFiles={id => { if (id && id !== activeId) selectProject(id); navigate("documents"); }}/><AiRunCard projectId={activeId}/><RfpAutoReader projectId={activeId}/><SheetTitleReader projectId={activeId}/></div><OrbGreeting screen={screen} reduced={reduced}/>
   <UserManual open={helpOpen} onOpen={()=>setHelpOpen(true)} onClose={()=>setHelpOpen(false)} currentScreen={screen} onNavigate={id=>{const next=resolveScreen(id);if(next&&next!==screen)navigate(next);}}/>
   <PageVoiceFeedback page={{screen,projectId:projectOpen?project.id:null,projectName:projectOpen?project.name:null}} notify={notify} onOpenPage={message=>{if(message.projectId){if(!projects.some(p=>p.id===message.projectId)){notify(`The message is for ${message.projectName}. That project is not saved in this browser.`);return false;}selectProject(message.projectId);}navigate(message.screen);return true;}}/>
    {newProject&&<Modal title="A new project starts here" subtitle="Set up the workspace, then add your RFP and project documents." wide onClose={()=>{if(!newProjectBusy)setNewProject(false);}}><ProjectForm onBusyChange={setNewProjectBusy} onCancel={()=>setNewProject(false)} onSave={createProject}/></Modal>}
