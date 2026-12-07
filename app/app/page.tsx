@@ -15,6 +15,7 @@ import { WorkloadView } from "./ui/workload-ui";
 import { MemoryView } from "./ui/memory-ui";
 import { UnitCostsView } from "./ui/unit-costs";
 import { ContractCompareView } from "./ui/contract-compare";
+import { ContractsTabs } from "./ui/award-ui";
 import { UserManual } from "./ui/user-manual";
 import { ProjectForm, ProjectInformation } from "./ui/project-record";
 import { TurnoverView } from "./ui/todo-ui";
@@ -42,6 +43,8 @@ import { OrbGreeting } from "./ui/orb-greeting";
 import { QuickFindAskResult } from "./ui/ask-entry-points";
 import { ThemeToggle } from "./ui/theme-toggle";
 import "./ui/new-look.css";
+import "./ui/structor-dark.css";
+import { GroupNav, MainHome, ProjectHome } from "./ui/main-ui";
 import dynamic from "next/dynamic";
 const ModelStudio = dynamic(() => import("./ui/model-studio"), { ssr: false, loading: () => <div className="ui-empty">Opening model studio…</div> });
 
@@ -54,6 +57,10 @@ function BuildingModel({small=false}:{small?:boolean}) { return <div className={
 export default function StructorApp(){
  const [requested,setScreen]=useState<Screen>(DEFAULT_SCREEN); const [menuOpen,setMenuOpen]=useState(false); const [searchOpen,setSearchOpen]=useState(false); const [search,setSearch]=useState(""); const [helpOpen,setHelpOpen]=useState(false); const [notifications,setNotifications]=useState(false); const [toast,setToast]=useState(""); const [projects,setProjects]=useState<Project[]>(sampleProjectRecords); const activeId=useActiveProject(); const sample=activeId===SAMPLE_PROJECT_ID; const screen=shownScreen(requested,sample); const sampleRefresh=useSampleRefresh(); const [newProject,setNewProject]=useState(false); const [ready,setReady]=useState(false); const [reduced,setReduced]=useState(false); const scrollRef=useRef<HTMLDivElement>(null);
  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+ // The workspace rail shows each tool's name on wide screens; a person can fold it to icons, remembered in this browser (portal review, Fix 5).
+ const [railFolded, setRailFolded] = useState(false);
+ useEffect(()=>{try{setRailFolded(localStorage.getItem("structor-rail-folded")==="1");}catch{/* storage unavailable: names shown */}},[]);
+ const foldRail = useCallback((folded:boolean)=>{setRailFolded(folded);try{localStorage.setItem("structor-rail-folded",folded?"1":"0");}catch{/* not remembered */}},[]);
  const [modelInspection,setModelInspection]=useState<ModelInspection|null>(null);
  const [quantityFilters,setQuantityFilters]=useState<ModelQuantityFilters>(DEFAULT_QUANTITY_FILTERS);
  useEffect(()=>{setModelInspection(null);setQuantityFilters(DEFAULT_QUANTITY_FILTERS);},[activeId]);
@@ -87,7 +94,8 @@ export default function StructorApp(){
  const props={navigate,notify,projectName:project.name};
  function inspectModel(target:ModelInspection){navigate("model");setModelInspection(target);}
  function createProject(p:Project,uploading=0){setProjects(v=>[...v,p]);selectProject(p.id);setNewProject(false);navigate("turnover");notify(uploading?`Project created. ${uploading===1?"Your file is":`${uploading} files are`} uploading in the background; keep working and we'll tell you when it's done.`:"Project created. Start with your drawings or project manual.");}
- return <div className={`product-app new-look ${reduced?"motion-off":""}${sidebarCollapsed?" sidebar-collapsed":""}`}>
+ return <div className={`product-app new-look nav-v2 ${projectOpen?"on-project":"on-global"} ${reduced?"motion-off":""}${sidebarCollapsed?" sidebar-collapsed":""}${railFolded?" rail-folded":""}${screen==="projects"?" on-projects":""}`}>
+  {!projectOpen&&<div className="mu-rail-slot"><GroupNav variant="rail" screen={screen} navigate={navigate} icon={NavIcon} projectName={project.name} sample={sample} railFolded={railFolded} onRailFold={foldRail}/></div>}
   <button type="button" className={`mobile-scrim${menuOpen?" is-open":""}`} inert={!menuOpen} aria-label="Close navigation" onClick={()=>setMenuOpen(false)}/>
   <aside id="workspace-navigation" className={`product-sidebar ${menuOpen?"is-open":""}`}>
    <button className="product-brand" onClick={()=>navigate(projectOpen?"turnover":"projects")} aria-label={projectOpen?"Preconstruction to-do":"All projects"}><span className="product-logomark"><i/><i/><i/></span><span>structor<span className="brand-dot">.</span></span><Badge>AI</Badge></button>
@@ -96,16 +104,17 @@ export default function StructorApp(){
    <div className="sidebar-footer"><button onClick={()=>navigate("settings")} className={screen==="settings"?"active":""}><Settings2 size={17}/>Settings</button><button onClick={()=>setHelpOpen(true)}><CircleHelp size={17}/>Help & glossary<ArrowUpRight size={14}/></button><div className="sidebar-user"><span className="user-avatar">MK</span><div><strong>Marcel Khoury</strong><small>Project manager</small></div><span className="online-dot"/><button className="sidebar-signout" onClick={signOut} aria-label="Sign out" title="Sign out"><LogOut size={15}/></button></div></div>
   </aside>
   <div className="product-main">
-    <header className="product-topbar"><div className="topbar-left"><SidebarToggle expanded={!sidebarCollapsed} onToggle={() => setSidebarCollapsed(value => !value)}/><SidebarToggle mobile expanded={menuOpen} onToggle={() => setMenuOpen(value => !value)}/><span className="breadcrumb-home">{screenGroup(screen)?.label??"WORKSPACE"}</span><ChevronRight size={14}/><strong>{screenLabel(screen)}</strong></div><div className="topbar-right"><SharedStatus/><button className="top-search" aria-label="Search workspace" onClick={()=>setSearchOpen(true)}><Search size={16}/><span>Quick find</span><kbd>⌘ K</kbd></button><ThemeToggle reduced={reduced}/><button className="ui-icon-btn notification-btn" aria-label="Open notifications" onClick={()=>setNotifications(v=>!v)}><Bell size={18}/><i/></button><button className="top-avatar" onClick={()=>navigate("settings")} aria-label="Open profile">MK</button></div></header>
+    <header className="product-topbar"><div className="topbar-left"><SidebarToggle expanded={!sidebarCollapsed} onToggle={() => setSidebarCollapsed(value => !value)}/><SidebarToggle mobile expanded={menuOpen} onToggle={() => setMenuOpen(value => !value)}/><button className="mu-topbar-brand" onClick={()=>navigate("projects")} aria-label="All projects"><span className="product-logomark"><i/><i/><i/></span><span>structor<span className="brand-dot">.</span></span></button>{projectOpen?<GroupNav variant="pills" screen={screen} navigate={navigate} icon={NavIcon} projectName={project.name}/>:<><span className="breadcrumb-home">{screenGroup(screen)?.label??"WORKSPACE"}</span><ChevronRight size={14}/><strong>{screenLabel(screen)}</strong></>}</div><div className="topbar-right"><SharedStatus/><button className="top-search" aria-label="Search workspace" onClick={()=>setSearchOpen(true)}><Search size={16}/><span>Quick find</span><kbd>⌘ K</kbd></button><ThemeToggle reduced={reduced}/><button className="ui-icon-btn notification-btn" aria-label="Open notifications" onClick={()=>setNotifications(v=>!v)}><Bell size={18}/><i/></button><button className="top-avatar" onClick={()=>navigate("settings")} aria-label="Open profile">MK</button><span className="mu-launcher-slot" aria-hidden="true"/></div></header>
    {notifications&&<ActivityInbox project={project} onOpen={s=>{setNotifications(false);navigate(s);}}/>}
    <div className="product-content" ref={scrollRef} role="main" tabIndex={-1}>
     <WorkspacePage key={screen} screen={screen}>
       {activeId===SAMPLE_PROJECT_ID&&<SampleRefreshBanner refresh={sampleRefresh}/>}
-     {screen==="turnover"&&<TurnoverView key={project.id} {...props} project={project} onSave={p=>{setProjects(v=>v.map(i=>i.id===p.id?p:i));notify("Reviewed project information saved.");}}/>}
+     {screen==="turnover"&&<><ProjectHome key={`home-${project.id}`} project={project} navigate={navigate} notify={notify}/><TurnoverView key={project.id} {...props} project={project} onSave={p=>{setProjects(v=>v.map(i=>i.id===p.id?p:i));notify("Reviewed project information saved.");}}/></>}
      {modelView&&<ModelStudio project={project} view={modelView} projectId={project.id} projectName={project.name} navigate={navigate} notify={notify} inspection={modelView==="interior"?modelInspection:null}/>}
-     {screen==="projects"&&<Projects projects={projects} onNew={()=>setNewProject(true)} onDemo={()=>{const p=demoProject();setProjects(v=>[...v,p]);selectProject(p.id);navigate("documents");notify(`${p.name} created with made-up details. Upload a drawing set and a project manual under Bid documents.`);}} onOpen={p=>{selectProject(p.id);navigate("information");}} onDelete={setDeleting}/>}
+     {/* Main page = design A (design/main-ui/projects). Opening a project lands on its home (design B2, the to-do screen). */}
+     {screen==="projects"&&<MainHome projects={projects} active={projects.find(p=>p.id===activeId)??null} navigate={navigate} canDelete={canDeleteProject} onNew={()=>setNewProject(true)} onDemo={()=>{const p=demoProject();setProjects(v=>[...v,p]);selectProject(p.id);navigate("documents");notify(`${p.name} created with made-up details. Upload a drawing set and a project manual under Bid documents.`);}} onOpen={p=>{selectProject(p.id);navigate("turnover");}} onDelete={setDeleting}/>}
      {screen==="architect"&&<ArchitectView {...props}/>}
-     {screen==="contract-compare"&&<ContractCompareView key={project.id} {...props} project={project}/>}
+     {screen==="contract-compare"&&<><ContractsTabs screen={screen} navigate={navigate}/><ContractCompareView key={project.id} {...props} project={project}/></>}
      {screen==="information"&&<ProjectInformation project={project} cover={<BuildingModel/>} onSave={p=>{setProjects(v=>v.map(i=>i.id===p.id?p:i));notify("Project information saved.");}} onDelete={canDeleteProject(project)?()=>setDeleting(project):undefined} navigate={navigate}/>}
       {['documents','scopes','drawing-flip','takeoffs','specs','checks','drawings','specifications','revisions'].includes(screen)&&<IntelligenceView key={project.id} {...props} project={project} screen={screen} quantityFilters={quantityFilters} onQuantityFilters={setQuantityFilters} onInspectModel={inspectModel}/>}
      {['packages','bidders','ratings','prequalification','portal','budget','allowances','value-engineering','contracts','exhibits','schedule'].includes(screen)&&<CommercialView {...props} screen={screen} project={project}/>}
@@ -131,7 +140,7 @@ export default function StructorApp(){
  </div>;
 }
 
-function Projects({projects,onOpen,onNew,onDemo,onDelete}:{projects:Project[];onOpen:(p:Project)=>void;onNew:()=>void;onDemo:()=>void;onDelete:(p:Project)=>void}){const[q,setQ]=useState("");const[tab,setTab]=useState(PROJECT_TABS[0]);const shown=filterProjects(projects,q,tab);return <><PageHeader eyebrow="PORTFOLIO" title="Great projects start here." description="One workspace for every estimate, every team, and every decision." actions={<><Button onClick={onDemo}><Sparkles size={16}/>Create a demo project</Button><Button variant="primary" onClick={onNew}><Plus size={16}/>New project</Button></>}/><div className="project-list-tools"><Tabs tabs={PROJECT_TABS} value={tab} onChange={setTab}/><SearchBox value={q} onChange={setQ} placeholder="Search projects…"/></div><div className="project-card-grid">{shown.map((p,i)=><div className="portfolio-card-wrap" key={p.id}><button className={`portfolio-card card-${i%3}`} onClick={()=>onOpen(p)}><div className="portfolio-visual"><BuildingModel small/><Badge tone={p.status==="Bidding"?"orange":"green"}>{p.status}</Badge><span className="portfolio-arrow"><ArrowUpRight size={18}/></span></div><div className="portfolio-content"><small>{p.type}</small><h2>{p.name}</h2><p><MapPin size={13}/>{p.location}</p><div><strong>{usd(p.value)}</strong><span>{squareFeetLabel(p.squareFeet)}</span></div><footer><span className="mini-avatar">MK</span><span>Project workspace</span><ArrowRight size={15}/></footer></div></button>{canDeleteProject(p)&&<button type="button" className="portfolio-delete" aria-label={`Delete ${p.name}`} title="Delete project" onClick={()=>onDelete(p)}><Trash2 size={15}/></button>}</div>)}<button className="new-project-card" onClick={onNew}><span><Plus size={28}/></span><h3>Your next project</h3><p>Bring the whole team and workflow together.</p><strong>Create a project<ArrowRight size={15}/></strong></button></div>{!shown.length&&<Empty title="No matching projects" description="Try another project name or stage."/>}</>;}
+// The All projects screen is MainHome in ./ui/main-ui (design A).
 
 /** Ends this browser's sign-in (lib/demo-password) and shows the sign-in page. */
 async function signOut() {

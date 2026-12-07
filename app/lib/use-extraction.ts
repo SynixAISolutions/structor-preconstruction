@@ -2,7 +2,7 @@
 
 import { useCallback, useRef } from "react";
 import { sampleExtraction } from "./data/extraction";
-import { acceptDraft, ExtractionRuleError, placeHighlights, type ExtractionState } from "./extraction";
+import { acceptDraft, addRunToBidForms, ExtractionRuleError, placeHighlights, recordRun, type ExtractionState, type RunInput } from "./extraction";
 import { DrawingFlipRuleError } from "./drawing-flip";
 import { useDrawingFlip } from "./use-drawing-flip";
 import { useLocalDraft } from "./use-local-draft";
@@ -140,5 +140,24 @@ export function useExtraction() {
     }
   }, [setExtraction, runProcurement, runFlip]);
 
-  return { extraction, procurement, runProcurement, flip, runFlip, run, accept, removeScope, approveScopeItem, combine, placeAllHighlights, addScopeOnDrawing, mergeRepeats };
+  /**
+   * Lines the AI found and a person placed (lib/multiple-trades choiceRun): recorded as a run and added to the bid forms
+   * the way an automatic run's are (lib/extraction addRunToBidForms), the same work joining a line already there.
+   */
+  const addFoundLines = useCallback((input: RunInput): string | null => {
+    try {
+      const recorded = recordRun(latest.current.extraction, latest.current.procurement, input);
+      const next = addRunToBidForms({ extraction: recorded, procurement: latest.current.procurement }, recorded.runs.at(-1)!.id);
+      latest.current = { ...latest.current, extraction: next.extraction, procurement: next.procurement };
+      setExtraction(next.extraction);
+      runProcurement(() => next.procurement);
+      return null;
+    } catch (error) {
+      if (error instanceof ExtractionRuleError) return error.message;
+      if (error instanceof Error && error.name === "ProcurementRuleError") return error.message;
+      throw error;
+    }
+  }, [setExtraction, runProcurement]);
+
+  return { extraction, procurement, runProcurement, flip, runFlip, run, accept, removeScope, approveScopeItem, combine, placeAllHighlights, addScopeOnDrawing, mergeRepeats, addFoundLines };
 }

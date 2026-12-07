@@ -22,3 +22,20 @@
 .product-app .rfp-req-table td select.rfp-req-status.done { color: #3f7f58; border-color: #cfe4d6; background: #f3f9f5; }
 .product-app .rfp-req-table td select.rfp-req-status.na { color: #8b979c; }
 .product-app .rfp-req-table td .rfp-req-remove { width: 26px; height: 26px; margin-top: 4px; }
+/* Marcel, 4 Dec (item 5): pre-award with whose ball is in court, post-award by phase in order, then Other. */
+.product-app .rfp-req-table td small.rfp-req-group { display: block; margin-top: 3px; color: #8b979c; font-size: 9px; }
+.product-app .rfp-req-table td select.rfp-req-place { min-width: 168px; font-weight: 600; }
+.product-app .rfp-req-table td select.rfp-req-place.pre-award { color: #4d6f86; border-color: #d6e2ea; background: #f3f7fa; }
+.product-app .rfp-req-table td select.rfp-req-place.post-award { color: #6f5f94; border-color: #e1dbef; background: #f7f5fb; }
+.rfp-req-stage { display: grid; gap: 10px; margin-top: 6px; }
+.rfp-req-stage h2 { margin: 0; font-size: 15px; font-weight: 620; }
+.rfp-req-phases { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; counter-reset: phase; }
+.rfp-req-phases li { counter-increment: phase; padding: 9px 11px; border: 1px solid #e1e6e2; border-radius: 8px; background: #fff; font-size: 11px; font-weight: 600; color: #3e525d; }
+.rfp-req-phases li::before { content: counter(phase) ". "; color: #8b979c; font-weight: 500; }
+.rfp-req-phases li small { display: block; margin-top: 2px; font-size: 9px; font-weight: 400; color: #8b979c; }
+.rfp-req-phases li.empty { color: #9aa3a7; background: transparent; border-style: dashed; }
+@media (max-width: 760px) { .rfp-req-phases { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+html.new-look[data-structor-theme="dark"] .rfp-req-phases li { background: var(--nl-surface); border-color: var(--nl-line); color: var(--nl-ink); }
+html.new-look[data-structor-theme="dark"] .rfp-req-phases li.empty { background: transparent; color: var(--nl-muted); }
+html.new-look[data-structor-theme="dark"] :is(.rfp-req-phases li small, .rfp-req-phases li::before, .rfp-req-table td small.rfp-req-group) { color: var(--nl-muted); }
+html.new-look[data-structor-theme="dark"] .rfp-req-table td select.rfp-req-place:is(.pre-award, .post-award) { background: var(--nl-accent-wash); border-color: var(--nl-line); color: var(--nl-accent-text); }

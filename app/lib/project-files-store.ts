@@ -2,7 +2,8 @@
 // byte ranges of the original PDFs. Only reached through /api/project-files, behind the demo password.
 
 import { del, get, list, put } from "@vercel/blob";
-import { blobRoot, emptyIndex, filesStillUsed, hashPath, indexPath, MAX_RANGE_BYTES, renameSeries, textPath, textSource, upsertDocument, type DocKind, type PageText, type ProjectFileIndex, type StoredDocument } from "./project-files";
+import { blobRoot, blocksPath, emptyIndex, filesStillUsed, hashPath, indexPath, MAX_RANGE_BYTES, renameSeries, textPath, textSource, upsertDocument, type DocKind, type PageText, type ProjectFileIndex, type StoredDocument } from "./project-files";
+import { BLOCKS_VERSION } from "./sheet-blocks";
 
 async function readJson<T>(pathname: string): Promise<T | null> {
   const result = await get(pathname, { access: "private", useCache: false }).catch(() => null);
@@ -67,7 +68,7 @@ export async function removeDocument(projectId: string, docId: string) {
   if (!doc) return index;
   const next = await writeIndex({ ...index, documents: index.documents.filter(d => d.id !== docId), updatedAt: new Date().toISOString() });
   // A fingerprinted PDF may be reused by other uploads (findCopy), so its stored copy stays; only the entry goes.
-  if (!doc.hash && !doc.textFrom) await del([doc.sourceUrl, ...Array.from({ length: doc.textChunks }, (_, n) => textPath(projectId, docId, n))]).catch(() => {});
+  if (!doc.hash && !doc.textFrom) await del([doc.sourceUrl, ...Array.from({ length: doc.textChunks }, (_, n) => [textPath(projectId, docId, n), blocksPath(projectId, docId, n, BLOCKS_VERSION)]).flat()]).catch(() => {});
   return next;
 }
 
@@ -120,6 +121,15 @@ export async function removeProject(projectId: string): Promise<{ removed: numbe
 
 export const saveText = (projectId: string, docId: string, chunk: number, pages: PageText[]) => writeJson(textPath(projectId, docId, chunk), pages);
 export const readText = (projectId: string, docId: string, chunk: number) => readJson<PageText[]>(textPath(projectId, docId, chunk));
+
+export const readBlocks = (projectId: string, docId: string, chunk: number) => readJson<PageText[]>(blocksPath(projectId, docId, chunk, BLOCKS_VERSION));
+/** Pages laid out in blocks put into their stored chunk, a page laid out again replacing its old blocks. */
+export async function saveBlocks(projectId: string, docId: string, chunk: number, pages: PageText[]): Promise<number> {
+  const merged = new Map((await readBlocks(projectId, docId, chunk) ?? []).map(p => [p.page, p]));
+  for (const p of pages) merged.set(p.page, { page: p.page, text: p.text });
+  await writeJson(blocksPath(projectId, docId, chunk, BLOCKS_VERSION), [...merged.values()].sort((a, b) => a.page - b.page));
+  return pages.length;
+}
 
 /** A byte range of a stored PDF, straight from the private store. */
 export async function sourceRange(doc: StoredDocument, range: string | null): Promise<Response> {

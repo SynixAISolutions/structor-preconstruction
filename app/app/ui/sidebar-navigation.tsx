@@ -3,7 +3,7 @@
 import { Fragment, type ComponentType } from "react";
 import { ArrowLeft } from "lucide-react";
 import { SidebarGroup } from "./sidebar-controls";
-import { ARCHITECT_VIEW, PORTAL_PREVIEW_SCREEN, SCREEN_GROUPS, screenOffered, type Screen, type ScreenDef } from "../../lib/screens";
+import { ARCHITECT_VIEW, PORTAL_PREVIEW_SCREEN, SCREEN_GROUPS, inMenu, menuScreen, screenOffered, type Screen, type ScreenDef } from "../../lib/screens";
 
 export function SidebarNavigation({ screen, projectOpen, sample = false, navigate, icon: Icon }: {
   screen: Screen;
@@ -13,8 +13,10 @@ export function SidebarNavigation({ screen, projectOpen, sample = false, navigat
   navigate: (screen: Screen) => void;
   icon: ComponentType<{ name: string; size: number; id?: Screen }>;
 }) {
+  // A screen shown as a tab of another page (Contract comparison in Contracts) marks that page's entry.
+  const current = menuScreen(screen);
   function entry(item: ScreenDef) {
-    return <button key={item.id} className={screen === item.id ? "active" : ""} onClick={() => navigate(item.id)} aria-current={screen === item.id ? "page" : undefined}>
+    return <button key={item.id} className={current === item.id ? "active" : ""} onClick={() => navigate(item.id)} aria-current={current === item.id ? "page" : undefined}>
       <Icon id={item.id} name={item.icon} size={17}/><span>{item.label}</span>{item.count && <small>{item.count}</small>}
     </button>;
   }
@@ -23,12 +25,13 @@ export function SidebarNavigation({ screen, projectOpen, sample = false, navigat
     {projectOpen && <button className="nav-back" onClick={() => navigate("projects")}><ArrowLeft size={16}/>Back to All projects</button>}
     {SCREEN_GROUPS.filter(group => group.scope === (projectOpen ? "project" : "global")).map(group => {
       const blocks: { section?: string; items: ScreenDef[] }[] = [];
-      for (const item of group.items.filter(item => screenOffered(item, sample))) {
+      for (const item of group.items.filter(item => screenOffered(item, sample) && inMenu(item))) {
         const previous = blocks.at(-1);
         if (item.section && previous?.section === item.section) previous.items.push(item);
         else blocks.push({ section: item.section, items: [item] });
       }
-      return <SidebarGroup key={group.label} label={group.label}>
+      // Off a project there is one group, the workspace tools: open, so the menu names them at once (Fix 5).
+      return <SidebarGroup key={group.label} label={group.label} defaultOpen={!projectOpen}>
         {blocks.map(block => block.section
           ? <SidebarGroup key={block.items[0].id} label={block.section} section>{block.items.map(entry)}</SidebarGroup>
           : <Fragment key={block.items[0].id}>{block.items.map(entry)}</Fragment>)}

@@ -1,0 +1,9 @@
+/* Possible repeats (Danial, 27 Nov): the groups the automatic run flagged in a trade, waiting for a person to merge or dismiss. */
+.possible-repeats { display: grid; gap: 8px; margin: 0 var(--nl-panel-gutter, 16px) 12px; padding: 10px 12px; border: 1px solid var(--nl-line, #eadfcd); border-radius: 9px; background: var(--nl-caution-surface, #fdf8ef); }
+.possible-repeats > header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--nl-ink, #3c4d5c); }
+.possible-repeats > header svg { color: var(--nl-caution, #b7791f); }
+.possible-repeats > header small { color: var(--nl-muted, #7d8a92); font-size: 11px; }
+.possible-repeats .repeats-group { background: var(--nl-surface, #fff); border-color: var(--nl-line, #e3e8e3); }
+.possible-repeats .repeats-group h3 { font-size: 13px; }
+.possible-repeats-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.possible-repeats-actions > span { margin-right: auto; font-size: 11px; color: var(--nl-muted, #7d8a92); }

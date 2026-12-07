@@ -8,6 +8,7 @@
 // it the outline is sized so the floor areas add up to the project's building area, and says so.
 // People can correct the outline and heights afterwards. Pure functions.
 
+import type { FacadeReading } from "./facade-materials";
 import { parseInches } from "./wall-assemblies";
 import { doorsFromSwings, swingArcs } from "./door-detection";
 import { floorOpenings } from "./floor-openings";
@@ -20,6 +21,7 @@ import type { FloorAssemblyDetail, FloorAssemblyNote, FloorFinishNote } from "./
 import type { DimensionSource } from "./section-datums";
 import { mergeTags, placeTags, tagOvals, type PartitionType, type PlacedTag } from "./tag-placement";
 import type { Curve, Segment } from "./plan-vectors";
+import type { SchematicSymbol, SymbolType } from "./plan-symbols";
 import type { RegisterRow } from "./project-files";
 import { insideRoom, levelRooms, roomLabelPoint, type Room } from "./room-detection";
 import { borrowArrows, groupFlights, planFlights, type Flight } from "./stair-detection";
@@ -75,12 +77,14 @@ export type SchematicLevel = {
   openings?: Point[];
   /** Stairs that arrive at this level from the one below, read from its plan (levelFlights, stairsArriving). Missing on models built before 9 Nov. */
   stairs?: SchematicStair[];
+  /** Copies of the legends' symbols found on the plan (lib/plan-symbols), in the same feet. Missing on models built before 30 Nov. */
+  symbols?: SchematicSymbol[];
 };
 /**
  * A stair's flights as the plan of the level it arrives at shows them (lib/stair-detection), in feet: each from a to b along
  * the middle of its first and last tread lines, `arrow` the end its walkline arrow points to (down, on this plan).
  */
-export type SchematicStair = { flights: { a: Point; b: Point; width: number; risers: number; arrow: "a" | "b" | null }[]; excluded?: boolean };
+export type SchematicStair = { flights: { a: Point; b: Point; width: number; risers: number; arrow: "a" | "b" | null }[]; excluded?: boolean; outsidePlan?: boolean };
 /** A run of glass from a to b, in feet; `type` from the plan's storefront/window tags (SF-10). */
 export type SchematicGlazing = SourcedPlanElement & { a: Point; b: Point; type?: string | null; excluded?: boolean; elevationDetail?: DimensionSource; dimensions?: GlazingDimensions };
 /**
@@ -97,7 +101,7 @@ export type SchematicWall = SourcedPlanElement & { a: Point; b: Point; thickness
  * is a toilet stall's door: toilet partitions, not the door schedule. `thickness` is the host wall's, for the
  * header above the opening.
  */
-export type SchematicDoor = SourcedPlanElement & { a: Point; b: Point; width: number; leaves: number; hinges: Point[]; openTo: Point[]; kind: "door" | "compartment"; thickness: number; number?: string | null; basis?: "tagged-gap"; scheduledSize?: SourcedDoorSize };
+export type SchematicDoor = SourcedPlanElement & { a: Point; b: Point; width: number; leaves: number; hinges: Point[]; openTo: Point[]; kind: "door" | "compartment"; thickness: number; number?: string | null; excluded?: boolean; basis?: "tagged-gap"; scheduledSize?: SourcedDoorSize };
 
 /**
  * Tiles over a plan's area for reading its tags: about `paperPt` points square on the sheet (small enough
@@ -148,11 +152,15 @@ export function levelTags(read: { tile: [number, number, number, number]; tags: 
  */
 export function levelSpaces(level: Pick<SchematicLevel, "walls" | "doors" | "glazing" | "partitions" | "rooms" | "openings">): Room[] {
   if (!level.walls?.length) return [];
-  return levelRooms({ walls: [...level.walls, ...(level.partitions ?? [])].filter(w => !w.excluded), doors: (level.doors ?? []).filter(d => d.kind === "door"), glazing: (level.glazing ?? []).filter(g => !g.excluded), tags: level.rooms, openings: level.openings });
+  return levelRooms({ walls: [...level.walls, ...(level.partitions ?? [])].filter(w => !w.excluded), doors: (level.doors ?? []).filter(d => d.kind === "door" && !d.excluded), glazing: (level.glazing ?? []).filter(g => !g.excluded), tags: level.rooms, openings: level.openings });
 }
 
-/** `partitionTypes`: the wall types the partition type sheet lists (read by AI), to describe and check wall types. */
-export type SchematicModel = { levels: SchematicLevel[]; warnings: string[]; builtAt: string; partitionTypes?: PartitionType[]; partitionSheet?: string; floorFinishes?: FloorFinishNote[]; floorDetails?: FloorAssemblyDetail[] };
+/**
+ * `partitionTypes`: the wall types the partition type sheet lists (read by AI), to describe and check wall types.
+ * `symbolTypes`: the symbols the drawings' legends define (lib/plan-symbols), which the levels' `symbols` are copies of.
+ */
+/** `facade`: the outside walls' materials read from the exterior elevations (lib/facade-materials), kept through rebuilds. */
+export type SchematicModel = { levels: SchematicLevel[]; warnings: string[]; builtAt: string; partitionTypes?: PartitionType[]; partitionSheet?: string; floorFinishes?: FloorFinishNote[]; floorDetails?: FloorAssemblyDetail[]; symbolTypes?: SymbolType[]; facade?: FacadeReading };
 
 /** The sheet that schedules the partition (wall) types, by its title; null when the set has none. */
 export function partitionTypeSheet<T extends Pick<RegisterRow, "title" | "discipline">>(register: T[]): T | null {
@@ -315,7 +323,7 @@ type Frame = { widthFeet: number; heightFeet: number };
  * taken from the building area they are kept but flagged.
  */
 /** Page points per foot in a level's frame, and the plan's area on the sheet around the read outline. */
-function planArea(page: { widthPt: number; heightPt: number }, frame: Frame, outline: Point[]) {
+export function planArea(page: { widthPt: number; heightPt: number }, frame: Frame, outline: Point[]) {
   const pointsPerFoot = page.widthPt / frame.widthFeet;
   let box: [number, number, number, number] | undefined;
   if (outline.length >= 3) {
@@ -629,7 +637,7 @@ export function editPartition(model: SchematicModel, levelId: string, index: num
 export function editColumn(model: SchematicModel, levelId: string, index: number, excluded: boolean): SchematicModel {
   return editLevel(model, levelId, l => {
     if (!l.columns?.[index]) throw new Error("That column is no longer in the model.");
-    return { ...l, columns: l.columns.map((c, i) => i === index ? { ...c, excluded } : c) };
+    return { ...l, columns: l.columns.map((c, i) => i === index ? { ...c, excluded, outsidePlan: undefined } : c) };
   });
 }
 
@@ -637,7 +645,7 @@ export function editColumn(model: SchematicModel, levelId: string, index: number
 export function editStair(model: SchematicModel, levelId: string, index: number, excluded: boolean): SchematicModel {
   return editLevel(model, levelId, l => {
     if (!l.stairs?.[index]) throw new Error("That stair is no longer in the model.");
-    return { ...l, stairs: l.stairs.map((s, i) => i === index ? { ...s, excluded } : s) };
+    return { ...l, stairs: l.stairs.map((s, i) => i === index ? { ...s, excluded, outsidePlan: undefined } : s) };
   });
 }
 
@@ -674,6 +682,12 @@ export function longestWallOfType(level: SchematicLevel, type: string): number {
 }
 
 /** The partition types read again from their sheet (now with each type's layers), in place of those read at build. Walls keep their types. */
+/** The facade read from the exterior elevations, put on the model (or taken off with null). */
+export function setFacade(model: SchematicModel, facade: FacadeReading | null): SchematicModel {
+  const { facade: _old, ...rest } = model;
+  return facade ? { ...rest, facade } : rest;
+}
+
 export function setPartitionTypes(model: SchematicModel, partitionTypes: PartitionType[], partitionSheet: string): SchematicModel {
   if (!partitionTypes.length) throw new Error(`No wall types were read on ${partitionSheet}.`);
   return { ...model, partitionTypes, partitionSheet };

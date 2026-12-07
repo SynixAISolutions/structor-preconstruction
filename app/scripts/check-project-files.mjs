@@ -288,6 +288,85 @@ assert.equal(updated.id, sampleProjectRecords[0].id);
   assert.equal(await stuck, "late page", "A stuck page that finishes late still reaches its caller");
   assert.deepEqual(T.pageTurns(), { busy: 0, waiting: 0 }, "A late page doesn't give its turn up twice");
   T.setStuckAfter(T.STUCK_AFTER_MS);
+
+  // The tab counts as drawing while any page is drawn or waits, a stuck page that gave its turn up included (lib/pdf-keeper
+  // closes no document under it).
+  assert.equal(T.drawingPages(), false, "Nothing drawn, nothing waiting");
+  T.setStuckAfter(20);
+  let finish;
+  const slow = T.pageTurn(() => new Promise(resolve => { finish = resolve; }), true);
+  const queued = T.pageTurn(async () => "queued", true);
+  assert.equal(T.drawingPages(), true, "A page drawing and one waiting");
+  await queued;
+  assert.deepEqual([T.pageTurns().busy, T.drawingPages()], [0, true], "A stuck page gave its turn up but is still drawing");
+  finish("done");
+  await slow;
+  assert.equal(T.drawingPages(), false, "Once it ends, the tab is idle");
+  T.setStuckAfter(T.STUCK_AFTER_MS);
+
+  // On a small computer a page someone opens shares the readers' turn, ahead of the readers' waiting pages (4 Dec): never two
+  // pages drawn at once.
+  T.setSharedTurn(true);
+  let now = 0, top = 0;
+  const seen = [];
+  const one = name => async () => { now++; top = Math.max(top, now); await new Promise(r => setTimeout(r, 3)); now--; seen.push(name); };
+  const shared = [T.pageTurn(one("reader 1"), true), T.pageTurn(one("reader 2"), true), T.pageTurn(one("reader 3"), true), T.pageTurn(one("viewer A")), T.pageTurn(one("viewer B")), T.pageTurn(one("reader 4"), true)];
+  assert.deepEqual(T.pageTurns(), { busy: 1, waiting: 5 }, "One page drawn in the whole tab");
+  await Promise.all(shared);
+  assert.equal(top, 1, "Never two pages drawn at once on a small computer");
+  assert.deepEqual(seen, ["reader 1", "viewer A", "viewer B", "reader 2", "reader 3", "reader 4"], "Pages someone opened go next, in order, ahead of the readers' waiting pages");
+  assert.deepEqual(T.pageTurns(), { busy: 0, waiting: 0 });
+  T.setSharedTurn(false);
+}
+
+// A smaller computer gets fewer OCR workers (lib/device-memory, lib/sheet-ocr ocrWorkersFor; Rawad's tab ran out of memory
+// extracting scopes, 4 Dec): the memory the browser reports sets the tier, one forced in the browser wins.
+{
+  const D = await import("../lib/device-memory.ts");
+  assert.deepEqual([0.5, 4, 8, 16, 32, 64].map(D.tierFor), ["small", "small", "small", "medium", "large", "large"], "8 GB or less is small, 16 medium, more large");
+  assert.deepEqual([undefined, null, Number.NaN, 0].map(D.tierFor), ["medium", "medium", "medium", "medium"], "A browser that reports nothing counts as medium");
+  const { ocrWorkersFor } = await import("../lib/sheet-ocr.ts");
+  assert.deepEqual([["small", 18], ["small", 4], ["medium", 18], ["medium", 4], ["large", 18], ["large", 8], ["large", 2], ["large", undefined]].map(([tier, cores]) => ocrWorkersFor(tier, cores)),
+    [1, 1, 2, 1, 4, 2, 1, 1], "Small: one worker; medium: at most two; large: one per three cores, at most four, as before");
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "navigator"), store = new Map();
+  const browser = (gb) => Object.defineProperty(globalThis, "navigator", { configurable: true, value: { deviceMemory: gb, hardwareConcurrency: 12 } });
+  globalThis.localStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) };
+  browser(32); assert.equal(D.memoryTier(), "large");
+  browser(8); assert.equal(D.memoryTier(), "small");
+  store.set(D.MEMORY_TIER_KEY, "small"); browser(32); assert.equal(D.memoryTier(), "small", "A tier forced in the browser wins, to try a small computer's readings on a big one");
+  store.set(D.MEMORY_TIER_KEY, "huge"); assert.equal(D.memoryTier(), "large", "An unknown forced tier is ignored");
+  if (saved) Object.defineProperty(globalThis, "navigator", saved); else delete globalThis.navigator;
+  delete globalThis.localStorage;
+}
+
+// Stored PDFs are closed once the tab stops using them (lib/pdf-keeper): pdf.js keeps a buffer as long as the file for every
+// open document, and every drawing volume, specification and RFP used to stay open until the tab closed (4 Dec).
+{
+  const { documentKeeper } = await import("../lib/pdf-keeper.ts");
+  let clock = 0, busy = false, opens = 0, closed = [];
+  const keeper = documentKeeper({ idleMs: 100, busy: () => busy, now: () => clock });
+  const open = id => async () => { opens++; return { id, destroy: async () => { closed.push(id); } }; };
+  const a1 = await keeper.use("vol1", open("vol1")), a2 = await keeper.use("vol1", open("vol1"));
+  assert.equal(a1, a2, "One open document per file, shared");
+  await keeper.use("rfp", open("rfp"));
+  assert.equal(opens, 2);
+  clock = 60; await keeper.use("vol1", open("vol1"));
+  clock = 120;
+  assert.deepEqual(keeper.sweep(), ["rfp"], "Only the document idle for the whole time is closed");
+  await new Promise(r => setTimeout(r, 0));
+  assert.deepEqual([closed, keeper.open()], [["rfp"], ["vol1"]], "Closing ends its pdf.js document");
+  clock = 500; busy = true;
+  assert.deepEqual(keeper.sweep(), [], "Nothing is closed while a page is being drawn or waits for its turn");
+  busy = false;
+  assert.deepEqual(keeper.sweep(), ["vol1"], "Once the tab stops drawing, the idle document closes");
+  const again = await keeper.use("vol1", open("vol1"));
+  assert.notEqual(again, a1, "The next page asked of a closed document opens it again");
+  assert.equal(opens, 3);
+  let fail = true;
+  const flaky = () => async () => { opens++; if (fail) { fail = false; throw new Error("offline"); } return { destroy: async () => {} }; };
+  assert.equal(await keeper.use("spec", flaky()).catch(e => e.message), "offline");
+  await new Promise(r => setTimeout(r, 0));
+  assert.ok(await keeper.use("spec", flaky()), "A document that failed to open is tried again on the next page asked of it");
 }
 
 // A byte range the server failed to send is asked for again (lib/range-fetch): one 502 left a page, and with it the whole

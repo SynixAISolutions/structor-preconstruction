@@ -79,6 +79,39 @@ export async function eachPageInRuns<D>(open: (reader: number) => { promise: Pro
   }));
 }
 
+/**
+ * Whether an error is the browser running out of memory for a buffer (4 Dec, Marcel's Whittier upload: "Array buffer
+ * allocation failed", on a 128 MB volume and a 26 MB manual, right after the 228 MB volume was read). Freed buffers
+ * linger until the garbage collector runs, so the same step usually works after a pause.
+ */
+export const isMemoryError = (error: unknown): boolean => {
+  const text = error instanceof Error ? `${error.name} ${error.message}` : String(error ?? "");
+  return /allocation failed|out of memory|ERR_OUT_OF_MEMORY|Cannot allocate|Invalid typed array length|Array buffer/i.test(text);
+};
+
+/** Why a file wasn't stored, as the upload notice says it: what to do, when the tab ran out of memory. */
+export const uploadFailure = (error: unknown): string => isMemoryError(error)
+  ? "This browser tab ran out of memory. Close other tabs and programs, reload the page and upload it again."
+  : error instanceof Error ? error.message : "The upload failed.";
+
+/** How long to let freed buffers go before trying again, by attempt (1, 2…): 20 s, then 40 s. */
+export const MEMORY_RETRY_MS = [20_000, 40_000];
+
+/**
+ * Runs `step`, and again after a pause (MEMORY_RETRY_MS) while it fails for want of memory, passing the attempt (0 first).
+ * Any other failure, or the last memory failure, is thrown as it was.
+ */
+export async function retryOnMemory<T>(step: (attempt: number) => Promise<T>, wait: (ms: number) => Promise<void> = ms => new Promise(r => setTimeout(r, ms))): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try { return await step(attempt); }
+    catch (error) {
+      if (!isMemoryError(error) || attempt >= MEMORY_RETRY_MS.length) throw error;
+      console.warn(`Out of memory, trying again in ${MEMORY_RETRY_MS[attempt] / 1000} s`, error);
+      await wait(MEMORY_RETRY_MS[attempt]);
+    }
+  }
+}
+
 /** Gives a canvas's pixels back at once: a 2,200 px sheet is about 13 MB, and a run renders hundreds of them. */
 export function freeCanvas(canvas: { width: number; height: number }): void {
   canvas.width = 0;

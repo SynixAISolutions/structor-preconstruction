@@ -1,0 +1,238 @@
+// Drawing a stored PDF's pages, reading their word positions and reading scanned sheets by OCR, on the server (6 Dec).
+// The AI scope run did all three in the browser: pdf.js held a block of memory as long as each open PDF, a dense sheet
+// took over 1 GB to draw, and every OCR worker grew to about 140 MB. Marcel's and Rawad's tabs ran out of memory in it
+// (4 Dec), however the work was spread. Here the same drawing (pdf.js, print intent, as lib/pdf-paint), the same JPEGs
+// (quality 0.82) and the same OCR (Tesseract, English, sparse text, as lib/sheet-ocr) give the browser only what it used
+// to make of them: data URLs, word boxes, OCR words. Called by app/api/project-files/page.
+//
+// Server only.
+
+import { tmpdir } from "node:os";
+import { createCanvas, type Canvas } from "@napi-rs/canvas";
+import { ocrWorkerLibraries } from "./ocr-worker-libraries";
+import { openServerPdf, type ReadRange } from "./server-pdfjs";
+import { pageTextBoxes, type OcrTile, type TextBox } from "./text-anchor";
+
+type Box = [number, number, number, number];
+type Opened = Awaited<ReturnType<typeof openServerPdf>>;
+type Page = Awaited<ReturnType<Opened["pdf"]["getPage"]>>;
+
+/** A stored PDF: `key` names it (its stored address), `read` fetches its bytes. */
+export type PdfSource = { key: string; size: number; read: ReadRange };
+
+/** Documents kept open between requests, and for how long once idle: a run asks for many pages of the same set. */
+const KEEP_OPEN = 2;
+const IDLE_MS = 60_000;
+const open = new Map<string, { opening: Promise<Opened>; users: number; used: number }>();
+let sweeper: ReturnType<typeof setTimeout> | null = null;
+
+function closeIdle(force = false) {
+  const idle = [...open].filter(([, o]) => !o.users).sort((a, b) => a[1].used - b[1].used);
+  let over = open.size - KEEP_OPEN;
+  for (const [key, o] of idle) {
+    if (force || over-- > 0 || Date.now() - o.used >= IDLE_MS) { open.delete(key); void o.opening.then(d => d.destroy(), () => {}); }
+  }
+  if (sweeper) clearTimeout(sweeper);
+  sweeper = open.size ? setTimeout(() => closeIdle(), IDLE_MS) : null;
+  sweeper?.unref?.();
+}
+
+async function withPage<T>(source: PdfSource, n: number, use: (page: Page, guard: Opened["guard"]) => Promise<T>): Promise<T> {
+  let entry = open.get(source.key);
+  if (!entry) {
+    entry = { opening: openServerPdf(source.size, source.read), users: 0, used: Date.now() };
+    open.set(source.key, entry);
+    entry.opening.catch(() => { if (open.get(source.key) === entry) open.delete(source.key); });
+  }
+  entry.users++;
+  try {
+    const { pdf, guard } = await entry.opening;
+    if (!Number.isInteger(n) || n < 1 || n > pdf.numPages) throw new Error(`The file has no page ${n}.`);
+    const page = await guard(pdf.getPage(n));
+    try { return await use(page, guard); }
+    catch (error) {
+      // A page that stalled may leave pdf.js busy with it: the document is closed so the next page starts clean.
+      if (error instanceof SlowPage && open.get(source.key) === entry) { open.delete(source.key); void entry.opening.then(d => d.destroy(), () => {}); }
+      throw error;
+    }
+    finally { page.cleanup(); }
+  } finally {
+    entry.users--; entry.used = Date.now();
+    closeIdle();
+  }
+}
+
+/** Drawing and OCR one at a time in this server: each can take a gigabyte for a dense sheet. */
+let turn: Promise<unknown> = Promise.resolve();
+function inTurn<T>(job: () => Promise<T>): Promise<T> {
+  const run = turn.then(job, job).finally(giveBack);
+  turn = run.catch(() => {});
+  return run;
+}
+
+/**
+ * The server's memory, in bytes, above which a finished job lets go of what pdf.js keeps: its fonts and images (cleanup), and
+ * past FREE_ALL_BYTES the open documents too, each holding a block as long as its file (6 Dec on Vercel: a run's drawing
+ * reached the function's 2 GB and was killed). Measured locally on Whittier Vol 1: the five Drywall sheets drawn in a row
+ * grew to 1.2 GB with the set kept open.
+ */
+export const CLEANUP_BYTES = 700 * 1024 * 1024, FREE_ALL_BYTES = 1100 * 1024 * 1024;
+async function giveBack() {
+  const used = process.memoryUsage().rss;
+  if (used < CLEANUP_BYTES) return;
+  if (used >= FREE_ALL_BYTES) { closeIdle(true); return; }
+  for (const [, o] of open) if (!o.users) await o.opening.then(d => d.pdf.cleanup(), () => {});
+}
+
+/** A page's size in points, as drawn (turned sheets turned). */
+export const pageSize = (source: PdfSource, n: number) =>
+  withPage(source, n, async page => { const v = page.getViewport({ scale: 1 }); return { width: v.width, height: v.height }; });
+
+/** Every piece of a page's text with its box (lib/text-anchor pageTextBoxes), and the page's size. */
+export const pageWords = (source: PdfSource, n: number): Promise<{ boxes: TextBox[]; width: number; height: number }> =>
+  inTurn(() => withPage(source, n, async (page, guard) => {
+    const view = page.getViewport({ scale: 1 });
+    return { boxes: pageTextBoxes((await guard(page.getTextContent())).items as Parameters<typeof pageTextBoxes>[0], view), width: view.width, height: view.height };
+  }));
+
+/**
+ * Longest a page may take to be read into drawing steps, and to be painted from them. Whittier's A-506 (finish schedules)
+ * drew in 4 s on a PC but never finished on Vercel (6 Dec): a stalled page now fails with where it stalled, the browser
+ * draws it instead (lib/project-files-client askPageServer), and the server stops waiting for it.
+ */
+export const READ_STEPS_MS = 60_000, PAINT_MS = 60_000;
+
+/** A page that took too long on the server: the browser draws it instead of asking again. */
+export class SlowPage extends Error {}
+
+function limit<T>(work: Promise<T>, ms: number, message: string, onLate: () => void): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => { onLate(); reject(new SlowPage(message)); }, ms); })]).finally(() => clearTimeout(timer));
+}
+
+async function paint(page: Page, guard: Opened["guard"], width: number, height: number, viewport: ReturnType<Page["getViewport"]>): Promise<Canvas> {
+  const started = Date.now();
+  // The page's drawing steps first, on their own, so a page that stalls says whether reading or painting stalled.
+  const steps = await limit(guard(page.getOperatorList({ intent: "print" })), READ_STEPS_MS, `reading its drawing steps took over ${READ_STEPS_MS / 1000} s`, () => {});
+  const read = Date.now() - started;
+  const canvas = createCanvas(Math.max(1, width), Math.max(1, height));
+  // The print intent, as the browser drew (lib/pdf-paint).
+  const task = page.render({ canvas: canvas as unknown as HTMLCanvasElement, canvasContext: canvas.getContext("2d") as unknown as CanvasRenderingContext2D, viewport, intent: "print" });
+  await limit(guard(task.promise), PAINT_MS, `painting its ${steps.fnArray.length} drawing steps (read in ${(read / 1000).toFixed(1)} s) took over ${PAINT_MS / 1000} s`, () => task.cancel());
+  console.log(`page ${page.pageNumber}: ${steps.fnArray.length} steps read in ${(read / 1000).toFixed(1)} s, painted at ${width}x${height} in ${((Date.now() - started - read) / 1000).toFixed(1)} s`);
+  return canvas;
+}
+
+const jpeg = (canvas: Canvas) => canvas.encode("jpeg", 82);
+const dataUrl = (bytes: Buffer) => `data:image/jpeg;base64,${bytes.toString("base64")}`;
+
+/**
+ * One part of a page, `box` = [x, y, width, height] in 0–1 page fractions, as a JPEG data URL with longest side `size`
+ * (lib/project-files-client renderStoredRegion), or drawn at the scale that gives the whole page longest side `pageSize`.
+ */
+export const renderRegion = (source: PdfSource, n: number, box: Box, size: { size?: number; pageSize?: number }): Promise<{ image: string; aspect: number }> =>
+  inTurn(() => withPage(source, n, async (page, guard) => {
+    const original = page.getViewport({ scale: 1 });
+    const [x, y, w, h] = box;
+    const scale = size.pageSize ? size.pageSize / Math.max(original.width, original.height) : size.size! / Math.max(w * original.width, h * original.height);
+    const viewport = page.getViewport({ scale, offsetX: -x * original.width * scale, offsetY: -y * original.height * scale });
+    const canvas = await paint(page, guard, Math.ceil(w * original.width * scale), Math.ceil(h * original.height * scale), viewport);
+    try { return { image: dataUrl(await jpeg(canvas)), aspect: original.width / original.height }; }
+    finally { canvas.width = canvas.height = 0; }
+  }));
+
+type Part = { jpeg: Buffer; width: number; height: number; box: Box };
+
+/**
+ * Several parts of one row of a page drawn as one strip and cut apart (lib/project-files-client renderStoredRow, the same
+ * pixel grid: each part's box is given back as drawn, so OCR's word positions land where the words are printed).
+ */
+async function drawRow(page: Page, guard: Opened["guard"], boxes: Box[], size: number): Promise<Part[]> {
+  const { width: W, height: H } = page.getViewport({ scale: 1 });
+  const [, y, w0, h] = boxes[0];
+  const scale = size / Math.max(w0 * W, h * H);
+  const x0 = Math.min(...boxes.map(b => b[0])), x1 = Math.max(...boxes.map(b => b[0] + b[2]));
+  const strip = await paint(page, guard, Math.ceil((x1 - x0) * W * scale), Math.ceil(h * H * scale), page.getViewport({ scale, offsetX: -x0 * W * scale, offsetY: -y * H * scale }));
+  try {
+    const parts: Part[] = [];
+    for (const [x, , w] of boxes) {
+      const left = Math.round((x - x0) * W * scale), width = Math.max(1, Math.min(Math.ceil(w * W * scale), strip.width - left)), height = strip.height;
+      const part = createCanvas(width, height);
+      part.getContext("2d").drawImage(strip, left, 0, width, height, 0, 0, width, height);
+      parts.push({ jpeg: await jpeg(part), width, height, box: [x0 + left / (W * scale), y, width / (W * scale), height / (H * scale)] });
+      part.width = part.height = 0;
+    }
+    return parts;
+  } finally { strip.width = strip.height = 0; }
+}
+
+/** The parts of a row as JPEG data URLs (lib/project-files-client RowPart). */
+export const renderRow = (source: PdfSource, n: number, boxes: Box[], size: number) =>
+  inTurn(() => withPage(source, n, async (page, guard) =>
+    (await drawRow(page, guard, boxes, size)).map(p => ({ image: dataUrl(p.jpeg), width: p.width, height: p.height, box: p.box }))));
+
+type OcrWorker = Awaited<ReturnType<typeof import("tesseract.js")["createWorker"]>>;
+let ocr: Promise<OcrWorker> | null = null;
+let ocrIdle: ReturnType<typeof setTimeout> | null = null;
+/** How long the OCR engine may take to start (its English model fetched once per server), and to read one tile. */
+const OCR_START_MS = 60_000, OCR_TILE_MS = 90_000;
+function within<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); })]).finally(() => clearTimeout(timer));
+}
+/** The OCR worker ends once unused this long, giving back the 100 MB or more it grows to. */
+const OCR_IDLE_MS = 30_000;
+
+function ocrWorker(): Promise<OcrWorker> {
+  if (ocrIdle) { clearTimeout(ocrIdle); ocrIdle = null; }
+  ocr ??= (async () => {
+    // Never true: names the worker thread's libraries for the build (lib/ocr-worker-libraries).
+    if (process.env.STRUCTOR_OCR_LIBRARIES === "load") await ocrWorkerLibraries();
+    const { createWorker, PSM } = await import("tesseract.js");
+    // The English model the browser used (jsDelivr's 4.0.0_best_int), kept in the server's temporary folder once fetched.
+    // A worker thread that can't start never answers (6 Dec on Vercel: a library left out of the build, and the request
+    // waited until it timed out at 5 minutes), so its start is given a minute.
+    const made = await within(createWorker("eng", undefined, { cachePath: tmpdir() }), OCR_START_MS, "The OCR engine didn't start on the server.");
+    await made.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT, debug_file: "/dev/null" });
+    return made;
+  })();
+  ocr.catch(() => { ocr = null; });
+  return ocr;
+}
+function restOcr() {
+  if (ocrIdle) clearTimeout(ocrIdle);
+  ocrIdle = setTimeout(() => { const ending = ocr; ocr = null; ocrIdle = null; void ending?.then(w => w.terminate(), () => {}); }, OCR_IDLE_MS);
+  ocrIdle.unref?.();
+}
+
+/**
+ * The words in each part of a row of a page, read by OCR (lib/sheet-ocr): the row drawn as one strip at `size`, cut into
+ * the parts, each read as the JPEG the browser read, Tesseract's words with their confidence and box in the part's pixels.
+ */
+export const ocrRow = (source: PdfSource, n: number, boxes: Box[], size: number): Promise<OcrTile[]> =>
+  inTurn(async () => {
+    try {
+      const parts = await withPage(source, n, (page, guard) => drawRow(page, guard, boxes, size));
+      const worker = await ocrWorker();
+      const tiles: OcrTile[] = [];
+      for (const part of parts) {
+        const { data } = await within(worker.recognize(part.jpeg, {}, { blocks: true }), OCR_TILE_MS, "OCR took too long on a tile.").catch(error => {
+          // A worker that stopped answering is ended, so the next request starts a fresh one.
+          if (ocr) { const ending = ocr; ocr = null; void ending.then(w => w.terminate(), () => {}); }
+          throw error;
+        });
+        const words = (data.blocks ?? []).flatMap(b => b.paragraphs.flatMap(p => p.lines.flatMap(l => l.words)));
+        const [x, y, width, height] = part.box;
+        tiles.push({ box: { x, y, width, height }, width: part.width, height: part.height, words: words.map(word => ({ text: word.text, confidence: word.confidence, bbox: word.bbox })) });
+      }
+      return tiles;
+    } finally { restOcr(); }
+  });
+
+/** Closes every open document and the OCR worker (the checks, so Node can exit). */
+export async function closeServerPages(): Promise<void> {
+  closeIdle(true);
+  if (ocrIdle) clearTimeout(ocrIdle);
+  const ending = ocr; ocr = null; ocrIdle = null;
+  await ending?.then(w => w.terminate(), () => {});
+}

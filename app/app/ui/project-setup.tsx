@@ -26,7 +26,20 @@ export function SetupCheckStatus({ checking, error, onRetry }: { checking: boole
   return checking ? <p role="status" className="setup-honesty-note">Checking documents… Reading the drawing index, manual contents and referenced reports.</p> : null;
 }
 
-function SetupUpload({ projectId, category, documents, notify, onDrawingsUploaded }: { projectId: string; category: string; documents: StoredDocument[]; notify: (text: string) => void; onDrawingsUploaded: (id: string) => void }) {
+/**
+ * The checklist's drawing-set upload as one button, for the project home's "Your next moves" (portal review, Fix 1): it
+ * opens the same PDF picker, stores the set, and asks for the same sheet-number check afterwards.
+ */
+export function DrawingSetUpload({ projectId, notify }: { projectId: string; notify: (text: string) => void }) {
+  const { documents } = useProjectDocuments();
+  const [checkIds, setCheckIds] = useState<string[]>([]);
+  return <>
+    <SetupUpload projectId={projectId} category="Drawings" documents={documents} notify={notify} onDrawingsUploaded={id => setCheckIds([id])} label="Upload drawing set" primary/>
+    {!!checkIds.length && <Modal title="Upload check" subtitle="Your drawings are saved. Review the sheet numbers before continuing." wide onClose={() => setCheckIds([])}><UploadCheck documents={documents} ids={checkIds} onDone={() => setCheckIds([])}/></Modal>}
+  </>;
+}
+
+function SetupUpload({ projectId, category, documents, notify, onDrawingsUploaded, label = "Upload PDF", primary = false }: { projectId: string; category: string; documents: StoredDocument[]; notify: (text: string) => void; onDrawingsUploaded: (id: string) => void; label?: string; primary?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   const [progress, setProgress] = useState<UploadProgress | null>(null), [error, setError] = useState("");
   async function upload(file: File) {
@@ -37,7 +50,7 @@ function SetupUpload({ projectId, category, documents, notify, onDrawingsUploade
     catch (error) { setError(error instanceof Error ? error.message : "The file could not be stored. Try again."); }
     finally { setProgress(null); if (input.current) input.current.value = ""; }
   }
-  return <div className="setup-upload"><input ref={input} aria-label={`Upload ${category} PDF`} type="file" accept="application/pdf,.pdf" hidden disabled={!!progress} onChange={e => { const file = e.target.files?.[0]; if (file) void upload(file); }}/><Button disabled={!!progress} onClick={() => input.current?.click()}><FileUp size={14}/>{progress ? "Processing…" : "Upload PDF"}</Button>{progress && <span role="status">{progress.stage === "uploading" ? "Uploading" : progress.stage === "title-blocks" ? "Reading title blocks" : progress.stage === "saving" ? "Saving" : "Reading pages"} · {progress.done} / {progress.total}</span>}{error && <p role="alert" className="setup-error">{error}</p>}</div>;
+  return <div className="setup-upload"><input ref={input} aria-label={`Upload ${category} PDF`} type="file" accept="application/pdf,.pdf" hidden disabled={!!progress} onChange={e => { const file = e.target.files?.[0]; if (file) void upload(file); }}/><Button variant={primary ? "primary" : undefined} disabled={!!progress} onClick={() => input.current?.click()}><FileUp size={14}/>{progress ? "Processing…" : label}</Button>{progress && <span role="status">{progress.stage === "uploading" ? "Uploading" : progress.stage === "title-blocks" ? "Reading title blocks" : progress.stage === "saving" ? "Saving" : "Reading pages"} · {progress.done} / {progress.total}</span>}{error && <p role="alert" className="setup-error">{error}</p>}</div>;
 }
 
 type SetupRow = {

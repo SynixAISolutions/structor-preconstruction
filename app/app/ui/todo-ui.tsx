@@ -15,6 +15,7 @@ import { ProgressRing, TradeProgress } from "./project-health";
 import { SetupChecklist } from "./project-setup";
 import { DoneTaskCard, TodoTaskCard } from "./todo-cards";
 import { CountUp } from "./count-up";
+import { CHECKLIST_ANCHOR } from "./main-ui";
 import "./todo-ui.css";
 
 export function TodoSteps({ summary, filter, navigate }: { summary: TodoSummary; filter: string; navigate: ViewProps["navigate"] }) {
@@ -35,8 +36,9 @@ function StepRow({ step, number, expanded, onToggle, children }: { step: TodoSte
     <button className="todo-row-head" aria-expanded={expanded} aria-controls={id} onClick={onToggle}>
       <span className="todo-step-number">{number}</span>
       <span className="todo-row-title"><strong>{step.label}</strong><small>{step.measure}</small></span>
-      <span className="todo-row-progress"><span className="todo-row-bar" aria-hidden><i style={{ width: `${step.percent ?? 0}%` }}/></span><b>{step.percent === null ? "—" : `${step.percent}%`}</b></span>
-      <span className="todo-row-counts">{step.todo > 0 && <Badge tone="orange">{step.todo} to do</Badge>}{step.waiting > 0 && <Badge tone="blue">{step.waiting} waiting</Badge>}{!step.tasks.length && <Badge tone="green">Clear</Badge>}</span>
+      {/* A step waiting on trade setup has no bar to show (Fix 7); the space stays so the rows line up. */}
+      <span className="todo-row-progress" style={step.needsTrades ? { visibility: "hidden" } : undefined} aria-hidden={step.needsTrades || undefined}><span className="todo-row-bar" aria-hidden><i style={{ width: `${step.percent ?? 0}%` }}/></span><b>{step.percent === null ? "—" : `${step.percent}%`}</b></span>
+      <span className="todo-row-counts">{step.todo > 0 && <Badge tone="orange">{step.todo} to do</Badge>}{step.waiting > 0 && <Badge tone="blue">{step.waiting} waiting</Badge>}{step.needsTrades ? <Badge tone="amber">Trade setup needed</Badge> : !step.tasks.length && <Badge tone="green">Clear</Badge>}</span>
       <ChevronDown size={16} className="todo-row-chevron" aria-hidden/>
     </button>
     {expanded && <div className="todo-row-body" id={id}>{children}</div>}
@@ -73,7 +75,8 @@ export function TurnoverView({ notify, navigate, projectName, project, onSave }:
   }
   const shown = (step: TodoStep) => step.tasks.filter(t => filter === "All work" || t.status === (filter === "Waiting" ? "waiting" : "todo"));
 
-  return <div className="cm-view todo-workspace">
+  // The project home's "View checklist" lands on this page's heading (portal review, Fix 9).
+  return <div className="cm-view todo-workspace" id={CHECKLIST_ANCHOR}>
     <PageHeader eyebrow="STEP BY STEP" title={screenLabel("turnover")} description="Where every step stands. Open a step to see what is left; tasks move to Done as you complete them on their pages." actions={<><Button disabled={scanning || !summary.ready} onClick={() => void scan()}><RefreshCw size={16} className={scanning ? "todo-scanning" : ""}/>{scanning ? "Scanning…" : "Scan for task completion"}</Button><Button onClick={exportTodo}><Download size={16}/>Export to-do list</Button></>}/>
     <section className="todo-progress-banner health-workflow-card" aria-label="Project progress"><ProgressRing percent={summary.progress.percent} label="Workflow progress" detail={`${summary.progress.done} of ${summary.progress.total} milestones`} pending={!summary.ready}/><div><span className="health-eyebrow">{deliveryMethodLabel(project.deliveryMethod)} · {project.status} · {project.location}</span><h2>{project.name}</h2><p>{summary.progress.done} of {summary.progress.total} milestones complete · {project.squareFeet.toLocaleString()} SF</p><button onClick={() => navigate("information")}>Project information<ArrowRight size={14}/></button></div><div className="todo-progress-count"><strong><CountUp value={teamActions}/></strong><span>actions for your team</span></div></section>
     <div className="todo-status-summary"><div className="missing"><span>Missing files &amp; details</span><strong><CountUp value={summary.tasks.filter(t => t.flag?.tone === "red" && t.status !== "waiting").length}/></strong></div><div className="review"><span>Information to check</span><strong><CountUp value={summary.tasks.filter(t => t.flag?.tone === "yellow").length}/></strong></div><div className="waiting"><span>Waiting on others</span><strong><CountUp value={waiting}/></strong></div><div className="done"><span>Completed tasks</span><strong><CountUp value={history.done.length}/></strong></div></div>

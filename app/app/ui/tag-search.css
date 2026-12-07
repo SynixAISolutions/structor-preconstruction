@@ -1,0 +1,47 @@
+/* Wall, door and window tags (app/ui/tag-search.tsx): each code from the legends and schedules, the sheets it is on, the review. */
+.tags{min-width:0}
+.tags-status,.tags-meta{margin:0 0 12px;color:#7d8b91;font-size:11px;line-height:1.55}
+.tags-error{margin:0 0 12px;color:#ae6245;font-size:12px}
+.tags-warning{margin:0 0 12px;padding:10px 12px;border-radius:8px;background:#fff7ec;color:#9d7448;font-size:12px}
+.tags .ui-stats{margin:4px 0 14px}
+.tags-toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;border:1px solid #e1e6e2;border-bottom:0;border-radius:12px 12px 0 0;background:#fff}
+.tags-toolbar .ui-tabs small{color:#9aa5a9;font-size:10px;margin-left:3px}
+.tags-only{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:#60747d;cursor:pointer}
+.tags .ui-table-wrap{border:1px solid #e1e6e2;border-radius:0 0 12px 12px;background:#fff}
+.product-app .tags-table{min-width:760px}
+.product-app .tags-table th[scope=row]{text-align:left;font-weight:400;min-width:220px;max-width:380px;white-space:normal}
+.product-app .tags-table td,.product-app .tags-table th[scope=row]{vertical-align:top;height:auto;padding-top:12px;padding-bottom:12px}
+.tags-code{display:inline-flex;align-items:center;gap:5px;border:0;background:none;padding:0;cursor:pointer;color:#354d58;font:inherit}
+.tags-code:disabled{cursor:default;color:#8d999e}
+.tags-code strong{font-size:13px;font-variant-numeric:tabular-nums}
+.product-app .tags-table th[scope=row] small,.product-app .tags-table td small{display:block;margin-top:5px;font-size:10px;color:#8b99a4;line-height:1.5}
+.tags-defined{display:block;margin-top:5px;border:0;background:none;padding:0;color:#60869a;font-size:10px;cursor:pointer;text-align:left}
+.tags-sheets{display:flex;flex-wrap:wrap;gap:5px}
+.tags-sheets button{border:1px solid #d9e3e8;background:#f6f9fa;color:#4a6b7b;border-radius:6px;padding:3px 7px;font-size:10px;cursor:pointer;font-variant-numeric:tabular-nums}
+.tags-sheets button:hover{border-color:#e9703e;color:#c25a2e}
+.tags-sheets button.muted{color:#97a5ad;border-style:dashed}
+.tags-muted{color:#9aa5a9;font-size:11px}
+.tags-count{white-space:nowrap;font-variant-numeric:tabular-nums;color:#526c7d}
+.product-app .tags-table .tags-detail td{background:#f9faf8;padding:8px 14px 4px}
+.tags-sheet-hits{border:1px solid #e1e6e2;border-radius:10px;background:#fff;padding:10px 12px;margin:4px 0 10px}
+.tags-sheet-hits header{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.tags-open{display:inline-flex;align-items:center;gap:5px;border:0;background:none;padding:0;color:#c25a2e;font-weight:650;font-size:12px;cursor:pointer}
+.tags-title{color:#60747d;font-size:11px;flex:1;min-width:120px}
+.tags-actions{display:flex;flex-wrap:wrap;gap:6px}
+.tags-sheet-hits ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
+.tags-sheet-hits li{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:7px 9px;border-radius:7px;background:#f6f8f7;font-size:11px;color:#425866}
+.tags-sheet-hits li small{grid-column:1;color:#8b99a4;font-size:10px;line-height:1.5}
+.tags-sheet-hits li.tags-confirmed{background:#eef6f0}
+.tags-sheet-hits li.tags-rejected{background:#f8f1ee;color:#9a8a84}
+.tags-rejected .tags-hit{text-decoration:line-through}
+.tags-hit-actions{grid-column:2;grid-row:1/span 2;display:flex;align-items:center;gap:6px}
+.tags-hit-actions button{display:inline-flex;align-items:center;gap:4px;border:1px solid #d9e3e8;background:#fff;color:#4a6b7b;border-radius:6px;padding:3px 8px;font-size:10px;cursor:pointer}
+.tags-hit-actions button:hover{border-color:#e9703e}
+.tags-hit-actions em{font-style:normal;color:#7d8b91;font-size:10px}
+.tags-none{padding:16px 20px;color:#9aa5a9;font-size:11px}
+.tags-dropped{margin-top:12px;color:#7d8b91;font-size:11px}
+.tags-dropped summary{cursor:pointer}
+.tags-dropped ul{margin:6px 0 0 18px;padding:0;line-height:1.6}
+@media(max-width:700px){.tags .ui-stats{grid-template-columns:1fr 1fr}.tags-sheet-hits li{grid-template-columns:1fr}.tags-hit-actions{grid-column:1;grid-row:auto}}
+.tags-confirm-code{display:inline-flex;align-items:center;gap:4px;margin-top:4px;border:1px solid #d9e3e8;background:#fff;color:#4a6b7b;border-radius:6px;padding:3px 8px;font-size:10px;cursor:pointer}
+.tags-confirm-code:hover{border-color:#e9703e}

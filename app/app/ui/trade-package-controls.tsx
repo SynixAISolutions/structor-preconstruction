@@ -8,8 +8,11 @@ import { Button, Modal } from "./shared";
 type Fields = { id: string; name: string; code: string; owner: string; due: string; splitFrom: string };
 const empty: Fields = { id: "", name: "", code: "", owner: "", due: "", splitFrom: "" };
 
-/** Trade edits use the owning screen's procurement instance, so scope reviews cannot drift apart. */
-export function TradePackageControls({ state, run, combine, notify }: { state: Procurement; run: (action: (current: Procurement) => Procurement) => string | null; combine: (fromId: string, toId: string) => string | null; notify: (text: string) => void }) {
+/**
+ * Trade edits use the owning screen's procurement instance, so scope reviews cannot drift apart. `addOnly`: just the
+ * primary "Add trade package" button and its form (an empty Bid packages page, portal review Fix 2).
+ */
+export function TradePackageControls({ state, run, combine, notify, addOnly = false }: { state: Procurement; run: (action: (current: Procurement) => Procurement) => string | null; combine: (fromId: string, toId: string) => string | null; notify: (text: string) => void; addOnly?: boolean }) {
   const [open, setOpen] = useState(false), [fields, setFields] = useState<Fields | null>(null), [error, setError] = useState("");
   const [selected, setSelected] = useState<string[]>([]), [picked, setPicked] = useState<{ from: string; to: string } | null>(null), [removing, setRemoving] = useState<TradePackage | null>(null);
   function edit(pkg?: TradePackage, split = false) { setOpen(true); setError(""); setPicked(null); setRemoving(null); setSelected([]); setFields(pkg ? { id: split ? "" : pkg.id, name: split ? "" : pkg.name, code: pkg.code, owner: pkg.owner, due: pkg.due, splitFrom: split ? pkg.id : "" } : { ...empty }); }
@@ -23,7 +26,8 @@ export function TradePackageControls({ state, run, combine, notify }: { state: P
       return next;
     });
     setError(message ?? "");
-    if (!message) { setFields(null); notify(fields.splitFrom ? "Trade created and selected scope items moved. Review the changed bid forms." : fields.id ? "Trade package updated." : "Trade package added."); }
+    // From an empty Bid packages page the form closes on save, and the new package shows there.
+    if (!message) { setFields(null); if (addOnly) setOpen(false); notify(fields.splitFrom ? "Trade created and selected scope items moved. Review the changed bid forms." : fields.id ? "Trade package updated." : "Trade package added."); }
   }
   function combineTrades() {
     if (!picked) return;
@@ -32,7 +36,7 @@ export function TradePackageControls({ state, run, combine, notify }: { state: P
     setError(message ?? "");
     if (!message) { setPicked(null); notify("Trades combined: scope items, AI findings, sections, sheets and highlights moved. Review the destination bid form before publishing."); }
   }
-  return <><Button onClick={() => edit()}><Plus size={15}/>Add trade package</Button><Button onClick={() => { setOpen(true); setFields(null); setPicked(null); setRemoving(null); setError(""); }}>Manage trades</Button>
+  return <>{addOnly ? <Button variant="primary" onClick={() => edit()}><Plus size={15}/>Add trade package</Button> : <><Button onClick={() => edit()}><Plus size={15}/>Add trade package</Button><Button onClick={() => { setOpen(true); setFields(null); setPicked(null); setRemoving(null); setError(""); }}>Manage trades</Button></>}
     {open && <Modal title={fields ? fields.splitFrom ? "Split a trade package" : fields.id ? "Edit trade package" : "Add trade package" : "Manage trade packages"} subtitle="Trade packages determine which scopes each subcontractor prices. Published bid forms retain their issued snapshots." wide onClose={() => setOpen(false)}>
       {fields ? <form onSubmit={save}>
         {!fields.id && !fields.splitFrom && <label className="ui-field">Start from a standard trade<select defaultValue="" onChange={e => { const trade = STANDARD_TRADES.find(t => t.id === e.target.value); if (trade) setFields(f => f && ({ ...f, name: trade.name, code: trade.code })); }}><option value="">Custom trade</option>{STANDARD_TRADES.map(t => <option key={t.id} value={t.id}>{t.code} · {t.name}</option>)}</select></label>}

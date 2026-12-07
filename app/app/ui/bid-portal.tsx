@@ -8,6 +8,8 @@ import { displayDate, usd } from "../../lib/format";
 import { latestRevision, updateDraft, type Submission, type SubmissionIssue, type Submitter } from "../../lib/submissions";
 import { bytes, ProposalForm, ScopeResponseForm, submittedAt } from "./bid-form";
 import { Badge, Button, Empty, Modal, Panel, Tabs } from "./shared";
+import { SubcontractReview } from "./agreement-review";
+import type { ReviewTurn } from "../../lib/subcontract-review";
 import "./product.css";
 import "./bid-portal.css";
 
@@ -51,6 +53,8 @@ export function BidPortal() {
     if (!t) { setLoading(false); setFatal("This link isn't complete. Open the full link the estimator sent you."); return; }
     void loadBid(t).then(next => {
       setView(next); show(next.submission);
+      // Awarded (Marcel, 4 Dec): the page opens on their subcontract to review.
+      if (next.agreement) setTab("Subcontract");
       setPerson({ name: next.submission?.revisions.at(-1)?.submitter.name || next.company.contact, email: next.submission?.revisions.at(-1)?.submitter.email || next.company.email });
     }).catch(error => setFatal(error instanceof Error ? error.message : "Your bid could not be loaded. Please try again.")).finally(() => setLoading(false));
   }, [show]);
@@ -161,6 +165,15 @@ export function BidPortal() {
     setView(current => current ? { ...next!, submission: current.submission } : next!);
   }
 
+  /** Sends their comments back, or their agreement, on the subcontract. Returns the problem to show, or null. */
+  async function agreementAct(action: "agreement-return" | "agreement-agree", turn: Partial<ReviewTurn>): Promise<string | null> {
+    try {
+      await act({ action, ...turn });
+      setNotice(action === "agreement-agree" ? "You agreed to the subcontract. The general contractor's team is told; the final copy will be here once it is executed." : "Sent back to the general contractor's team. They are told it's their turn.");
+      return null;
+    } catch (error) { return error instanceof Error ? error.message : "That didn't go through. Please try again."; }
+  }
+
   if (loading) return <Shell><p role="status" className="bid-portal-note">Opening your invitation…</p></Shell>;
   if (fatal || !view) return <Shell><div className="bid-portal-stop" role="alert"><AlertTriangle size={22}/><div><h1>This invitation can&apos;t be opened</h1><p>{fatal}</p></div></div></Shell>;
 
@@ -173,7 +186,10 @@ export function BidPortal() {
   return <Shell company={view.company.name}>
     {notice && <div className={`bid-portal-notice ${/^(Review|Your changes|This bid changed)/.test(notice) ? "warning" : ""}`} role="status">{/^(Review|Your changes|This bid changed)/.test(notice) ? <AlertTriangle size={16}/> : <Check size={16}/>}<span>{notice}</span><button aria-label="Dismiss" onClick={() => setNotice("")}><X size={14}/></button></div>}
     <div className="sub-portal-hero"><div><Badge tone="blue">INVITATION TO BID</Badge><h1>{view.projectName}</h1><p>{view.package.name}{view.package.code ? ` · CSI ${view.package.code}` : ""}</p><div>{view.package.due && <span>Bid due {displayDate(view.package.due)}</span>}{view.package.owner && <span>Estimator: {view.package.owner}</span>}{view.form && <span>Bid form v{view.form.version}</span>}</div></div><aside><small>Your proposal</small><Badge tone={declined ? "red" : last ? "green" : "amber"}>{declined ? "Declined" : last ? `V${last.number} submitted` : "Not submitted"}</Badge><strong>{amount ? usd(amount) : "—"}</strong></aside></div>
-    <Tabs tabs={["Invitation", "Scope & bid", messagesTab]} value={tab.startsWith("Messages") ? messagesTab : tab} onChange={setTab}/>
+    <Tabs tabs={[...(view.agreement ? ["Subcontract"] : []), "Invitation", "Scope & bid", messagesTab]} value={tab.startsWith("Messages") ? messagesTab : tab} onChange={setTab}/>
+
+    {tab === "Subcontract" && view.agreement && <SubcontractReview view={view.agreement} author={person.name} onReturn={turn => agreementAct("agreement-return", turn)} onAgree={turn => agreementAct("agreement-agree", turn)}
+      authorField={<label className="ui-field">Your name<input required maxLength={120} autoComplete="name" value={person.name} onChange={event => setPerson({ ...person, name: event.target.value })}/></label>}/>}
 
     {tab === "Invitation" && <div className="sub-invitation-grid">
       <Panel title="What's being asked" subtitle={view.company.name}><div className="sub-overview">

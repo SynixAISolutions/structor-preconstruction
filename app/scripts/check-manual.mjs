@@ -46,7 +46,7 @@ const guideIds = new Set(ids);
 const unique = (values, message) => assert.equal(new Set(values).size, values.length, message);
 const nonempty = (value, message) => assert(typeof value === "string" && value.trim(), message);
 
-assert.equal(screens.length, 38, "Expected coverage of all 38 current app screens (AI memory, 23 Nov; Exhibits, 20 Nov; (RFP requirements, Contract comparison and Unit cost database joined, 4 Nov; Compliance, Assumptions & clarifications and Estimator workload, 17 Nov)");
+assert.equal(screens.length, 39, "Expected coverage of all 39 current app screens (Site render, 4 Dec; AI memory, 23 Nov; Exhibits, 20 Nov; (RFP requirements, Contract comparison and Unit cost database joined, 4 Nov; Compliance, Assumptions & clarifications and Estimator workload, 17 Nov)");
 unique(screens, "Screen ids must be unique");
 unique(ids, "Manual article ids must be unique");
 unique(manualGroups, "Manual group names must be unique");
@@ -73,7 +73,17 @@ const { SCREEN_GROUPS, DEFAULT_SCREEN, screenGroup, searchScreens } = load("lib/
 assert(screens.includes(DEFAULT_SCREEN), `DEFAULT_SCREEN ${DEFAULT_SCREEN} is not a screen`);
 unique(SCREEN_GROUPS.map(group => group.label), "Navigation group labels must be unique");
 assert.deepEqual(SCREEN_GROUPS.filter(group => group.scope === "project").map(group => group.label), ["PRECONSTRUCTION", "CONTRACTS & PROCUREMENT", "OPERATIONS"], "Project groups: Preconstruction, Contracts & procurement (Marcel's issues log, item 18), then Operations");
-assert.deepEqual(SCREEN_GROUPS.find(group => group.label === "CONTRACTS & PROCUREMENT").items.map(item => [item.id, item.label]), [["buyout", "Scope review & buyout"], ["contracts", "Contracts"], ["exhibits", "Exhibits"], ["drawings", "List of drawings"], ["specifications", "List of specifications"]], "Marcel, 18 Nov: scope review and buyout, Contracts, Exhibits, List of drawings and List of specifications under Contracts & procurement");
+assert.deepEqual(SCREEN_GROUPS.find(group => group.label === "CONTRACTS & PROCUREMENT").items.map(item => [item.id, item.label]), [["buyout", "Scope review & buyout"], ["contracts", "Contracts"], ["contract-compare", "Contract comparison"], ["exhibits", "Exhibits"], ["drawings", "List of drawings"], ["specifications", "List of specifications"]], "Marcel, 18 Nov: scope review and buyout, Contracts, Exhibits, List of drawings and List of specifications under Contracts & procurement; 4 Dec: Contract comparison under Contracts");
+// Marcel, 4 Dec (item 2): Contract comparison moved out of Preconstruction to a tab of Contracts. Its id still opens it.
+{
+  const { menuScreen, inMenu } = load("lib/screens.ts");
+  const compare = ALL_SCREENS.find(screen => screen.id === "contract-compare");
+  assert(!SCREEN_GROUPS.find(group => group.label === "PRECONSTRUCTION").items.some(item => item.id === "contract-compare"), "Contract comparison left Preconstruction");
+  assert.deepEqual([compare.parent, inMenu(compare), menuScreen("contract-compare"), menuScreen("contracts"), screenGroup("contract-compare").label], ["contracts", false, "contracts", "contracts", "CONTRACTS & PROCUREMENT"]);
+  assert.equal(resolveScreen("contract-compare"), "contract-compare", "Saved links still open it");
+  for (const words of ["contract comparison", "previous contract", "same client"]) assert(searchScreens(words).some(screen => screen.id === "contract-compare"), `Quick find still reaches it by "${words}"`);
+  assert(ALL_SCREENS.filter(screen => screen.parent).every(screen => ALL_SCREENS.some(p => p.id === screen.parent && !p.parent) && screenGroup(screen.id) === screenGroup(screen.parent)), "A tab sits in its parent's group, one level deep");
+}
 assert(searchScreens("contracts & exhibits").some(screen => screen.id === "contracts"), "Quick find still reaches Contracts by its former name");
 for (const group of SCREEN_GROUPS) {
   assert(["global", "project"].includes(group.scope), `${group.label}: unknown scope ${group.scope}`);
@@ -84,7 +94,7 @@ for (const group of SCREEN_GROUPS) {
 const { SUBCONTRACTOR_VIEW, PORTAL_PREVIEW_SCREEN } = load("lib/screens.ts");
 const precon = SCREEN_GROUPS.find(group => group.label === "PRECONSTRUCTION").items;
 assert.equal(precon[0].id, "turnover", "Preconstruction to-do opens the Preconstruction group");
-assert.deepEqual(precon.slice(-4).map(item => item.id), ["model", "model-mep", "model-structural", "model-exterior"], "The 3D model studio closes the Preconstruction group");
+assert.deepEqual(precon.slice(-5).map(item => item.id), ["model", "model-mep", "model-structural", "model-exterior", "model-site"], "The 3D model studio closes the Preconstruction group");
 const sectionIds = section => precon.filter(item => item.section === section).map(item => item.id);
 assert.deepEqual(sectionIds("Subcontractor outreach"), ["packages", "leveling", "compliance"], "Marcel, 24 Oct: outreach is one flow; 18 Nov: buyout, contracts and the lists moved to Contracts & procurement");
 const checksAt = precon.findIndex(item => item.id === "checks");
@@ -109,13 +119,15 @@ for (const [former, id] of [["prequalification", "prequalification"], ["Subcontr
     assert(!searchScreens("ratings", sample).length && !searchScreens("", sample).some(s => s.id === "ratings"), "Quick find doesn't offer Ratings");
     assert.equal(shownScreen("ratings", sample), "bidders", "A link to Ratings opens the Subcontractor directory");
   }
-  assert.deepEqual(offered(true).filter(id => id.startsWith("model")), ["model", "model-mep", "model-structural", "model-exterior"], "Project 1 keeps all four 3D pages");
-  assert.deepEqual(offered(false).filter(id => id.startsWith("model")), ["model"], "Another project's 3D model studio is its one generated model");
+  assert.deepEqual(offered(true).filter(id => id.startsWith("model")), ["model", "model-mep", "model-structural", "model-exterior", "model-site"], "Project 1 keeps all five 3D pages");
+  // Marcel, 4 Dec 2026: every project's Exterior model is its drawings' building with the facade, and Site render its map.
+  assert.deepEqual(offered(false).filter(id => id.startsWith("model")), ["model", "model-exterior", "model-site"], "Another project's 3D pages are its generated model, its exterior and its site");
+  assert.equal(shownScreen("model-exterior", false), "model-exterior");
   assert.equal(shownScreen("model-mep", false), "model");
   assert.equal(shownScreen("model-mep", true), "model-mep");
   assert(searchScreens("clash", true).some(s => s.id === "model-mep") && !searchScreens("clash", false).length, "Quick find follows the project");
   assert.equal(shownScreen("budget", false), "budget", "Every other screen is shown as it is");
-  assert.equal(offered(false).length, SCREEN_GROUPS.flatMap(group => group.items).length - 4);
+  assert.equal(offered(false).length, SCREEN_GROUPS.flatMap(group => group.items).length - 3);
 }
 // The manual follows the navigation: same group, and each title starts with the nav label.
 for (const screen of ALL_SCREENS) {

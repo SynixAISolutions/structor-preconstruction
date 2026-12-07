@@ -61,9 +61,9 @@ export const MAX_RESULTS = 500;
 export const MEMORY_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS memory_entries (
     id text PRIMARY KEY,
-    kind text NOT NULL CHECK (kind IN ('rule', 'example', 'decision', 'assignment')),
+    kind text NOT NULL CHECK (kind IN ('rule', 'example', 'decision', 'assignment', 'lesson')),
     status text NOT NULL CHECK (status IN ('proposed', 'approved', 'retired')),
-    origin text NOT NULL CHECK (origin IN ('estimator', 'correction', 'import')),
+    origin text NOT NULL CHECK (origin IN ('estimator', 'correction', 'import', 'review')),
     project_id text,
     trades text[] NOT NULL DEFAULT '{}',
     tags text NOT NULL DEFAULT '',
@@ -89,6 +89,17 @@ export const MEMORY_SCHEMA = [
     IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'memory_entries_kind_check' AND pg_get_constraintdef(oid) NOT LIKE '%assignment%') THEN
       ALTER TABLE memory_entries DROP CONSTRAINT memory_entries_kind_check;
       ALTER TABLE memory_entries ADD CONSTRAINT memory_entries_kind_check CHECK (kind IN ('rule', 'example', 'decision', 'assignment'));
+    END IF;
+  END $$`,
+  // 30 Nov: the AI's lessons from its runs (kind lesson, origin review) joined; a table made before then takes them too.
+  `DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'memory_entries_kind_check' AND pg_get_constraintdef(oid) NOT LIKE '%lesson%') THEN
+      ALTER TABLE memory_entries DROP CONSTRAINT memory_entries_kind_check;
+      ALTER TABLE memory_entries ADD CONSTRAINT memory_entries_kind_check CHECK (kind IN ('rule', 'example', 'decision', 'assignment', 'lesson'));
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'memory_entries_origin_check' AND pg_get_constraintdef(oid) NOT LIKE '%review%') THEN
+      ALTER TABLE memory_entries DROP CONSTRAINT memory_entries_origin_check;
+      ALTER TABLE memory_entries ADD CONSTRAINT memory_entries_origin_check CHECK (origin IN ('estimator', 'correction', 'import', 'review'));
     END IF;
   END $$`,
   `CREATE UNIQUE INDEX IF NOT EXISTS memory_entries_dedupe ON memory_entries (dedupe_key)`,
@@ -171,9 +182,9 @@ export function postgresMemory(db: Db): MemoryStore {
       let added = 0, seenAgain = 0;
       for (const raw of raws.slice(0, 200)) {
         let input: ReturnType<typeof cleanMemoryInput>;
-        try { input = cleanMemoryInput({ ...raw, origin: raw.origin === "import" ? "import" : "correction" }); } catch (error) { if (error instanceof MemoryRuleError) continue; throw error; }
+        try { input = cleanMemoryInput({ ...raw, origin: raw.origin === "import" || raw.origin === "review" ? raw.origin : "correction" }); } catch (error) { if (error instanceof MemoryRuleError) continue; throw error; }
         if (!input.events.length) continue;
-        if (await insert(input, by, "proposed")) { added++; continue; }
+        if (await insert(input, by, input.status === "approved" ? "added" : "proposed")) { added++; continue; }
         // Known already: count each new correction once; one sent again changes nothing.
         const now = new Date().toISOString();
         const bumped = await db.query(
@@ -194,10 +205,10 @@ export function postgresMemory(db: Db): MemoryStore {
         : "edited";
       const rows = await db.query(
         `UPDATE memory_entries SET status = $3, text = $4, detail = $5, trades = ${asTextArray(6)}, tags = $11, section = $7, dedupe_key = $8,
-           history = history || $9::jsonb, version = version + 1, updated_at = now(), updated_by = $10
+           source = $12::jsonb, history = history || $9::jsonb, version = version + 1, updated_at = now(), updated_by = $10
          WHERE id = $1 AND version = $2 RETURNING ${COLUMNS}`,
         [id, base, next.status, next.text, next.detail, JSON.stringify(next.trades), next.section, dedupeKey(next),
-          JSON.stringify([{ at: new Date().toISOString(), by, action }]), by, next.trades.join(" ")]).catch(error => {
+          JSON.stringify([{ at: new Date().toISOString(), by, action }]), by, next.trades.join(" "), JSON.stringify(next.source)]).catch(error => {
         if (/duplicate key|unique/i.test(String(error?.message))) throw new MemoryRuleError("Another entry already says exactly that.");
         throw error;
       });
@@ -224,9 +235,13 @@ export function postgresMemory(db: Db): MemoryStore {
 export function applyChange(entry: MemoryEntry, change: MemoryChange): MemoryEntry {
   const status = change.status ?? entry.status;
   if (!(MEMORY_STATUSES as readonly string[]).includes(status)) throw new MemoryRuleError("Choose proposed, approved or retired.");
-  const checked = cleanMemoryInput({ kind: entry.kind, projectId: entry.projectId, origin: entry.origin,
+  // A source change sets its keys over the entry's, the others kept; an empty value takes its key away.
+  const source = change.source && typeof change.source === "object"
+    ? Object.fromEntries(Object.entries({ ...entry.source, ...change.source }).filter(([, v]) => v !== ""))
+    : entry.source;
+  const checked = cleanMemoryInput({ kind: entry.kind, projectId: entry.projectId, origin: entry.origin, source,
     text: change.text ?? entry.text, detail: change.detail ?? entry.detail, trades: change.trades ?? entry.trades, section: change.section === undefined ? entry.section : change.section });
-  return { ...entry, status, text: checked.text, detail: checked.detail, trades: checked.trades, section: checked.section };
+  return { ...entry, status, text: checked.text, detail: checked.detail, trades: checked.trades, section: checked.section, source: checked.source };
 }
 
 /** The local stand-in: one JSON file, changes one at a time; the same rules, plain word search. Never used in production. */
@@ -271,10 +286,10 @@ export function fileMemory(file: string): MemoryStore {
         let added = 0, seenAgain = 0;
         for (const raw of raws.slice(0, 200)) {
           let input: ReturnType<typeof cleanMemoryInput>;
-          try { input = cleanMemoryInput({ ...raw, origin: raw.origin === "import" ? "import" : "correction" }); } catch (error) { if (error instanceof MemoryRuleError) continue; throw error; }
+          try { input = cleanMemoryInput({ ...raw, origin: raw.origin === "import" || raw.origin === "review" ? raw.origin : "correction" }); } catch (error) { if (error instanceof MemoryRuleError) continue; throw error; }
           if (!input.events.length) continue;
           const there = rows.find(e => dedupeKey(e) === dedupeKey(input));
-          if (!there) { rows.push(make(input, by, "proposed")); added++; continue; }
+          if (!there) { rows.push(make(input, by, input.status === "approved" ? "added" : "proposed")); added++; continue; }
           if (input.events.every(e => there.events.includes(e))) continue;
           Object.assign(there, { seen: there.seen + 1, events: [...there.events, ...input.events], history: [...there.history, { at: new Date().toISOString(), by, action: "seen-again" }], version: there.version + 1, updatedAt: new Date().toISOString(), updatedBy: by });
           seenAgain++;

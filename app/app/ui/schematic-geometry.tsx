@@ -9,6 +9,36 @@ import { layerColor, layerGap, layerSlabs, openedCenter, type WallLayer } from "
 
 export { footprintValid, openOutline } from "../../lib/schematic-model";
 
+/** The drawing objects shared by the inspector and the site preview. */
+export function addSchematicPlanGeometry(scope: THREE.Group, level: SchematicLevel, floors: FloorSurface[], stairHeight: number | null, viewLimit?: number) {
+  const display = viewLimit === undefined ? level : { ...level, height: Math.min(level.height, viewLimit) };
+  const walls = schematicWalls(display);
+  if (walls) { walls.userData.levelId = level.id; scope.add(walls); }
+  for (const object of [
+    schematicDoors(display, Math.min(display.height, DEFAULT_DOOR_HEIGHT)),
+    schematicGlazing(level, viewLimit), ...schematicGlazingParts(level, viewLimit),
+    schematicPartitions(display), schematicRailings(display), schematicColumns(display),
+  ]) if (object) scope.add(object);
+  const stairs = schematicStairs(level, stairHeight);
+  if (stairs) scope.add(stairs.mesh);
+  const floorGroup = schematicRoomFloors(floors, stairs?.openings);
+  if (floorGroup) {
+    floorGroup.children.forEach(floor => { floor.userData.levelId = level.id; });
+    scope.add(floorGroup);
+  }
+}
+
+export function disposeSchematicGroup(group: THREE.Group) {
+  group.traverse(object => {
+    if (object instanceof THREE.InstancedMesh) object.dispose();
+    const drawable = object as THREE.Mesh;
+    drawable.geometry?.dispose();
+    const materials = drawable.material ? Array.isArray(drawable.material) ? drawable.material : [drawable.material] : [];
+    materials.forEach(material => { (material as THREE.MeshBasicMaterial).map?.dispose(); material.dispose(); });
+  });
+  group.clear();
+}
+
 export type SheetFrame = { width: number; height: number };
 export function printedSheetFrame(sizing: string, widthIn: number, heightIn: number): SheetFrame | null {
   const scale = Number(sizing.match(/^Printed scale, ([\d.]+) ft per inch$/)?.[1]);
@@ -97,7 +127,7 @@ export const DEFAULT_DOOR_HEIGHT = 7;
  * Swings get a leaf and a header. Tagged gaps get only a clickable marker at the floor.
  */
 export function schematicDoors(level: SchematicLevel, doorHeight = DEFAULT_DOOR_HEIGHT): THREE.Group | null {
-  const doors = (level.doors ?? []).flatMap((door, index) => door.kind === "door" ? [{ door, index }] : []);
+  const doors = (level.doors ?? []).flatMap((door, index) => door.kind === "door" && !door.excluded ? [{ door, index }] : []);
   if (!doors.length) return null;
   const group = new THREE.Group(), place = new THREE.Object3D();
   const box = (a: Point, b: Point, base: number, height: number, thickness: number) => {
@@ -334,7 +364,7 @@ export function floorLayerGroup(geometry: THREE.ShapeGeometry, assembly: FloorAs
 /** Count and total centerline length of a level's walls; null for a model built before walls were read. */
 export function wallTotals(level: SchematicLevel): { count: number; feet: number; doors: number | null; compartments: number; glassFeet: number | null; partitionFeet: number | null; railingFeet: number | null; columns: number | null; stairs: number | null } | null {
   if (!level.walls) return null;
-  const doors = level.doors ?? null, walls = level.walls.filter(w => !w.excluded);
+  const doors = level.doors?.filter(door => !door.excluded) ?? null, walls = level.walls.filter(w => !w.excluded);
   const run = (lines: { a: Point; b: Point }[]) => Math.round(lines.reduce((sum, l) => sum + Math.hypot(l.b[0] - l.a[0], l.b[1] - l.a[1]), 0));
   return {
     count: walls.length, feet: Math.round(walls.reduce((sum, w) => sum + Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]), 0)),

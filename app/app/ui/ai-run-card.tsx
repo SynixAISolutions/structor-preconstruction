@@ -45,6 +45,7 @@ export function AiRunCard({ projectId }: { projectId: string }) {
         <span className="ai-run-bar" aria-hidden><i style={{ width: `${Math.max(4, percent)}%` }}/></span>
         {left && <small className="ai-run-left">{timeLeftLabel(left.seconds)}</small>}
         {reading.length > 0 ? <small className="ai-run-now">Now: {reading.map(t => t.name).join(", ")}</small> : run.stage && <small className="ai-run-now">{run.stage}</small>}
+        {run.device && run.device.tier !== "large" && <small className="ai-run-now">{deviceNote(run.device)}</small>}
         <small className="ai-run-keep">Keep this tab open until it finishes.</small>
       </div>
     </section>}
@@ -53,6 +54,12 @@ export function AiRunCard({ projectId }: { projectId: string }) {
       <div className="proc-form-actions"><Button onClick={() => answerLeave(true)}>Close anyway</Button><Button variant="primary" onClick={() => answerLeave(false)}>Wait for AI</Button></div>
     </Modal>}
   </>;
+}
+
+/** Why a run on a smaller computer reads more slowly (lib/device-memory): it uses less memory so the tab doesn't run out. */
+function deviceNote(device: NonNullable<AutoRun["device"]>): string {
+  const memory = device.memoryGb ? `has ${device.memoryGb} GB of memory` : "doesn't say how much memory it has";
+  return `This computer ${memory}, so the text on the drawings is read with ${device.tier === "small" ? "one OCR reader" : "two OCR readers"} at a time to keep the tab from running out of memory. The run takes longer.`;
 }
 
 /** A run someone else's browser is reading on this project (shared saving): what it has done so far. */

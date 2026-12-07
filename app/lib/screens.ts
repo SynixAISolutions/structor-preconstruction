@@ -13,7 +13,7 @@ export type Screen =
   | "packages" | "bidders" | "portal" | "leveling" | "budget" | "allowances" | "unit-costs"
   | "contracts" | "contract-compare" | "schedule" | "drawings" | "revisions" | "checks" | "specs"
   | "turnover" | "settings" | "model" | "specifications" | "value-engineering"
-  | "architect" | "ratings" | "prequalification" | "drawing-flip" | "buyout" | "model-mep" | "model-structural" | "model-exterior"
+  | "architect" | "ratings" | "prequalification" | "drawing-flip" | "buyout" | "model-mep" | "model-structural" | "model-exterior" | "model-site"
   | "rfp-requirements" | "compliance" | "assumptions" | "workload" | "exhibits" | "memory";
 
 export type ViewProps = { navigate: (screen: Screen) => void; notify: (message: string) => void; projectName: string };
@@ -30,11 +30,17 @@ export type ScreenScope = "global" | "project" | "subcontractor" | "architect";
  */
 /**
  * `availability`: where a screen is offered (Danial, 25 Nov: "clean up the misleading pages"). "hidden": not built yet, so
- * it is off the menu and quick find; "sample": only on the sample project (Project 1), whose MEP, structural and exterior
- * models were traced for it. On any other project those pages showed the same generated model as Interior finishes.
+ * it is off the menu and quick find; "sample": only on the sample project (Project 1), whose MEP and structural models were
+ * traced for it. On any other project those pages showed the same generated model as Interior finishes. (The Exterior model
+ * was one of them until it showed every project's facade from its elevations, 4 Dec 2026.)
  * A link to a screen that isn't offered opens `fallback`.
  */
-export type ScreenDef = { id: Screen; label: string; icon: string; count?: string; section?: string; keywords?: string[]; availability?: "hidden" | "sample"; fallback?: Screen };
+/**
+ * `parent`: a screen shown inside another screen's page, as one of its tabs (Marcel, 4 Dec: Contract comparison "under
+ * Contracts & procurement → Contracts"). It is not a menu entry of its own (the menu marks the parent while it is open);
+ * links and quick find still open it by its own id.
+ */
+export type ScreenDef = { id: Screen; label: string; icon: string; count?: string; section?: string; keywords?: string[]; availability?: "hidden" | "sample"; fallback?: Screen; parent?: Screen };
 export type ScreenGroup = { label: string; scope: ScreenScope; items: ScreenDef[] };
 
 /** The screen the app opens on. Marcel: start from All projects. */
@@ -71,8 +77,6 @@ export const SCREEN_GROUPS: ScreenGroup[] = [
     // Marcel's feedback log, 8 Nov: "Move to Preconstruction under there". It sat after List of specifications, where it
     // read as part of Subcontractor outreach; now it's with the other drawing reviews, above outreach.
     { id: "checks", label: "Structor Check & RFIs", icon: "ShieldCheck", keywords: ["rfi", "rfi log", "issues", "issue review", "questions", "design team"] },
-    // Marcel's process doc: what changed since the previous contract with the same client.
-    { id: "contract-compare", label: "Contract comparison", icon: "GitCompareArrows", keywords: ["previous contract", "owner contract", "prime contract", "contract changes", "redline", "same client"] },
     { id: "packages", label: "Bid packages", icon: "Box", section: OUTREACH, keywords: ["invited bidders", "invitations", "messages", "conversations"] },
     { id: "leveling", label: "Bid leveling", icon: "Gauge", section: OUTREACH },
     // Marcel's feedback log, 7 Nov: "a section at the end of Subcontractor outreach called compliance".
@@ -86,7 +90,10 @@ export const SCREEN_GROUPS: ScreenGroup[] = [
     { id: "model", label: "Interior finishes", icon: "Box", section: MODEL, keywords: ["3d model studio", "3d model", "interiors", "finishes", "doors", "walkthrough"] },
     { id: "model-mep", label: "MEP coordination", icon: "Box", section: MODEL, keywords: ["3d mep", "mechanical", "electrical", "plumbing", "fire protection", "bim", "clash"], availability: "sample", fallback: "model" },
     { id: "model-structural", label: "Structural model", icon: "Box", section: MODEL, keywords: ["3d structure", "concrete", "steel", "framing", "columns"], availability: "sample", fallback: "model" },
-    { id: "model-exterior", label: "Exterior model", icon: "Box", section: MODEL, keywords: ["3d exterior", "facade", "envelope", "roof", "storefront"], availability: "sample", fallback: "model" },
+    // Marcel, 4 Dec 2026 (item 4): the Exterior model is every project's building from its drawings with its facade materials,
+    // and Site render places that building on the map.
+    { id: "model-exterior", label: "Exterior model", icon: "Box", section: MODEL, keywords: ["3d exterior", "facade", "envelope", "elevations", "cladding", "precast", "brick", "storefront"] },
+    { id: "model-site", label: "Site render", icon: "Box", section: MODEL, keywords: ["google maps", "3d map", "site", "surroundings", "place the building", "location"] },
   ]},
   // Marcel's issues log, item 18 (18 Nov): "Create a main header titled contracts and procurement, let scope review and buy
   // out be under there, contracts & exhibits be titled contracts, and have one for exhibits, and have list of drawings and
@@ -94,7 +101,12 @@ export const SCREEN_GROUPS: ScreenGroup[] = [
   { label: "CONTRACTS & PROCUREMENT", scope: "project", items: [
     // Marcel, 22 Oct: after leveling, scope reviews, best and final, award and contract, tracked per trade.
     { id: "buyout", label: "Scope review & buyout", icon: "UserCheck", keywords: ["buyout log", "buyout tracker", "scope review", "best and final", "bafo", "meeting minutes", "ball in court", "award"] },
-    { id: "contracts", label: "Contracts", icon: "FileCheck2", keywords: ["contracts & exhibits", "subcontract", "exhibit a", "award", "docusign", "signature"] },
+    // Marcel, 4 Dec (item 2): per trade, Exhibit A, All other exhibits and Subcontract agreement, where the trade is awarded
+    // and the agreement goes back and forth with the sub through their portal.
+    { id: "contracts", label: "Contracts", icon: "FileCheck2", keywords: ["contracts & exhibits", "subcontract", "subcontract agreement", "award subcontract", "exhibit a", "award", "ball in court", "execute subcontract", "docusign", "signature"] },
+    // Marcel's process doc: what changed since the previous contract with the same client. Moved out of Preconstruction to a
+    // tab of Contracts (4 Dec, item 2); its id stays, so saved links and quick find still open it.
+    { id: "contract-compare", label: "Contract comparison", icon: "GitCompareArrows", parent: "contracts", keywords: ["previous contract", "owner contract", "prime contract", "contract changes", "redline", "same client"] },
     { id: "exhibits", label: "Exhibits", icon: "FileStack", keywords: ["exhibit a", "exhibit b", "list of documents", "insurance requirements", "safety plan", "billing package", "quality control plan", "contract exhibits"] },
     { id: "drawings", label: "List of drawings", icon: "FileText", keywords: ["drawing register", "sheets"] },
     { id: "specifications", label: "List of specifications", icon: "FileText", keywords: ["spec register", "project manual", "specification sections"] },
@@ -140,6 +152,11 @@ export const screenLabel = (id: Screen): string => ALL_SCREENS.find(screen => sc
 
 /** The group a screen sits in, SUBCONTRACTOR VIEW included; undefined for Settings, which is global and ungrouped. */
 export const screenGroup = (id: Screen): ScreenGroup | undefined => [...SCREEN_GROUPS, SUBCONTRACTOR_VIEW, ARCHITECT_VIEW].find(group => group.items.some(screen => screen.id === id));
+
+/** The menu entry that stands for a screen: its parent when it is shown inside another page, else itself. */
+export const menuScreen = (id: Screen): Screen => ALL_SCREENS.find(screen => screen.id === id)?.parent ?? id;
+/** Whether a screen has a menu entry of its own (one shown inside another page does not). */
+export const inMenu = (screen: ScreenDef): boolean => !screen.parent;
 
 /** Whether a screen is offered (`sample`: the open project is the sample project). */
 export const screenOffered = (screen: ScreenDef, sample: boolean): boolean =>

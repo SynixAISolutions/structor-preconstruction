@@ -162,6 +162,12 @@ assert.deepEqual([restored.entry.history.map(h => h.action), restored.entry.text
 await assert.rejects(store.update(restored.entry.id, restored.entry.version, { text: first.entry.text, trades: first.entry.trades }, "Sadie"), /already says exactly that/);
 assert.deepEqual(await store.update("missing", 1, { status: "approved" }, "Sadie"), { saved: false, entry: null });
 assert.deepEqual(texts(await store.search({ q: "shaft wall" })), ["Put shaft wall at stairs in Drywall."], "The search follows a reworded entry");
+// A checklist line printed in red in the contractor's Word file (4 Dec): its source gets the mark, its other keys kept.
+const marked = await store.update(restored.entry.id, restored.entry.version, { source: { red: "all", file: "09A - Drywall and ACT.doc" } }, "Danial");
+assert.deepEqual([marked.saved, marked.entry.source.red, marked.entry.source.file, marked.entry.text], [true, "all", "09A - Drywall and ACT.doc", "Put shaft wall at stairs in Drywall."]);
+const unmarked = await store.update(marked.entry.id, marked.entry.version, { source: { red: "" } }, "Danial");
+assert.deepEqual([unmarked.entry.source.red, unmarked.entry.source.file], [undefined, "09A - Drywall and ACT.doc"], "An empty value takes the key away, the rest stays");
+assert.deepEqual((await store.get(marked.entry.id)).source, { ...restored.entry.source, file: "09A - Drywall and ACT.doc" }, "Kept in the table, the keys it had before included");
 
 // What a Drywall scan of p1 reads, straight from the table.
 const forScan = await store.search({ status: ["approved"], forProject: "p1", limit: 500 });
@@ -188,6 +194,8 @@ assert.deepEqual(texts(await local.search({ status: ["proposed"], forProject: "p
 const one = (await local.search({ status: ["approved"] }))[0];
 assert.equal((await local.update(one.id, one.version, { status: "retired" }, "S")).saved, true);
 assert.equal((await local.update(one.id, one.version, { status: "approved" }, "S")).saved, false);
+const redLocal = (await local.search({ limit: 500 })).find(e => e.id === one.id);
+assert.equal((await local.update(redLocal.id, redLocal.version, { source: { red: "part" } }, "S")).entry.source.red, "part", "The stand-in keeps a source change too");
 const localAll = (await local.search({ limit: 500 })).map(e => e.id);
 assert.deepEqual([...(await local.search({ limit: 3 })), ...(await local.search({ limit: 3, offset: 3 })), ...(await local.search({ limit: 3, offset: 6 }))].map(e => e.id), localAll.slice(0, 9), "The stand-in pages the same way");
 

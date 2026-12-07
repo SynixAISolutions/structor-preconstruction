@@ -19,3 +19,20 @@
 .general-scope-edit input { flex: 1; min-width: 0; padding: 7px 9px; border: 1px solid #c9d3cc; border-radius: 6px; font: inherit; font-size: 13px; }
 .general-scope-tabs { margin: 2px 0 10px; }
 @media (max-width: 700px) { .general-scope-line { flex-direction: column; } }
+
+/* The detailed scope under its headings (4 Dec, Marcel: "like Wyre AI does it"): each heading opens onto its lines. */
+.scope-heading-body { display: grid; gap: 8px; min-width: 0; }
+.scope-heading-toggle { display: flex; align-items: flex-start; gap: 7px; min-width: 0; padding: 2px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.scope-heading-toggle:disabled { cursor: default; }
+.scope-heading-toggle > svg { flex: none; margin-top: 3px; color: #7a8881; }
+.scope-heading-toggle .general-scope-text { font-weight: 600; }
+.scope-heading-count { flex: none; margin: 1px 0 0 4px; padding: 1px 8px; border-radius: 10px; background: #eef2ee; color: #5b6b66; font-size: 10px; font-weight: 600; white-space: nowrap; }
+.scope-heading-other .general-scope-text { color: #5b6b66; font-style: italic; font-weight: 500; }
+.scope-heading-items { margin: 0; padding-left: 10px; border-left: 2px solid #e3e8e3; }
+.scope-heading-items .proc-scope-row:first-child { border-top: 0; }
+.scope-heading-empty { margin: 4px 0; color: #7a8881; font-size: 11px; }
+.scope-headings-note { margin: 0; color: #6f7f79; font-size: 11px; }
+.new-look .scope-heading-toggle > svg, .new-look .scope-heading-empty, .new-look .scope-headings-note, .new-look .scope-heading-other .general-scope-text { color: var(--nl-muted); }
+.new-look .scope-heading-count { background: var(--nl-surface-quiet); color: var(--nl-muted); }
+.new-look .scope-heading-items { border-left-color: var(--nl-line); }
+@media (max-width: 700px) { .scope-heading-items { padding-left: 4px; } }
