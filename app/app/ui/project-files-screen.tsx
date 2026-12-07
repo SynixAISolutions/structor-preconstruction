@@ -7,7 +7,7 @@ import { Button, Empty, Modal, PageHeader, Panel, SearchBox, type ViewProps } fr
 import { useActiveProject } from "../../lib/project-scope";
 import { uploadFailure } from "../../lib/local-pdf";
 import { displayDate } from "../../lib/format";
-import { DOCUMENT_CATEGORIES, drawingLog, revisionLabel, revisionsOf, withSheetNumbers, type LogSheet, type StoredDocument } from "../../lib/project-files";
+import { DOCUMENT_CATEGORIES, drawingLog, revisionLabel, revisionsOf, unnamedPages, withSheetNumbers, type LogSheet, type StoredDocument } from "../../lib/project-files";
 import { removeProjectDocument, removeProjectFile, renameProjectDocument, updateProjectDocument, uploadProjectPdf, useProjectDocuments, type UploadProgress, uploadProgressText } from "../../lib/project-files-client";
 import { contentRows, fileMeta, TAG_COLORS, type ContentOp, type ContentRow, type ContentTag, type ProjectContent, type TagColor } from "../../lib/project-content";
 import { allFolders, defaultFolder, filesIn, findFolder, folderAndInside, folderOf, folderPath, ROOT, SYSTEM_FOLDERS, subfolders, type FolderEntry } from "../../lib/project-folders";
@@ -44,7 +44,7 @@ export function ProjectFilesScreen({ projectName, notify, navigate }: ViewProps)
   const [view, setView] = useState("Files"), [dragRow, setDragRow] = useState(""), [dropFolder, setDropFolder] = useState("");
   const [checkIds, setCheckIds] = useState<string[]>([]);
   const uploadLock = useRef(false);
-  const log = drawingLog(documents);
+  const log = drawingLog(documents), unnamed = unnamedPages(documents);
   const [pending, setPending] = useState<Pending[]>([]);
   const [uploadCategory, setUploadCategory] = useState("Drawings");
   const [busy, setBusy] = useState(false), [saving, setSaving] = useState(false), [error, setError] = useState("");
@@ -294,9 +294,9 @@ export function ProjectFilesScreen({ projectName, notify, navigate }: ViewProps)
     <PageHeader eyebrow={`${projectName} / Project intelligence`} title="Project files" description="Organize the project's files like a drive: folders, drag and drop, right-click for more. The AI finds the drawings and specifications wherever they are." actions={<><Button onClick={() => { setView("Files"); setNaming({ kind: "new-folder", parent: folder }); }}><FolderPlus size={16}/>New folder</Button><Button variant="primary" onClick={() => uploadInto(view === "Sheets" ? "drawings" : folder)}><Plus size={16}/>Upload files</Button></>}/>
     <div role="status" aria-live="polite" className="cm-save-status">{saving ? "Saving changes..." : !ready || !contentReady ? "Loading project content..." : `${plural(totalFiles, "file")} / ${content.markups.length} markups`}</div>
     {error && <p className="cm-error" role="alert">{error}</p>}
-    <div className="dl-view-switch" role="group" aria-label="Project files view">{["Files", "Sheets"].map(name => <button key={name} aria-pressed={view === name} onClick={() => setView(name)}>{name === "Files" ? <FileText size={17}/> : <LayoutGrid size={17}/>} {name}<span>{name === "Files" ? totalFiles : log.sheets.length}</span></button>)}</div>
+    <div className="dl-view-switch" role="group" aria-label="Project files view">{["Files", "Sheets"].map(name => <button key={name} aria-pressed={view === name} onClick={() => setView(name)}>{name === "Files" ? <FileText size={17}/> : <LayoutGrid size={17}/>} {name}<span>{name === "Files" ? totalFiles : log.sheets.length + unnamed.length}</span></button>)}</div>
     {view === "Files" && folder === ROOT && !searching && <BidDocumentsPanel documents={documents} ready={ready} busy={busy} onUpload={uploadBid} onOpen={doc => setPreview({ docId: doc.id, page: 1 })} onRevision={beginRevision} navigate={navigate}/>}
-    {view === "Sheets" ? <DrawingLogView log={log} ready={ready} onOpen={setPreview} onRevision={sheet => { setPending([]); setUpload({ sheet }); }} onUpload={() => uploadInto("drawings")} onReview={id => setCheckIds([id])}/> : <Panel className="cm-library-main pf-explorer">
+    {view === "Sheets" ? <DrawingLogView log={log} unnamed={unnamed} ready={ready} onOpen={setPreview} onRevision={sheet => { setPending([]); setUpload({ sheet }); }} onUpload={() => uploadInto("drawings")} onReview={id => setCheckIds([id])}/> : <Panel className="cm-library-main pf-explorer">
       <div className="ui-toolbar cm-library-toolbar">
         <div className="pf-path-row"><nav className="pf-crumbs" aria-label="Folder path">{crumbs.map((c, i) => <span key={c.id} className="pf-crumb-wrap">{i > 0 && <ChevronRight size={14} aria-hidden/>}<button className={`pf-crumb ${dropFolder === c.id ? "pf-drop-active" : ""}`} aria-current={i === crumbs.length - 1 && !searching ? "page" : undefined} onClick={() => { setFolder(c.id); setQuery(""); setTag(""); }} {...dropZone(c.id)}>{i === 0 ? <FolderOpen size={14}/> : null}{c.name}</button></span>)}</nav>
         <button type="button" className="ui-btn primary pf-new-folder" title={`New folder in ${folderName(content, folder)}`} onClick={() => setNaming({ kind: "new-folder", parent: folder })}><Plus size={14}/>New folder</button></div>

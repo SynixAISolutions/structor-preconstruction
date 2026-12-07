@@ -42,3 +42,30 @@ html.new-look[data-structor-theme="dark"] .rfp-req-table td select.rfp-req-place
 
 /* A long section shows its lines in steps (Marcel, 6 Dec). */
 .rfp-req-more { display: flex; justify-content: center; padding: 14px 0 18px; }
+
+/* Marcel, 7 Dec: Ball in court lists only departments; a line changes stage with the Move button beside it. */
+.product-app .rfp-req-table .rfp-req-place-cell { display: flex; align-items: center; gap: 4px; }
+.product-app .rfp-req-table .rfp-req-move { width: 26px; height: 26px; flex: none; }
+/* A due date taken from the project's bid or RFI deadline, until the line is given its own. */
+.product-app .rfp-req-table td input[type=date].rfp-req-due-project { color: #8b979c; border-style: dashed; }
+html.new-look[data-structor-theme="dark"] .rfp-req-table td input[type=date].rfp-req-due-project { color: var(--nl-muted); }
+
+/* Post-award phases, numbered and collapsed; the list above opens one and scrolls to it (Marcel, 7 Dec). */
+.rfp-req-phases li > button { all: unset; display: block; width: 100%; cursor: pointer; }
+.rfp-req-phases li:not(.empty):hover { border-color: #e8b593; }
+.rfp-req-phases li > button:focus-visible { outline: 2px solid #eaa275; outline-offset: 4px; border-radius: 4px; }
+.rfp-req-phase { border: 1px solid #e1e6e2; border-radius: 12px; background: #fff; scroll-margin-top: 80px; }
+.rfp-req-phase > summary { display: flex; align-items: center; gap: 12px; padding: 14px 18px; cursor: pointer; list-style: none; }
+.rfp-req-phase > summary::-webkit-details-marker { display: none; }
+.rfp-req-phase > summary > svg { margin-left: auto; color: #8b979c; transition: transform .18s ease; }
+.rfp-req-phase[open] > summary > svg { transform: rotate(180deg); }
+.rfp-req-phase[open] > summary { border-bottom: 1px solid #edf0ec; }
+.rfp-req-phase-number { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; flex: none; border-radius: 50%; background: #f3f7fa; color: #4d6f86; font-size: 12px; font-weight: 650; }
+.rfp-req-phase-title strong { display: block; font-size: 14px; font-weight: 620; color: #2f4650; }
+.rfp-req-phase-title small { display: block; margin-top: 2px; font-size: 10px; color: #8b979c; }
+html.new-look[data-structor-theme="dark"] .rfp-req-phase { background: var(--nl-surface); border-color: var(--nl-line); }
+html.new-look[data-structor-theme="dark"] .rfp-req-phase[open] > summary { border-color: var(--nl-line); }
+html.new-look[data-structor-theme="dark"] .rfp-req-phase-title strong { color: var(--nl-ink); }
+html.new-look[data-structor-theme="dark"] :is(.rfp-req-phase-title small, .rfp-req-phase > summary > svg) { color: var(--nl-muted); }
+html.new-look[data-structor-theme="dark"] .rfp-req-phase-number { background: var(--nl-accent-wash); color: var(--nl-accent-text); }
+@media (prefers-reduced-motion: reduce) { .rfp-req-phase > summary > svg { transition: none; } }

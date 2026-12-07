@@ -442,4 +442,16 @@ assert.equal(updated.id, sampleProjectRecords[0].id);
   assert.deepEqual(F.filesStillUsed("gone", files, []), [], "Nothing else uses them: every file goes");
 }
 
+// Pages without a sheet number are listed after the sheets, from the newest set only, and found by "page 11" (Marcel, 7 Dec).
+{
+  const sheet = (page, number, title = "") => ({ page, sheet: number, title, date: "" });
+  const older = doc("w1", "w1", 1, { pageCount: 3, sheets: [sheet(1, "G-000"), sheet(2, ""), sheet(3, "")] });
+  const newer = doc("w2", "w1", 2, { pageCount: 3, uploadedAt: "2026-12-07T00:00:00Z", sheets: [sheet(1, "G-000"), sheet(3, ""), sheet(2, "", "DEMOLITION - LEVEL U1 - OVERALL")] });
+  const pages = F.unnamedPages([older, newer, manualSmall]);
+  assert.deepEqual(pages.map(p => [p.doc.id, p.page, p.title]), [["w2", 2, "DEMOLITION - LEVEL U1 - OVERALL"], ["w2", 3, ""]], "The newest set's unnamed pages, in page order");
+  assert.equal(F.drawingLog([older, newer]).sheets.length, 1, "The log itself still counts only numbered sheets");
+  assert.deepEqual(pages.filter(p => F.unnamedMatches(p, " Page 3 ")).map(p => p.page), [3], "Found by page");
+  assert.deepEqual(pages.filter(p => F.unnamedMatches(p, "level u1")).map(p => p.page), [2], "Found by title");
+}
+
 console.log("Project files checked: identical uploads reuse the stored copy, sheet keys, revisions, drawing log (sets, sheet versions, partial sets, naming pages), sheet/manual/section lookup, stored-file validation, index upsert, sections by trade.");

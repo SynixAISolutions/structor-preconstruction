@@ -304,6 +304,18 @@ export function drawingLog(docs: StoredDocument[]): DrawingLog {
   return { sheets, sets };
 }
 
+/**
+ * Pages of the newest drawing sets with no sheet number yet. The drawing log leaves them out until they are named, so
+ * the Sheets list showed 222 of Whittier's 431 sheets and "page 11" found nothing (Marcel, 7 Dec); they are listed after
+ * the sheets, to open and to name.
+ */
+export type UnnamedPage = { doc: StoredDocument; page: number; title: string };
+export const unnamedPages = (docs: StoredDocument[]): UnnamedPage[] =>
+  latestDocuments(docs).filter(d => d.kind === "drawings")
+    .flatMap(doc => doc.sheets.filter(s => !sheetKey(s.sheet)).sort((a, b) => a.page - b.page).map(s => ({ doc, page: s.page, title: s.title })));
+/** Whether a search finds an unnamed page: by "page 11", its title or its file's name. */
+export const unnamedMatches = (p: UnnamedPage, query: string) => `page ${p.page} ${p.title} ${p.doc.name}`.toLowerCase().includes(query.trim().toLowerCase());
+
 /** The sheet on a document's page, which version that page is, and whether it is the current one. */
 export function sheetAt(log: DrawingLog, docId: string, page: number): { sheet: LogSheet; version: SheetVersion; current: boolean } | null {
   for (const sheet of log.sheets) {

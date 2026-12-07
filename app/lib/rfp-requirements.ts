@@ -324,13 +324,32 @@ export function requirementSections(items: RfpRequirement[]): RequirementSection
   ].filter(s => s.items.length);
 }
 
-export function requirementSummary(items: RfpRequirement[], today: string) {
+/** The project's own deadlines, which a pre-award line without a date of its own takes (projectDue). */
+export type ProjectDates = { due: string; rfi: string };
+const QUESTION_WORDS = /\b(questions?|RFIs?|inquiries|requests? for (information|clarification))\b/i;
+const AFTER_PROPOSAL_WORDS = /\b(interviews?|short-?list\w*|oral presentations?|selection committee)\b/i;
+
+/**
+ * When a line is due if its own words give no date (Marcel, 7 Dec: "it's still not setting the dates"; the reader keeps a
+ * date only when the line's quote states it, and most proposal items, "Provide an executive summary ...", don't). What is
+ * needed to win the job comes with the proposal, so a pre-award line is due by the project's bid deadline, a question or
+ * RFI by the pre-bid RFI deadline. Interviews come after the proposal, and post-award and Other lines have no project date
+ * to take: null.
+ */
+export function projectDue(item: Pick<RfpRequirement, "text" | "group" | "due" | "stage" | "department" | "phase" | "team">, dates: ProjectDates): string | null {
+  if (item.due || placementOf(item).stage !== "pre-award" || AFTER_PROPOSAL_WORDS.test(item.text)) return null;
+  return (QUESTION_WORDS.test(item.text) ? dates.rfi : "") || dates.due || null;
+}
+/** A line's date: its own, or the project's (projectDue). */
+export const dueOf = (item: RfpRequirement, dates?: ProjectDates) => item.due ?? (dates ? projectDue(item, dates) : null);
+
+export function requirementSummary(items: RfpRequirement[], today: string, dates?: ProjectDates) {
   const count = (test: (i: RfpRequirement) => boolean) => items.filter(test).length;
   const placed = items.map(item => ({ item, p: placementOf(item) }));
   const tally = (test: (x: (typeof placed)[number]) => boolean) => ({ open: placed.filter(x => test(x) && x.item.status === "open").length, total: placed.filter(test).length });
   return {
     total: items.length, open: count(i => i.status === "open"), done: count(i => i.status === "done"), na: count(i => i.status === "na"), missing: count(i => i.missing),
-    overdue: count(i => i.status === "open" && !!i.due && i.due < today),
+    overdue: count(i => { const due = dueOf(i, dates); return i.status === "open" && !!due && due < today; }),
     stages: REQUIREMENT_STAGES.map(stage => ({ stage, ...tally(x => x.p.stage === stage) })),
     /** Pre-award lines per department: whose ball is in court. */
     departments: DEPARTMENTS.map(department => ({ department, ...tally(x => x.p.department === department) })),
@@ -338,11 +357,11 @@ export function requirementSummary(items: RfpRequirement[], today: string) {
   };
 }
 
-export function requirementRows(items: RfpRequirement[]): (string | number)[][] {
+export function requirementRows(items: RfpRequirement[], dates?: ProjectDates): (string | number)[][] {
   const status = (i: RfpRequirement) => REQUIREMENT_STATUSES.find(s => s.value === i.status)?.label ?? i.status;
   return [["Stage", "Ball in court / phase", "Requirement", "Category", "Due", "Status", "Note", "File", "Page", "Quote"],
     ...requirementSections(items).flatMap(s => s.items.map(i => {
       const p = placementOf(i);
-      return [STAGE_LABELS[p.stage], placementLabel(p), i.text, i.group, i.due ?? "", i.missing ? `${status(i)} (not in the latest reading)` : status(i), i.note, i.docName || "Added by hand", i.page || "", i.quote];
+      return [STAGE_LABELS[p.stage], placementLabel(p), i.text, i.group, dueOf(i, dates) ?? "", i.missing ? `${status(i)} (not in the latest reading)` : status(i), i.note, i.docName || "Added by hand", i.page || "", i.quote];
     }))];
 }

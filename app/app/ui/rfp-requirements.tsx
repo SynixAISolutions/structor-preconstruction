@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { FileText, Plus, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowRightLeft, ChevronDown, FileText, Plus, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import type { Project } from "../../lib/projects";
 import { latestDocuments, type StoredDocument } from "../../lib/project-files";
 import { useProjectDocuments } from "../../lib/project-files-client";
 import { readRequirements, triedReading, useRequirementReading } from "../../lib/rfp-requirements-client";
-import { EMPTY_REQUIREMENTS, PHASES, PLACEMENT_CHOICES, REQUIREMENTS_KEY, REQUIREMENT_GROUPS, REQUIREMENT_STATUSES, STAGE_LABELS, addRequirement, canRemove, filterRequirements, parsePlacementKey, placeRequirement, placementKey, placementOf, removeRequirement, requirementRows, readingLimit, requirementSections, requirementSummary, unreadFiles, updateRequirement, type Placement, type RequirementFilter, type RequirementGroup, type RequirementSection, type RequirementStage, type RequirementStatus, type RequirementsState, type RfpRequirement } from "../../lib/rfp-requirements";
+import { EMPTY_REQUIREMENTS, PHASES, PLACEMENT_CHOICES, REQUIREMENTS_KEY, REQUIREMENT_GROUPS, REQUIREMENT_STATUSES, STAGE_LABELS, addRequirement, canRemove, filterRequirements, parsePlacementKey, placeRequirement, placementKey, placementOf, removeRequirement, requirementRows, readingLimit, dueOf, projectDue, requirementSections, requirementSummary, unreadFiles, updateRequirement, type Placement, type RequirementFilter, type RequirementGroup, type RequirementSection, type RequirementStage, type RequirementStatus, type RequirementsState, type RfpRequirement } from "../../lib/rfp-requirements";
 import { sharedReady, useSharedStatus } from "../../lib/shared-sync";
 import { readDraft, useLocalDraft } from "../../lib/use-local-draft";
 import { StoredDocumentViewer } from "./project-file-viewer";
@@ -54,6 +54,15 @@ export function RfpRequirementsView({ project, navigate, notify }: ViewProps & {
   // tab ran out of memory moving a line).
   const [shown, setShown] = useState<Record<string, number>>({});
   const shownRows = (key: string) => shown[key] ?? ROWS_STEP;
+  // Marcel, 7 Dec: the post-award phases collapsed, numbered as at the top, each opened from there ("click Schematic
+  // Design, it takes me directly to Schematic").
+  const [openPhases, setOpenPhases] = useState<Set<string>>(new Set());
+  const phaseRefs = useRef(new Map<string, HTMLElement>());
+  const togglePhase = (key: string, open: boolean) => setOpenPhases(s => { const next = new Set(s); if (open) next.add(key); else next.delete(key); return next; });
+  const goToPhase = (key: string) => { togglePhase(key, true); requestAnimationFrame(() => phaseRefs.current.get(key)?.scrollIntoView({ behavior: "smooth", block: "start" })); };
+  const [moving, setMoving] = useState<RfpRequirement | null>(null);
+  // A line without a date of its own shows the project's: the bid deadline, or the RFI deadline for questions.
+  const dates = { due: project.due, rfi: project.rfi };
 
   async function read(doc: StoredDocument) {
     const merged = await readRequirements(project.id, doc);
@@ -67,7 +76,7 @@ export function RfpRequirementsView({ project, navigate, notify }: ViewProps & {
   }, [ready, pulled, progress, files, project.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const today = new Date().toISOString().slice(0, 10);
-  const summary = requirementSummary(state.items, today);
+  const summary = requirementSummary(state.items, today, dates);
   const sections = requirementSections(filterRequirements(state.items, { query, place, status }));
   const postAward = sections.filter(s => s.stage === "post-award");
   const move = (item: RfpRequirement, key: string) => {
@@ -85,8 +94,9 @@ export function RfpRequirementsView({ project, navigate, notify }: ViewProps & {
       <td><strong>{item.text}</strong><small className="rfp-req-group">{item.group}</small>
         {item.missing && <div><Badge tone="yellow">Not in the latest reading</Badge></div>}
         <input className="rfp-req-note" aria-label={`Note on ${item.text}`} placeholder="Add a note" value={item.note} onChange={e => setState(s => updateRequirement(s, item.id, { note: e.target.value }))}/></td>
-      <td><PlacementSelect stage={section.stage} className={`rfp-req-place ${placed.stage}`} label={`${section.stage === "pre-award" ? "Ball in court" : section.stage === "post-award" ? "Phase" : "Group"} for ${item.text}`} value={placementKey(placed)} onChange={key => move(item, key)}/></td>
-      <td><input type="date" aria-label={`Due date for ${item.text}`} value={item.due ?? ""} onChange={e => setState(s => updateRequirement(s, item.id, { due: e.target.value || null }))}/></td>
+      <td><div className="rfp-req-place-cell"><PlacementSelect stage={section.stage} className={`rfp-req-place ${placed.stage}`} label={`${section.stage === "pre-award" ? "Ball in court" : section.stage === "post-award" ? "Phase" : "Group"} for ${item.text}`} value={placementKey(placed)} onChange={key => move(item, key)}/>
+        {section.stage !== "other" && <button type="button" className="ui-icon-btn rfp-req-move" aria-label={`Move ${item.text} to another stage`} title={section.stage === "pre-award" ? "Move to post-award or Other" : "Move to pre-award or Other"} onClick={() => setMoving(item)}><ArrowRightLeft size={14}/></button>}</div></td>
+      <td>{(() => { const fromProject = projectDue(item, dates); return <input type="date" className={fromProject ? "rfp-req-due-project" : ""} title={fromProject ? `From the project's ${fromProject === dates.rfi && fromProject !== dates.due ? "pre-bid RFI deadline" : "bid deadline"}. Change it to give this line its own date.` : undefined} aria-label={`Due date for ${item.text}`} value={dueOf(item, dates) ?? ""} onChange={e => setState(s => updateRequirement(s, item.id, { due: e.target.value || null }))}/>; })()}</td>
       <td><select className={`rfp-req-status ${item.status}`} aria-label={`Status of ${item.text}`} value={item.status} onChange={e => setState(s => updateRequirement(s, item.id, { status: e.target.value as RequirementStatus }))}>{REQUIREMENT_STATUSES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}</select></td>
       <td>{item.docId ? <Source onClick={() => openSource(item)}>Page {item.page}</Source> : <small>Added by hand</small>}
         {canRemove(item) && <button className="ui-icon-btn rfp-req-remove" aria-label={`Remove ${item.text}`} title="Remove" onClick={() => setState(s => removeRequirement(s, item.id))}><Trash2 size={14}/></button>}</td>
@@ -95,7 +105,7 @@ export function RfpRequirementsView({ project, navigate, notify }: ViewProps & {
 
   return <>
     <PageHeader eyebrow="PROJECT REQUIREMENTS" title="RFP requirements" description="Everything the RFP and its addenda ask for: pre-award, what it takes to win the job and whose ball is in court; post-award, what each phase requires." actions={<>
-      <ExportButton onClick={() => exportRows(`${project.name} RFP requirements.csv`, requirementRows(state.items))}/>
+      <ExportButton onClick={() => exportRows(`${project.name} RFP requirements.csv`, requirementRows(state.items, dates))}/>
       <Button variant="primary" onClick={() => setAdding(true)}><Plus size={16}/>Add requirement</Button>
     </>}/>
     {!ready ? <p role="status">Loading the project's files…</p>
@@ -129,11 +139,16 @@ export function RfpRequirementsView({ project, navigate, notify }: ViewProps & {
         {sections.filter(s => s.stage === "pre-award").map(section => <Panel key={section.key} title="Pre-award" subtitle={`Everything needed to win the job, with the department whose ball is in court · ${section.open} open of ${section.items.length}`}>{table(section)}</Panel>)}
         {postAward.length > 0 && <div className="rfp-req-stage">
           <h2>Post-award</h2>
-          <ol className="rfp-req-phases" aria-label="Post-award phases, in order">{PHASES.map(phase => { const count = postAward.find(s => s.title === phase)?.items.length ?? 0; return <li key={phase} className={count ? "" : "empty"}>{phase}<small>{count} requirement{count === 1 ? "" : "s"}</small></li>; })}</ol>
+          <ol className="rfp-req-phases" aria-label="Post-award phases, in order">{PHASES.map(phase => { const section = postAward.find(s => s.title === phase), count = section?.items.length ?? 0; return <li key={phase} className={count ? "" : "empty"}>{section ? <button type="button" onClick={() => goToPhase(section.key)}>{phase}<small>{count} requirement{count === 1 ? "" : "s"}</small></button> : <>{phase}<small>0 requirements</small></>}</li>; })}</ol>
         </div>}
-        {postAward.map(section => <Panel key={section.key} title={section.title} subtitle={`Post-award · ${section.open} open of ${section.items.length}`}>{table(section)}</Panel>)}
+        {postAward.map(section => { const number = PHASES.indexOf(section.title as (typeof PHASES)[number]) + 1, open = openPhases.has(section.key);
+          return <details key={section.key} className="rfp-req-phase" open={open} ref={el => { if (el) phaseRefs.current.set(section.key, el); else phaseRefs.current.delete(section.key); }} onToggle={e => { const now = (e.currentTarget as HTMLDetailsElement).open; if (now !== open) togglePhase(section.key, now); }}>
+            <summary><span className="rfp-req-phase-number">{number > 0 ? number : ""}</span><span className="rfp-req-phase-title"><strong>{section.title}</strong><small>Post-award · {section.open} open of {section.items.length}</small></span><ChevronDown size={18} aria-hidden="true"/></summary>
+            {open && table(section)}
+          </details>; })}
         {sections.filter(s => s.stage === "other").map(section => <Panel key={section.key} title="Other" subtitle={`Neither pre-award nor tied to a phase: move a line to where it belongs · ${section.open} open of ${section.items.length}`}>{table(section)}</Panel>)}
       </div>}
+    {moving && <MoveRequirement item={moving} onClose={() => setMoving(null)} onMove={key => { move(moving, key); setMoving(null); }}/>}
     {adding && <AddRequirement onClose={() => setAdding(false)} onAdd={input => { setState(addRequirement(state, input)); setAdding(false); notify("Requirement added."); }}/>}
     {source && <Modal title="RFP source" subtitle={`Page ${source.page} · ${source.doc.name}`} wide onClose={() => setSource(null)}><blockquote>{source.item.quote}</blockquote><StoredDocumentViewer doc={source.doc} page={source.page} highlight={source.page === source.item.page ? source.item.quote : undefined} onPageChange={page => setSource(s => s && { ...s, page })}/></Modal>}
   </>;
@@ -143,21 +158,27 @@ const ROWS_STEP = 50;
 
 /**
  * One choice for where a line goes: a pre-award department, a post-award phase, or Other. In a table (`stage`), the column
- * lists that table's own choices, and the other stages are offered after them as "Move to …" (Marcel, 6 Dec: a Ball in
- * court column offering "Concept design" made no sense; keep the department, with an option to move the line).
+ * lists only that table's own choices: Ball in court only departments, Phase only phases (Marcel, 6 and 7 Dec: "it should
+ * remain ball in court"). A line goes to another stage with the Move button beside it (MoveRequirement).
  */
 function PlacementSelect({ value, onChange, label, className, auto, stage }: { value: string; onChange: (key: string) => void; label?: string; className?: string; auto?: string; stage?: RequirementStage }) {
   const own = stage && stage !== "other" ? PLACEMENT_CHOICES.find(c => c.stage === stage) : undefined;
   if (own) return <select className={className} aria-label={label} value={value} onChange={e => onChange(e.target.value)}>
     {own.options.map(o => <option key={o.key} value={o.key}>{o.label}</option>)}
-    {PLACEMENT_CHOICES.filter(c => c.stage !== stage).map(c => c.stage === "other"
-      ? <option key="other" value="other">Move to Other</option>
-      : <optgroup key={c.stage} label={c.stage === "pre-award" ? "Move to pre-award (ball in court)" : "Move to post-award (phase)"}>{c.options.map(o => <option key={o.key} value={o.key}>Move to {o.label}</option>)}</optgroup>)}
   </select>;
   return <select className={className} aria-label={label} value={value} onChange={e => onChange(e.target.value)}>
     {auto !== undefined && <option value="">{auto}</option>}
     {PLACEMENT_CHOICES.map(c => c.stage === "other" ? <option key="other" value="other">Other</option> : <optgroup key={c.stage} label={c.label}>{c.options.map(o => <option key={o.key} value={o.key}>{o.label}</option>)}</optgroup>)}
   </select>;
+}
+
+/** Moves a line to another stage: a pre-award department, a post-award phase or Other. */
+function MoveRequirement({ item, onMove, onClose }: { item: RfpRequirement; onMove: (key: string) => void; onClose: () => void }) {
+  const [place, setPlace] = useState(placementKey(placementOf(item)));
+  return <Modal title="Move to another stage" subtitle={item.text} onClose={onClose}>
+    <label className="ui-field">Ball in court or phase<PlacementSelect value={place} onChange={setPlace}/></label>
+    <div className="intel-dialog-actions"><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={place === placementKey(placementOf(item))} onClick={() => onMove(place)}><ArrowRightLeft size={15}/>Move</Button></div>
+  </Modal>;
 }
 
 function AddRequirement({ onAdd, onClose }: { onAdd: (input: { text: string; group: RequirementGroup; placement: Placement | null; due: string | null }) => void; onClose: () => void }) {
