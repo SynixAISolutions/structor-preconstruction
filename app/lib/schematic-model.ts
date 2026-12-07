@@ -448,6 +448,43 @@ export function cleanOutline(points: Point[]): { outline: Point[] | null; note: 
     : { outline: sorted, note: "The outline's points were read out of order and were re-ordered around the building's centre; check the shape." };
 }
 
+/** The outline around all the points (monotone chain), counter-clockwise, without repeating the first point. */
+function hullOf(points: Point[]): Point[] {
+  const pts = [...points].filter(p => p.every(Number.isFinite)).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (pts.length < 3) return pts;
+  const cross = (o: Point, a: Point, b: Point) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = (list: Point[]) => {
+    const out: Point[] = [];
+    for (const p of list) { while (out.length >= 2 && cross(out[out.length - 2], out[out.length - 1], p) <= 0) out.pop(); out.push(p); }
+    out.pop();
+    return out;
+  };
+  return [...half(pts), ...half([...pts].reverse())];
+}
+
+/**
+ * A schematic's outlines made savable (Danial, 7 Dec: Whittier's schematic stopped at "Correct crossing or collapsed
+ * outlines", so Site render had no model to place). An outline whose edges cross is re-ordered around its centre
+ * (cleanOutline); failing that it becomes the outline around all its corners. One that still can't close (fewer than three
+ * corners apart) is left as it is, and the save still stops for it. Returns how many outlines changed.
+ */
+export function repairFootprints(model: SchematicModel): { model: SchematicModel; repaired: number } {
+  let repaired = 0;
+  const fix = (outline: Point[]): Point[] => {
+    if (footprintValid(outline)) return outline;
+    const cleaned = cleanOutline(outline).outline;
+    const next = cleaned && footprintValid(cleaned) ? cleaned : hullOf(openOutline(outline));
+    if (!footprintValid(next)) return outline;
+    repaired++;
+    return next;
+  };
+  const levels = model.levels.map(level => ({
+    ...level, outline: fix(level.outline),
+    ...(level.planAreas ? { planAreas: level.planAreas.map(area => area.outline ? { ...area, outline: fix(area.outline) } : area) } : {}),
+  }));
+  return { model: repaired ? { ...model, levels } : model, repaired };
+}
+
 export type LevelVertical = { basis: "printed" | "image" | "estimated" | "adjusted"; datum?: DimensionSource; upper?: DimensionSource };
 
 /** A level marker read off a section. Image positions are normalized to the image the reading came from. */
