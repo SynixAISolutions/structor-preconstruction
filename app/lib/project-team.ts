@@ -12,9 +12,22 @@ export function fullName(first: string, last: string): string {
   return `${first.trim()} ${last.trim()}`;
 }
 
+/** A role as typed: spaces tidied, at most 60 characters. */
+export const cleanRole = (role: string) => role.trim().replace(/\s+/g, " ").slice(0, 60);
+
+/**
+ * The roles to choose from: the standard ones, then every role the company has typed on any of its projects (Marcel,
+ * 7 Dec: "there's different companies named the roles. So let's make sure they can add their own roles to it").
+ */
+export function teamRoles(projects: Pick<Project, "team">[], extra: string[] = []): string[] {
+  const standard = new Set(CONSTRUCTION_ROLES.map(r => r.toLowerCase())), own = new Map<string, string>();
+  for (const role of [...projects.flatMap(p => p.team.map(m => m.role)), ...extra].map(cleanRole)) if (role && !standard.has(role.toLowerCase()) && !own.has(role.toLowerCase())) own.set(role.toLowerCase(), role);
+  return [...CONSTRUCTION_ROLES, ...[...own.values()].sort((a, b) => a.localeCompare(b))];
+}
+
 export function addProjectMember(project: Project, name: string, role: string): Project {
-  const clean = name.trim();
-  if (!clean || clean.length > 150 || !CONSTRUCTION_ROLES.some(r => r === role)) throw new Error("Enter a name and choose a construction role.");
-  if (project.team.some(m => m.name.trim().toLowerCase() === clean.toLowerCase() && m.role === role)) throw new Error("This member and role are already on the project.");
-  return { ...project, team: [...project.team, { name: clean, role }] };
+  const clean = name.trim(), r = cleanRole(role);
+  if (!clean || clean.length > 150 || !r) throw new Error("Enter a name and choose or type a role.");
+  if (project.team.some(m => m.name.trim().toLowerCase() === clean.toLowerCase() && m.role.toLowerCase() === r.toLowerCase())) throw new Error("This member and role are already on the project.");
+  return { ...project, team: [...project.team, { name: clean, role: r }] };
 }

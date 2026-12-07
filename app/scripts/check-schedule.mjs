@@ -3,6 +3,8 @@ import { register } from "node:module";
 
 register("./ts-resolver.mjs", import.meta.url);
 const S = await import("../lib/schedule.ts");
+// The rules below were written on a Monday–Friday week; the site's Monday–Saturday week is checked at the end.
+S.setWorkweek(5);
 const { sampleSchedule } = await import("../lib/data/schedule.ts");
 const { sampleAwards } = await import("../lib/data/sample-award.ts");
 const { startingDraft } = await import("../lib/project-scope.ts");
@@ -200,8 +202,47 @@ const withMs = S.addProjectMilestones(base, ms, "Victor", at);
 const msAdded = withMs.activities.slice(base.activities.length);
 assert.deepEqual(msAdded.map(a => [a.name, a.start, a.duration, a.phase]), [["Earthwork", "2027-03-15", 0, "Milestones"], ["Superstructure erection", "2027-03-22", 0, "Milestones"]], "Dated ones only, as milestones; a Saturday moves to the Monday");
 assert.equal(new Set(withMs.activities.map(a => a.code)).size, withMs.activities.length, "New codes don't collide");
-assert.match(withMs.log.at(-1).action, /Added 2 project milestones/);
+assert.match(withMs.log.at(-1).action, /Project milestones: added 2/);
 assert.equal(S.addProjectMilestones(withMs, ms, "Victor", at), withMs, "Nothing new: the schedule is unchanged");
-assert.equal(S.addProjectMilestones(withMs, [{ name: "earthwork", start: "2027-05-01" }, { name: "Interior finishes", start: "2027-09-01" }], "Victor", at).activities.length, withMs.activities.length + 1, "One already scheduled by name stays; a newly dated one is added");
+const redated = S.addProjectMilestones(withMs, [{ name: "earthwork", start: "2027-05-03" }, { name: "Interior finishes", start: "2027-09-01" }], "Victor", at);
+assert.equal(redated.activities.length, withMs.activities.length + 1, "One already scheduled by name is kept, a newly dated one is added");
+assert.equal(redated.activities.find(a => a.name === "Earthwork").start, "2027-05-03", "...and the kept one takes its new date (7 Dec)");
+assert.match(redated.log.at(-1).action, /added 1 and updated 1/);
+// lib/projects counts a milestone's end on the same week, without importing this module.
+{
+  const { milestoneEnd } = await import("../lib/projects.ts");
+  S.setWorkweek(6);
+  for (const [start, days] of [["2027-01-04", 45], ["2027-01-03", 1], ["2027-01-09", 2], ["2027-02-28", 13], ["2026-12-31", 300]])
+    assert.equal(milestoneEnd({ name: "m", start, days }), S.finishOf({ start: S.addWorkdays(start, 0), duration: days }), `${start} + ${days} work days`);
+  S.setWorkweek(5);
+}
+
+// ── The site's week: Monday to Saturday (Marcel, 7 Dec: "six days a week, not seven. The Sundays they don't work") ──
+S.setWorkweek(6);
+assert.equal(S.addWorkdays("2026-10-02", 1), "2026-10-03", "Friday + 1 = Saturday");
+assert.equal(S.addWorkdays("2026-10-03", 1), "2026-10-05", "Saturday + 1 = Monday");
+assert.equal(S.addWorkdays("2026-10-04", 0), "2026-10-05", "A Sunday counts as the Monday");
+assert.equal(S.addWorkdays("2026-10-05", -1), "2026-10-03", "The working day before a Monday is the Saturday");
+assert.equal(S.workdaysBetween("2026-10-02", "2026-10-09"), 6);
+assert.deepEqual([S.isWorkday("2026-10-03"), S.isWorkday("2026-10-04"), S.workdaysPerWeek()], [true, false, 6]);
+assert.equal(S.finishOf({ start: "2026-10-05", duration: 6 }), "2026-10-10", "Six work days: Monday to Saturday");
+const xml6 = S.toMsProjectXml(base, "P");
+assert.match(xml6, /<CalendarUID>1<\/CalendarUID><MinutesPerDay>480<\/MinutesPerDay><MinutesPerWeek>2880<\/MinutesPerWeek><DaysPerMonth>26<\/DaysPerMonth>/, "MS Project gets the 6-day week");
+assert.match(xml6, /<WeekDay><DayType>1<\/DayType><DayWorking>0<\/DayWorking><\/WeekDay>/, "Sunday off");
+assert.match(xml6, /<WeekDay><DayType>7<\/DayType><DayWorking>1<\/DayWorking>/, "Saturday worked");
+assert.equal(S.parseMsProjectXml(xml6).activities.length, base.activities.length, "The 6-day file reads back in");
+
+// Milestones with work days are bars on the schedule (Marcel, 7 Dec: "it had just dots"); changed days update them, and
+// one that has started is left as it is.
+const plan = [{ name: "Earthwork", start: "2027-01-04", days: 45 }, { name: "Steel erection", start: "2027-03-01" }, { name: "Roofing", start: "", days: 20 }];
+const bars = S.addProjectMilestones(S.EMPTY_SCHEDULE, plan, "Victor", at);
+assert.deepEqual(bars.activities.map(a => [a.name, a.start, a.duration, S.finishOf(a)]), [["Earthwork", "2027-01-04", 45, "2027-02-24"], ["Steel erection", "2027-03-01", 0, "2027-03-01"]], "45 work days from Monday 4 Jan end Wednesday 24 Feb; no days: a milestone; no date: waits");
+assert.deepEqual(S.pendingProjectMilestones(bars, plan), { add: 0, update: 0 });
+const longerPlan = [{ ...plan[0], days: 50 }, plan[1]];
+assert.deepEqual(S.pendingProjectMilestones(bars, longerPlan), { add: 0, update: 1 });
+assert.equal(S.addProjectMilestones(bars, longerPlan, "Victor", at).activities[0].duration, 50, "Longer in Project information: longer on the schedule");
+const begun = { ...bars, activities: bars.activities.map(a => a.name === "Earthwork" ? { ...a, progress: 20 } : a) };
+assert.deepEqual(S.pendingProjectMilestones(begun, longerPlan), { add: 0, update: 0 }, "Started work keeps its dates");
+assert.equal(S.addProjectMilestones(begun, longerPlan, "Victor", at), begun);
 
 console.log(`Schedule checked: ${base.activities.length} sample activities; working days, FS/SS/FF/SF and lags, push-only date shift, critical path and float, progress, look-ahead, phases, MS Project XML in and out, CSV.`);

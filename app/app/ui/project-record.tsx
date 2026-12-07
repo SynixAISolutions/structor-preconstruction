@@ -1,18 +1,30 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
 import { ArrowRight, ArrowUpRight, Box, ChevronRight, CloudUpload, FileStack, FileText, HardHat, MapPin, Plus, ShieldCheck, Trash2, X } from "lucide-react";
 import {
   CERTIFICATION_PROGRAMS, DELIVERY_METHODS, ESTIMATE_STAGES, deliveryMethodLabel, estimateStageLabel, PROJECT_FORM_FIELDS, PROJECT_TYPES, TAX_STATUSES, WORK_TYPES,
-  parseProjectForm, squareFeetLabel, standardMilestones, type Milestone, type Project, type ProjectFormErrors, type WorkType,
+  loadProjects, milestoneEnd, MILESTONE_MAX_DAYS, parseProjectForm, sampleProjectRecords, squareFeetLabel, standardMilestones, type Milestone, type Project, type ProjectFormErrors, type WorkType,
 } from "../../lib/projects";
 import { caretAfterDigits, displayDate, groupDigits } from "../../lib/format";
 import { offeredScreen, screenLabel, type Screen } from "../../lib/screens";
-import { addProjectMember, CONSTRUCTION_ROLES, fullName, splitName } from "../../lib/project-team";
+import { addProjectMember, fullName, splitName, teamRoles } from "../../lib/project-team";
+import { assignTrades, tradesOwnedBy } from "../../lib/procurement";
+import { useProcurement } from "../../lib/use-procurement";
 import { Badge, Button, Modal, PageHeader, Panel, usd } from "./shared";
 import { useProjectDocuments } from "../../lib/project-files-client";
 import { uploadInBackground } from "../../lib/upload-notices";
 import { SetupContinueCard } from "./project-health";
+
+/** Every role the company uses, its own typed ones included (lib/project-team teamRoles). */
+const useTeamRoles = (extra: string[] = []) => useMemo(() => teamRoles(loadProjects() ?? sampleProjectRecords, extra), [extra.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
+
+/** A role picked from the company's roles, or typed when it isn't one of them ("Add your own role…"). */
+function RoleField({ name, value, onChange, roles, label, required = false }: { name: string; value: string; onChange: (role: string) => void; roles: string[]; label: string; required?: boolean }) {
+  const [typing, setTyping] = useState(!!value && !roles.includes(value));
+  if (typing) return <label className="ui-field">{label}<span className="project-role-custom"><input name={name} value={value} maxLength={60} required={required} placeholder="Type the role" autoComplete="off" autoFocus onChange={e => onChange(e.target.value)}/><button type="button" className="ui-icon-btn" aria-label="Choose a role from the list instead" title="Choose from the list" onClick={() => { setTyping(false); onChange(""); }}><X size={14}/></button></span></label>;
+  return <label className="ui-field">{label}<select name={name} value={value} required={required} onChange={e => { if (e.target.value === "__own") { setTyping(true); onChange(""); } else onChange(e.target.value); }}><option value="">Choose a role</option>{roles.map(r => <option key={r} value={r}>{r}</option>)}<option value="__own">Add your own role…</option></select></label>;
+}
 
 function FieldError({ errors, field }: { errors: ProjectFormErrors; field: keyof typeof PROJECT_FORM_FIELDS }) {
   return errors[field] ? <small className="project-field-error" role="alert">{errors[field]}</small> : null;
@@ -86,6 +98,7 @@ export function ProjectForm({ project, onSave, onCancel, onBusyChange }: { proje
     : [{ program: "", percent: "" }]);
   const [milestones, setMilestones] = useState<Milestone[]>(project?.milestones ?? standardMilestones());
   const [team, setTeam] = useState(project?.team.length ? project.team.map(m => { const [first, last] = splitName(m.name); return { first, last, role: m.role }; }) : [{ first: "", last: "", role: "" }]);
+  const roles = useTeamRoles(project?.team.map(m => m.role));
   const [errors, setErrors] = useState<ProjectFormErrors>({});
   // New projects start with the milestone rows folded; editing a project, or a milestone error, shows them.
   const [milestonesOpen, setMilestonesOpen] = useState(!!project);
@@ -165,7 +178,7 @@ export function ProjectForm({ project, onSave, onCancel, onBusyChange }: { proje
     </section>
 
     <section className="project-form-section">
-      <h3>Kickoff</h3><p>Dates and bid requirements for the subcontractor kickoff.</p>
+      <h3>Kickoff</h3><p>Dates and bid requirements for the internal kickoff meeting.</p>
       <div className="ui-form-grid">
         <label className="ui-field">Scopes to subcontractors<input type="date" name={f.scopesDue} defaultValue={project?.kickoff?.scopesDue ?? ""} max={dates.due || undefined} aria-invalid={!!errors.scopesDue}/><FieldError errors={errors} field="scopesDue"/></label>
         <label className="ui-field">RFI responses<input type="date" name={f.rfiResponses} defaultValue={project?.kickoff?.rfiResponses ?? ""} min={dates.rfi || undefined} max={dates.due || undefined} aria-invalid={!!errors.rfiResponses}/>{dates.rfi && !errors.rfiResponses && <small>On or after the RFI deadline, {displayDate(dates.rfi)}</small>}<FieldError errors={errors} field="rfiResponses"/></label>
@@ -187,12 +200,13 @@ export function ProjectForm({ project, onSave, onCancel, onBusyChange }: { proje
       </button>}
       {!showMilestones && <small className="project-form-note">Add or edit dates later in Project information.</small>}
       <div hidden={!showMilestones} id="project-milestone-rows">
-      <div className="project-form-section-head"><div><h3>Project milestones</h3><p>When each part of the work starts. Leave a date blank until it's known and fill it in later from Project information; remove what doesn't apply. The AI uses these to build the schedule.</p></div><Button onClick={() => setMilestones(rows => [...rows, { name: "", start: "" }])}><Plus size={14}/>Add milestone</Button></div>
+      <div className="project-form-section-head"><div><h3>Project milestones</h3><p>When each part of the work starts and how many work days it takes (Monday to Saturday). Leave a date blank until it's known and fill it in later from Project information; remove what doesn't apply. The schedule shows each as a bar from its start.</p></div><Button onClick={() => setMilestones(rows => [...rows, { name: "", start: "" }])}><Plus size={14}/>Add milestone</Button></div>
       <div className="project-milestones" role="group" aria-label="Project milestones">
-        {milestones.length > 0 && <div className="project-milestone-head" aria-hidden><span>Milestone</span><span>Starts</span></div>}
+        {milestones.length > 0 && <div className="project-milestone-head" aria-hidden><span>Milestone</span><span>Starts</span><span>Work days</span></div>}
         {milestones.map((milestone, index) => <div className="project-repeat-row milestone" key={index}>
           <label className="ui-field"><input name={f.milestoneName} value={milestone.name} maxLength={120} placeholder="e.g. Steel erection" aria-label={`Milestone ${index + 1}`} onChange={e => setMilestones(rows => rows.map((row, i) => i === index ? { ...row, name: e.target.value } : row))}/></label>
           <label className="ui-field"><input type="date" name={f.milestoneStart} value={milestone.start} min={dates.start || undefined} max={dates.finish || undefined} aria-label={`${milestone.name || `Milestone ${index + 1}`} starts`} aria-invalid={!!errors.milestones && !!milestone.start && ((!!dates.start && milestone.start < dates.start) || (!!dates.finish && milestone.start > dates.finish))} onChange={e => setMilestones(rows => rows.map((row, i) => i === index ? { ...row, start: e.target.value } : row))}/></label>
+          <label className="ui-field project-milestone-days"><input type="number" inputMode="numeric" name={f.milestoneDays} min={1} max={MILESTONE_MAX_DAYS} step={1} value={milestone.days ?? ""} placeholder="Days" aria-label={`${milestone.name || `Milestone ${index + 1}`} work days`} onChange={e => { const days = e.target.value.trim(); setMilestones(rows => rows.map((row, i) => i === index ? { ...row, days: days ? Math.max(0, Math.round(Number(days))) || undefined : undefined } : row)); }}/>{milestoneEnd(milestone) && <small>Ends {displayDate(milestoneEnd(milestone))}</small>}</label>
           <button type="button" className="ui-icon-btn" aria-label={`Remove ${milestone.name || `milestone ${index + 1}`}`} onClick={() => setMilestones(rows => rows.filter((_, i) => i !== index))}><Trash2 size={15}/></button>
         </div>)}
       </div>
@@ -214,7 +228,7 @@ export function ProjectForm({ project, onSave, onCancel, onBusyChange }: { proje
 
     <section className="project-form-section">
       <div className="project-form-section-head"><div><h3>Project team</h3><p>Record each team member and their project role.</p></div><Button onClick={() => setTeam(rows => [...rows, { first: "", last: "", role: "" }])}><Plus size={14}/>Add person</Button></div>
-      <div className="project-repeat-list">{team.map((member, index) => <div className="project-repeat-row team" key={index}><label className="ui-field">First name<input name={f.teamName} value={member.first} autoComplete="off" onChange={e => setTeam(rows => rows.map((row, i) => i === index ? { ...row, first: e.target.value } : row))}/></label><label className="ui-field">Last name<input name={f.teamLast} value={member.last} autoComplete="off" onChange={e => setTeam(rows => rows.map((row, i) => i === index ? { ...row, last: e.target.value } : row))}/></label><label className="ui-field">Role<select name={f.teamRole} value={member.role} onChange={e => setTeam(rows => rows.map((row, i) => i === index ? { ...row, role: e.target.value } : row))}><option value="">Choose a role</option>{member.role && !CONSTRUCTION_ROLES.some(r=>r===member.role) && <option value={member.role}>{member.role}</option>}{CONSTRUCTION_ROLES.map(r=><option key={r}>{r}</option>)}</select></label><button type="button" className="ui-icon-btn" aria-label={"Remove team member " + (index + 1)} onClick={() => setTeam(rows => rows.filter((_, i) => i !== index))}><Trash2 size={15}/></button></div>)}</div>
+      <div className="project-repeat-list">{team.map((member, index) => <div className="project-repeat-row team" key={index}><label className="ui-field">First name<input name={f.teamName} value={member.first} autoComplete="off" onChange={e => setTeam(rows => rows.map((row, i) => i === index ? { ...row, first: e.target.value } : row))}/></label><label className="ui-field">Last name<input name={f.teamLast} value={member.last} autoComplete="off" onChange={e => setTeam(rows => rows.map((row, i) => i === index ? { ...row, last: e.target.value } : row))}/></label><RoleField name={f.teamRole} label="Role" roles={roles} value={member.role} onChange={role => setTeam(rows => rows.map((row, i) => i === index ? { ...row, role } : row))}/><button type="button" className="ui-icon-btn" aria-label={"Remove team member " + (index + 1)} onClick={() => setTeam(rows => rows.filter((_, i) => i !== index))}><Trash2 size={15}/></button></div>)}</div>
       <FieldError errors={errors} field="teamName"/>
     </section>
 
@@ -238,7 +252,12 @@ const certificationText = (project: Project) => project.certifications.length
 export function ProjectInformation({ project, onSave, onDelete, navigate, cover }: { project: Project; onSave: (project: Project) => void; onDelete?: () => void; navigate: (screen: Screen) => void; cover: ReactNode }) {
   const [editing, setEditing] = useState(false);
   const [formBusy, setFormBusy] = useState(false);
-  const [addingMember, setAddingMember] = useState(false), [memberError, setMemberError] = useState("");
+  const [addingMember, setAddingMember] = useState(false), [memberError, setMemberError] = useState(""), [newRole, setNewRole] = useState("");
+  const roles = useTeamRoles(project.team.map(m => m.role));
+  // Marcel, 7 Dec: assign trades to the project team here, as well as in Scopes & bid forms.
+  const { state: procurement, run: runProcurement } = useProcurement();
+  const [assigning, setAssigning] = useState<string | null>(null), [chosenTrades, setChosenTrades] = useState<string[]>([]);
+  const openTrades = (member: string) => { setAssigning(member); setChosenTrades(tradesOwnedBy(procurement, member).map(p => p.id)); };
   const workType = WORK_TYPES.find(option => option.value === project.workType)?.label ?? "Not recorded";
   const taxStatus = TAX_STATUSES.find(option => option.value === project.taxStatus)?.label ?? "Not recorded";
   const kickoff = project.kickoff;
@@ -257,17 +276,22 @@ export function ProjectInformation({ project, onSave, onDelete, navigate, cover 
     <div className="info-cover">{cover}<div><Badge tone="green">{project.status}</Badge><h2>{project.type}</h2><p><MapPin size={16}/>{project.location}</p></div></div>
     {offeredScreen("turnover") && <SetupContinueCard project={project} navigate={navigate}/>}
     <div className="ui-two-col"><div className="info-main"><Panel title="Project brief" subtitle="Visible to the project team and invited partners"><div className="info-body"><p>{project.description || "No project brief has been recorded."}</p><dl className="info-grid">{details.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></div></Panel>
-      <Panel title="Project milestones" subtitle={milestones.length ? `${dated.length} of ${milestones.length} dated · used to build the schedule` : "None recorded"} action={<Button onClick={() => setEditing(true)}>{dated.length < milestones.length ? "Add dates" : "Edit"}</Button>}><div className="info-body">{milestones.length ? <dl className="info-grid info-milestones">{milestones.map((m, i) => <div key={`${m.name}-${i}`}><dt>{m.name}</dt><dd>{m.start ? displayDate(m.start) : "Not set"}</dd></div>)}</dl> : <p className="project-empty-note">No milestones recorded. Edit the project information to add them.</p>}</div></Panel></div>
+      <Panel title="Project milestones" subtitle={milestones.length ? `${dated.length} of ${milestones.length} dated · used to build the schedule` : "None recorded"} action={<Button onClick={() => setEditing(true)}>{dated.length < milestones.length ? "Add dates" : "Edit"}</Button>}><div className="info-body">{milestones.length ? <dl className="info-grid info-milestones">{milestones.map((m, i) => <div key={`${m.name}-${i}`}><dt>{m.name}</dt><dd>{m.start ? displayDate(m.start) : "Not set"}{m.days ? <small className="info-milestone-days">{m.days} work day{m.days === 1 ? "" : "s"}{m.start ? ` · ends ${displayDate(milestoneEnd(m))}` : ""}</small> : null}</dd></div>)}</dl> : <p className="project-empty-note">No milestones recorded. Edit the project information to add them.</p>}</div></Panel></div>
       <div className="info-side"><Panel title="Kickoff"><div className="info-body"><dl className="info-grid">{[
         ["Bid deadline",displayDate(project.due)],["Pre-bid RFI deadline",displayDate(project.rfi)],
         ["Scopes to subcontractors",displayDate(kickoff?.scopesDue||"")],["RFI responses",displayDate(kickoff?.rfiResponses||"")],
         ["Drawing Flip",displayDate(kickoff?.drawingFlip||"")],["Job walk",jobWalk],
         ["Minimum bidders per trade",String(kickoff?.minBidders??3)],["Wage scale",wage]
-      ].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></div></Panel><Panel title="Project team" action={<Button onClick={() => {setAddingMember(true);setMemberError("");}}><Plus size={14}/>Add member</Button>}><div className="team-list">{project.team.length ? project.team.map(member => <div key={member.name + "-" + member.role}><span className="user-avatar">{member.name.split(/\s+/).map(part => part[0]).join("").slice(0, 2).toUpperCase()}</span><div><strong>{member.name}</strong><small>{member.role || "Role not recorded"}</small></div></div>) : <p className="project-empty-note">No project team recorded.</p>}</div></Panel>
+      ].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></div></Panel><Panel title="Project team" action={<Button onClick={() => {setAddingMember(true);setMemberError("");setNewRole("");}}><Plus size={14}/>Add member</Button>}><div className="team-list">{project.team.length ? project.team.map(member => { const owns = tradesOwnedBy(procurement, member.name); return <div key={member.name + "-" + member.role}><span className="user-avatar">{member.name.split(/\s+/).map(part => part[0]).join("").slice(0, 2).toUpperCase()}</span><div><strong>{member.name}</strong><small>{member.role || "Role not recorded"}</small>{owns.length > 0 && <small className="team-trades">Owns {owns.map(p => p.name).join(", ")}</small>}</div><button type="button" className="team-trades-btn" aria-label={`Assign trades to ${member.name}`} onClick={() => openTrades(member.name)}>{owns.length ? `${owns.length} trade${owns.length === 1 ? "" : "s"}` : "Assign trades"}</button></div>; }) : <p className="project-empty-note">No project team recorded.</p>}</div></Panel>
         <Panel title="Internal estimate"><div className="internal-value"><span><ShieldCheck size={15}/>TEAM VIEW</span><strong>{project.valueBlank ? "Value not set" : usd(project.value)}</strong><p>Planning value for this project.</p>{offeredScreen("budget") && <Button onClick={() => navigate("budget")}>Budget breakdown<ArrowRight size={15}/></Button>}</div></Panel></div>
     </div>
     <div className="info-links">{[[screenLabel("documents"), "Drawings, manuals and reports", "documents", FileStack], ["RFP & bid requirements", "Owner requirements and key dates", offeredScreen("rfp-requirements") ? "rfp-requirements" : "documents", FileText], [screenLabel("packages"), "Trade scopes and assigned owners", "packages", Box]].filter(([, , destination]) => offeredScreen(destination as Screen)).map(([title, description, destination, Icon]) => { const LinkIcon = Icon as typeof Box; return <button key={String(title)} onClick={() => navigate(destination as Screen)}><LinkIcon size={24}/><div><strong>{String(title)}</strong><small>{String(description)}</small></div><ArrowUpRight size={18}/></button>; })}</div>
-    {addingMember && <Modal title="Add project member" subtitle="Add a person to the project record." onClose={()=>setAddingMember(false)}><form onSubmit={e=>{e.preventDefault();const data=new FormData(e.currentTarget);try{onSave(addProjectMember(project,fullName(String(data.get("first")||""),String(data.get("last")||"")),String(data.get("role")||"")));setAddingMember(false);}catch(error){setMemberError(error instanceof Error?error.message:"Member could not be added.");}}}><label className="ui-field"><span>First name</span><input name="first" required maxLength={75} autoComplete="off"/></label><label className="ui-field"><span>Last name</span><input name="last" required maxLength={75} autoComplete="off"/></label><label className="ui-field"><span>Construction role</span><select name="role" required>{CONSTRUCTION_ROLES.map(r=><option key={r}>{r}</option>)}</select></label>{memberError&&<p role="alert">{memberError}</p>}<Button type="submit" variant="primary">Add member</Button></form></Modal>}
+    {assigning && <Modal title={`Trades ${assigning} owns`} subtitle="Their name shows on each trade in Scopes & bid forms. A trade owned by someone else moves to them." onClose={() => setAssigning(null)}>
+      {procurement.packages.length ? <div className="team-trade-list">{[...procurement.packages].sort((a, b) => a.code.localeCompare(b.code)).map(p => <label key={p.id}><input type="checkbox" aria-label={`${p.code} ${p.name}`} checked={chosenTrades.includes(p.id)} onChange={e => setChosenTrades(ids => e.target.checked ? [...ids, p.id] : ids.filter(id => id !== p.id))}/><span><strong>{p.name}</strong><small>{p.code}{p.owner && p.owner !== assigning ? ` · now ${p.owner}` : ""}</small></span></label>)}</div>
+        : <p className="project-empty-note">No trades yet. They appear once the AI reads the drawings and specifications, or when a trade package is added in Scopes & bid forms.</p>}
+      <div className="proc-form-actions"><Button onClick={() => setAssigning(null)}>Cancel</Button>{procurement.packages.length > 0 && <Button variant="primary" onClick={() => { const message = runProcurement(s => assignTrades(s, assigning, chosenTrades)); if (message) setMemberError(message); setAssigning(null); }}>Save trades</Button>}</div>
+    </Modal>}
+    {addingMember && <Modal title="Add project member" subtitle="Add a person to the project record." onClose={()=>setAddingMember(false)}><form onSubmit={e=>{e.preventDefault();const data=new FormData(e.currentTarget);try{onSave(addProjectMember(project,fullName(String(data.get("first")||""),String(data.get("last")||"")),String(data.get("role")||"")));setAddingMember(false);}catch(error){setMemberError(error instanceof Error?error.message:"Member could not be added.");}}}><label className="ui-field"><span>First name</span><input name="first" required maxLength={75} autoComplete="off"/></label><label className="ui-field"><span>Last name</span><input name="last" required maxLength={75} autoComplete="off"/></label><RoleField name="role" label="Role" roles={roles} value={newRole} onChange={setNewRole} required/>{memberError&&<p role="alert">{memberError}</p>}<Button type="submit" variant="primary">Add member</Button></form></Modal>}
     {editing && <Modal title="Edit project information" subtitle="Update the project record used across the workspace." wide onClose={() => { if (!formBusy) setEditing(false); }}><ProjectForm project={project} onBusyChange={setFormBusy} onCancel={() => setEditing(false)} onSave={updated => { onSave(updated); setEditing(false); }}/></Modal>}
   </>;
 }

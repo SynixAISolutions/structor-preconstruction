@@ -76,6 +76,8 @@
     "node --experimental-strip-types --no-warnings scripts/check-forecasts.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-ve-log.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-schedule-procurement.mjs",
+    "node --experimental-strip-types --no-warnings scripts/check-schedule-pdf.mjs",
+    "node --experimental-strip-types --no-warnings scripts/check-project-team.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-buyout.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-aggregate-limits.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-demo-names.mjs",
