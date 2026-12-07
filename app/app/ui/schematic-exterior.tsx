@@ -22,6 +22,7 @@ import { schematicCameraFit } from "./schematic-scene";
 import { StoredDocumentViewer } from "./project-file-viewer";
 import { Badge, Button, Empty, Modal, PageHeader, Panel, PreviewNote, type ViewProps } from "./shared";
 import "./schematic-exterior.css";
+import { costNote } from "../../lib/clean-demo";
 
 const FOV = 40;
 const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
@@ -170,7 +171,7 @@ export function ExteriorModelStudio({ project, navigate, notify }: { project: Pr
       const reading = await readFacade({ documents, model, signal: control.signal, onProgress: text => { if (!control.signal.aborted) setProgress(text); } });
       if (control.signal.aborted) return;
       setPending(reading); setPendingLabel("AI reading · Not saved"); setHighlight(null);
-      setProgress(`Read ${reading.elevations.length} elevation${reading.elevations.length === 1 ? "" : "s"}${reading.cost ? ` for $${reading.cost.toFixed(2)}` : ""}. Check the materials, then keep this reading.`);
+      setProgress(`Read ${reading.elevations.length} elevation${reading.elevations.length === 1 ? "" : "s"}${costNote(reading.cost ? ` for $${reading.cost.toFixed(2)}` : "")}. Check the materials, then keep this reading.`);
     } catch (failure) { if (!control.signal.aborted) { setError(failure instanceof Error ? failure.message : "The facade could not be read."); setProgress(""); } }
     finally { if (abort.current === control) { setBusy(false); abort.current = null; } }
   }

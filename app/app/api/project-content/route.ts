@@ -1,4 +1,4 @@
-import { renameDemoNamesDeep } from "../../../lib/demo-names";
+import { renameForProject } from "../../../lib/demo-names";
 import { validId } from "../../../lib/project-files";
 import type { ContentOp } from "../../../lib/project-content";
 import { changeContent, readContent } from "../../../lib/project-content-store";
@@ -7,12 +7,12 @@ import { changeContent, readContent } from "../../../lib/project-content-store";
 // GET reads them; POST applies a list of changes, all or none. The demo password (proxy.ts) guards this like every route.
 export const runtime = "nodejs";
 
-const json = (body: unknown, status = 200) => Response.json(renameDemoNamesDeep(body), { status, headers: { "cache-control": "no-store" } });
+const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 
 export async function GET(request: Request) {
   const projectId = new URL(request.url).searchParams.get("project");
   if (!validId(projectId)) return json({ error: "Name the project." }, 400);
-  return json((await readContent(projectId)).content);
+  return json(renameForProject(projectId, (await readContent(projectId)).content));
 }
 
 export async function POST(request: Request) {
@@ -23,7 +23,7 @@ export async function POST(request: Request) {
   if (!ops.length || ops.length > 50) return json({ error: "Send between 1 and 50 changes." }, 400);
   const by = typeof body.by === "string" && body.by.trim() ? body.by.trim().slice(0, 80) : "Unknown";
   try {
-    return json(await changeContent(body.projectId as string, ops, by));
+    return json(renameForProject(body.projectId, await changeContent(body.projectId as string, ops, by)));
   } catch (error) {
     return json({ error: error instanceof Error ? error.message : "The change could not be saved." }, 400);
   }

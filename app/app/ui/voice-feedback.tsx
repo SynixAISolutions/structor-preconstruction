@@ -231,7 +231,7 @@ export function PageVoiceFeedback({ page, notify, onOpenPage }: {
 
   const attached = draft && ["review", "sending", "sent"].includes(phase) ? draft.page : phase === "requesting" || phase === "recording" ? target : page;
   return <>
-    {!open && <button className="voice-launcher" onClick={() => { setTab("Record message"); setOpen(true); }} aria-label="Record feedback for this page"><Mic size={18}/><span>Record feedback</span></button>}
+    {!open && <button className="voice-launcher top-tip" onClick={() => { setTab("Record message"); setOpen(true); }} aria-label="Record feedback for this page" data-tip="Record feedback on this page"><Mic size={18}/><span>Record feedback</span></button>}
     {open && <Modal title="Page feedback" subtitle="Record what you would like changed. Your message is saved for the review team." onClose={close}>
       <div className="voice-panel">
         <Tabs tabs={["Record message", "Messages"]} value={tab} onChange={value => { if (!busy) setTab(value); }}/>

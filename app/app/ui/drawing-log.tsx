@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, GitCompareArrows, GitBranchPlus, LayoutGrid, Layers, List } from "lucide-react";
+import { Check, GitCompareArrows, GitBranchPlus, LayoutGrid, Layers, List, ZoomIn } from "lucide-react";
 import { drawingLog, sheetKey, withSheetNumbers, type DrawingLog, type LogSet, type LogSheet, type SheetVersion, type StoredDocument } from "../../lib/project-files";
 import { updateProjectDocument } from "../../lib/project-files-client";
 import { displayDate } from "../../lib/format";
-import { Button, Empty, SearchBox } from "./shared";
-import { StoredPage } from "./project-file-viewer";
+import { Button, Empty, Modal, SearchBox } from "./shared";
+import { StoredDocumentViewer, StoredPage } from "./project-file-viewer";
 import type { ContentLocation } from "./content-viewer";
 import "./drawing-log.css";
 
@@ -22,16 +22,24 @@ export function SheetVersions({ sheet, selected, onOpen, disabled }: { sheet: Lo
 }
 
 // Render only near the viewport; a full set can contain hundreds of pages.
-export function SheetThumbnail({ doc, page }: { doc: StoredDocument; page: number }) {
+export function SheetThumbnail({ doc, page, enlarge = false }: { doc: StoredDocument; page: number; enlarge?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
+  // Arslan, 6 Dec: in the upload check, a sheet the AI couldn't name must be readable to name it: click to enlarge.
+  const [open, setOpen] = useState(false);
+  const [shown, setShown] = useState(page);
   useEffect(() => {
     if (!ref.current) return;
     const observer = new IntersectionObserver(entries => { if (entries.some(e => e.isIntersecting)) { setVisible(true); observer.disconnect(); } }, { rootMargin: "200px" });
     observer.observe(ref.current);
     return () => observer.disconnect();
   }, []);
-  return <div ref={ref} className="dl-thumbnail">{visible ? <StoredPage doc={doc} page={page} size={600}/> : <Layers size={28} aria-hidden="true"/>}</div>;
+  const image = <div ref={ref} className="dl-thumbnail">{visible ? <StoredPage doc={doc} page={page} size={600}/> : <Layers size={28} aria-hidden="true"/>}</div>;
+  if (!enlarge) return image;
+  return <>
+    <button type="button" className="dl-thumbnail-open" onClick={() => { setShown(page); setOpen(true); }} aria-label={`Enlarge page ${page}`} title="Click to enlarge">{image}<span className="dl-thumbnail-zoom"><ZoomIn size={13}/>Enlarge</span></button>
+    {open && <Modal title={`Page ${page}`} subtitle={doc.name} wide onClose={() => setOpen(false)}><StoredDocumentViewer doc={doc} page={shown} onPageChange={setShown}/></Modal>}
+  </>;
 }
 
 export function SetSummary({ set }: { set: LogSet }) {
@@ -67,7 +75,7 @@ export function SheetCollection({ sheets, grid, onOpen, onRevision }: { sheets: 
 export function UploadCheck({ documents, ids, onDone }: { documents: StoredDocument[]; ids: string[]; onDone: () => void }) {
   const [saving, setSaving] = useState(false);
   const sets = drawingLog(documents).sets.filter(s => ids.includes(s.doc.id));
-  return <div className="dl-upload-check"><p className="dl-check-note"><Check size={17}/>Your files are stored. Review the matches or come back from the sets timeline.</p>{sets.map(set => <section className="dl-check-set" key={set.doc.id}><h3>{set.doc.name}</h3><SetSummary set={set}/>{!!set.repeated.length && <p className="dl-warning" role="status">Repeated sheet numbers: {set.repeated.join(", ")}. Only the first page of each number appears in the log. Correct the other page’s number below if it is a different sheet.</p>}<div className="dl-check-pages">{set.doc.sheets.filter(s => set.unnamed.includes(s.page) || [...set.added, ...set.revised, ...set.repeated].some(n => sheetKey(n) === sheetKey(s.sheet))).map(s => <article key={s.page}><SheetThumbnail doc={set.doc} page={s.page}/><div><strong>{s.sheet || `Page ${s.page} · Number not read`}</strong><small>{s.title || `Page ${s.page}`}</small><span className="dl-change-badge">{!s.sheet ? "Needs a number" : set.repeated.some(n => sheetKey(n) === sheetKey(s.sheet)) ? "Repeated number" : set.revised.some(n => sheetKey(n) === sheetKey(s.sheet)) ? "Revised" : "New"}</span>{(!s.sheet || set.repeated.some(n => sheetKey(n) === sheetKey(s.sheet))) && <SheetNaming doc={set.doc} page={s.page} busy={saving} setBusy={setSaving}/>}</div></article>)}</div></section>)}<div className="intel-dialog-actions"><Button variant="primary" onClick={onDone}><Check size={16}/>Looks right</Button></div></div>;
+  return <div className="dl-upload-check"><p className="dl-check-note"><Check size={17}/>Your files are stored. Review the matches or come back from the sets timeline.</p>{sets.map(set => <section className="dl-check-set" key={set.doc.id}><h3>{set.doc.name}</h3><SetSummary set={set}/>{!!set.repeated.length && <p className="dl-warning" role="status">Repeated sheet numbers: {set.repeated.join(", ")}. Only the first page of each number appears in the log. Correct the other page’s number below if it is a different sheet.</p>}<div className="dl-check-pages">{set.doc.sheets.filter(s => set.unnamed.includes(s.page) || [...set.added, ...set.revised, ...set.repeated].some(n => sheetKey(n) === sheetKey(s.sheet))).map(s => <article key={s.page}><SheetThumbnail doc={set.doc} page={s.page} enlarge/><div><strong>{s.sheet || `Page ${s.page} · Number not read`}</strong><small>{s.title || `Page ${s.page}`}</small><span className="dl-change-badge">{!s.sheet ? "Needs a number" : set.repeated.some(n => sheetKey(n) === sheetKey(s.sheet)) ? "Repeated number" : set.revised.some(n => sheetKey(n) === sheetKey(s.sheet)) ? "Revised" : "New"}</span>{(!s.sheet || set.repeated.some(n => sheetKey(n) === sheetKey(s.sheet))) && <SheetNaming doc={set.doc} page={s.page} busy={saving} setBusy={setSaving}/>}</div></article>)}</div></section>)}<div className="intel-dialog-actions"><Button variant="primary" onClick={onDone}><Check size={16}/>Looks right</Button></div></div>;
 }
 
 function SheetNaming({ doc, page, busy, setBusy }: { doc: StoredDocument; page: number; busy: boolean; setBusy: (busy: boolean) => void }) {

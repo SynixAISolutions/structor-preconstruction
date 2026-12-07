@@ -38,6 +38,8 @@ export function StandardScopePanel({ state, pkg, run, notify, by }: { state: Pro
   const [picked, setPicked] = useState<Set<string>>(new Set());
   // Lines printed in red, ticked one by one for this project.
   const [optionalPicked, setOptionalPicked] = useState<Set<string>>(new Set());
+  // Every other line goes on unless it is unticked here (Arslan, 6 Dec: "I'm trying to click to accept or not, and I can't").
+  const [skipped, setSkipped] = useState<Set<string>>(new Set());
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -58,7 +60,7 @@ export function StandardScopePanel({ state, pkg, run, notify, by }: { state: Pro
 
   const groups = checklistGroups(lines);
   // A red line goes on the bid form only when ticked for this project.
-  const chosen = lines.filter(l => picked.has(l.checklist) && (!l.optional || optionalPicked.has(l.key)));
+  const chosen = lines.filter(l => picked.has(l.checklist) && (l.optional ? optionalPicked.has(l.key) : !skipped.has(l.key)));
   const missing = missingStandard(state, pkg.id, chosen);
   const absent = new Set(missingStandard(state, pkg.id, lines).map(l => l.key));
   const optional = lines.filter(l => l.optional).length;
@@ -94,17 +96,20 @@ export function StandardScopePanel({ state, pkg, run, notify, by }: { state: Pro
     notify(failed ?? (added ? `${added} standard lines added across ${trades} trade${trades === 1 ? "" : "s"}.` : "Every trade already has its standard scope."));
   }
 
-  const toggleOptional = (key: string) => setOptionalPicked(current => {
+  const flip = (set: typeof setSkipped) => (key: string) => set(current => {
     const next = new Set(current);
     if (next.has(key)) next.delete(key); else next.add(key);
     return next;
   });
+  const toggleOptional = flip(setOptionalPicked), toggleSkipped = flip(setSkipped);
   const list = (rows: StandardLine[], title: string) => rows.length ? <section className="std-group"><h4>{title}<small>{rows.length}</small></h4><ul>{rows.map(l => {
     const on = !absent.has(l.key), text = l.section === "excludes" ? l.title.replace(/^Excluded:\s*/, "") : l.title;
     return <li key={l.key} className={`${on ? "on" : ""}${l.optional ? " optional" : ""}`}>
-      {l.optional && !on
+      {on
+        ? <span className="std-mark" aria-label="On this bid form" title="Already on this bid form"><Check size={13}/></span>
+        : l.optional
         ? <input type="checkbox" className="std-pick" checked={optionalPicked.has(l.key)} onChange={() => toggleOptional(l.key)} aria-label={`Add to this project: ${text}`}/>
-        : <span className="std-mark" aria-label={on ? "On this bid form" : "Not on this bid form"}>{on ? <Check size={13}/> : null}</span>}
+        : <input type="checkbox" className="std-pick" checked={!skipped.has(l.key)} onChange={() => toggleSkipped(l.key)} aria-label={`Add to this bid form: ${text}`}/>}
       <span><strong>{text}</strong>{l.detail && <small>{l.detail}</small>}</span>
       <span className="std-badges">{l.optional && <Badge tone="red">Not every project</Badge>}{l.fillIn && <Badge tone="amber">Fill in for this project</Badge>}</span></li>;
   })}</ul></section> : null;
@@ -129,6 +134,6 @@ export function StandardScopePanel({ state, pkg, run, notify, by }: { state: Pro
         {on && <>{list(g.lines.filter(l => l.section === "includes"), "Carried by this trade")}{list(g.lines.filter(l => l.section === "excludes"), "Exclusions")}</>}
       </section>;
     })}
-    <p className="std-note">Only ticked checklists are added, and of their red lines only the ones ticked. Added lines are approved and marked "Standard scope" on the bid form; lines with blanks stay drafts until this project's value is written in. "Every trade" adds each other trade's own checklist without its red lines. Edit or remove any line per project.</p>
+    <p className="std-note">Only ticked checklists are added, and of their lines only the ones ticked: untick a line to leave it off, and tick a red line when this project has that work. A line with a check mark is already on the bid form. Added lines are approved and marked "Standard scope" on the bid form; lines with blanks stay drafts until this project's value is written in. "Every trade" adds each other trade's own checklist without its red lines. Edit or remove any line per project.</p>
   </div>;
 }

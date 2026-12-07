@@ -15,6 +15,7 @@ import type { RunInput } from "../../lib/extraction";
 import type { TradePackage } from "../../lib/procurement";
 import type { StoredDocument } from "../../lib/project-files";
 import "./matched-multiple-trades.css";
+import { costNote } from "../../lib/clean-demo";
 
 /** Sheets listed on a note's card before "+ n more". */
 const SHEETS_SHOWN = 8;
@@ -54,7 +55,7 @@ export function MatchedMultipleTrades({ packages, addLines, notify }: { packages
       if (run) { const message = addLines(run); if (message) { notify(message); return; } }
       setSaved(current => current ? placeSettled(current, sure) : current);
       const notes = sameNotes(sure).length, left = sameNotes((saved?.multiple ?? []).filter(m => !sure.some(s => matchKey(s) === matchKey(m)))).length;
-      notify(`${notes ? `Structor AI placed ${notes} note${notes === 1 ? "" : "s"}` : "Structor AI placed no notes"}${cost ? ` for ${dollars(cost)}` : ""}; ${left} wait for you.${failed.length ? ` ${failed[0]}` : ""}`);
+      notify(`${notes ? `Structor AI placed ${notes} note${notes === 1 ? "" : "s"}` : "Structor AI placed no notes"}${costNote(cost ? ` for ${dollars(cost)}` : "")}; ${left} wait for you.${failed.length ? ` ${failed[0]}` : ""}`);
     } catch (error) {
       notify(error instanceof Error ? error.message : "Structor AI couldn't place the notes.");
     } finally {

@@ -434,6 +434,27 @@ export function reopenDraft(state: ExtractionState, draftId: string, by: string,
   return putDraft(state, { ...draft, removed: false, status: "pending-review", reviewedBy: null, reviewedAt: null, rejection: null, history: [...draft.history, { kind: "reopened", at, by: by.trim() }] });
 }
 
+/**
+ * Takes an accepted scope line back to the review queue (Arslan, 6 Dec: "What if I wanna unaccept it? It doesn't seem
+ * like there is"). The bid-form line its acceptance made is removed, and Drawing Flip highlights stop pointing at it;
+ * the finding waits for review again, with the undo in its history.
+ */
+export function unacceptDraft(records: ReviewRecords, draftId: string, by: string, at = now()): ReviewRecords {
+  needBy(by);
+  const found = findDraft(records.extraction, draftId);
+  if (found.status !== "accepted") fail("Only an accepted line can be taken back.");
+  if (found.kind !== "scope") fail("Only a scope line can be taken back here.");
+  const draft = found as ScopeDraft;
+  let { procurement, flip } = records;
+  const id = draft.acceptedId;
+  if (id && procurement.scopes.some(s => s.id === id)) {
+    procurement = { ...procurement, scopes: procurement.scopes.filter(s => s.id !== id) };
+    flip = { ...flip, regions: flip.regions.map(r => r.scopeIds.includes(id) ? { ...r, scopeIds: r.scopeIds.filter(x => x !== id), history: [...r.history, { kind: "unlinked" as const, at, by: by.trim(), scopeId: id }] } : r) };
+  }
+  const back: ScopeDraft = { ...draft, status: "pending-review", reviewedBy: null, reviewedAt: null, acceptedId: null, history: [...draft.history, { kind: "reopened", at, by: by.trim() }] };
+  return { extraction: putDraft(records.extraction, back), procurement, flip };
+}
+
 /** Delete hides a proposed line; its rejection and source remain in the run's audit. */
 export function deleteDraft(state: ExtractionState, draftId: string, by: string, at = now()): ExtractionState {
   const draft = findDraft(state, draftId);

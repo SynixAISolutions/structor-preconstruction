@@ -74,8 +74,8 @@ export function ThemeToggle({ reduced }: { reduced: boolean }) {
   }
 
   const dark = theme === "dark";
-  return <button type="button" className="theme-toggle" aria-label="Dark mode" aria-pressed={dark}
-    title={dark ? "Switch to light mode" : "Switch to dark mode"} onClick={toggle}>
+  return <button type="button" className="theme-toggle top-tip" aria-label="Dark mode" aria-pressed={dark}
+    data-tip={dark ? "Switch to light mode" : "Switch to dark mode"} onClick={toggle}>
     {dark ? <Sun size={16} aria-hidden="true"/> : <Moon size={16} aria-hidden="true"/>}
   </button>;
 }

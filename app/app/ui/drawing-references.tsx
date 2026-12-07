@@ -12,6 +12,7 @@ import { CONFIRM_ABOVE, dollars, estimateCost } from "../../lib/ai-cost";
 import { useAiReader } from "../../lib/ai-reader-client";
 import { StoredDocumentViewer, type MarkLayer } from "./project-file-viewer";
 import { Button, Modal } from "./shared";
+import { AI_DETAILS, costNote } from "../../lib/clean-demo";
 
 /**
  * Where a trade is on the drawings, grouped by discipline as Wyre lists them: the lines the AI found on every
@@ -42,15 +43,15 @@ export function PackageDrawingReferences({ pkg, packages, colors }: { pkg: Trade
   return <section className="pkg-drawing-refs" aria-label={`${pkg.name} on the drawings`}>
     <header><MapIcon size={14}/><strong>On the drawings</strong>
       <small role="status">{!ready ? "Loading the printed text of every sheet…" : error || (byAi
-        ? `${refs.length ? `${refs.length} sheet${refs.length === 1 ? "" : "s"}` : "No sheets"}, found by the AI (${ai!.model}) reading ${ai!.read} sheets on ${when}`
+        ? `${refs.length ? `${refs.length} sheet${refs.length === 1 ? "" : "s"}` : "No sheets"}, found by ${AI_DETAILS ? `the AI (${ai!.model})` : "Structor AI"} reading ${ai!.read} sheets on ${when}`
         : refs.length ? `${refs.length} sheet${refs.length === 1 ? "" : "s"} print this package's CSI numbers or section titles` : `Not in the printed text of the ${searchable} searchable sheets`)}</small>
     </header>
     {ready && !error && searchable > 0 && <p className="pkg-drawing-ocr" role="status">
       {aiRun.running
-        ? <>The AI is reading the sheets for every package: request {Math.min(aiRun.done + 1, aiRun.total)} of {aiRun.total}{aiRun.cost ? `, ${dollars(aiRun.cost)} so far` : ""}. Keep this tab open. <Button onClick={stopReferences}>Stop</Button></>
-        : <>{byAi ? `${ai!.cost ? `That reading cost ${dollars(ai!.cost)}. ` : ""}${ai!.current ? "" : "The drawings changed since the AI read them. "}` : "These are found by printed numbers and titles only. "}{confirming
-          ? <>This reading costs about {dollars(estimate ?? 0)} of Claude credits. <Button onClick={() => setConfirming(false)}>Cancel</Button> <Button onClick={() => { setConfirming(false); findWithAi(); }}>Yes, read the sheets</Button></>
-          : <Button onClick={askFirst}>{byAi ? "Have the AI read the sheets again" : "Find every package on the drawings with AI"}{estimate !== null ? ` (about ${dollars(estimate)}, ${aiWork.requests} requests)` : ""}</Button>}{(aiRun.failed.length > 0 ? aiRun.failed : ai?.failed ?? []).length > 0 && ` Not read: ${(aiRun.failed.length > 0 ? aiRun.failed : ai!.failed).slice(0, 3).join("; ")}.`}</>}
+        ? <>The AI is reading the sheets for every package: request {Math.min(aiRun.done + 1, aiRun.total)} of {aiRun.total}{costNote(aiRun.cost ? `, ${dollars(aiRun.cost)} so far` : "")}. Keep this tab open. <Button onClick={stopReferences}>Stop</Button></>
+        : <>{byAi ? `${costNote(ai!.cost ? `That reading cost ${dollars(ai!.cost)}. ` : "")}${ai!.current ? "" : "The drawings changed since the AI read them. "}` : "These are found by printed numbers and titles only. "}{confirming
+          ? <>{AI_DETAILS ? `This reading costs about ${dollars(estimate ?? 0)} of Claude credits.` : "Structor AI will read every sheet. It takes a few minutes."} <Button onClick={() => setConfirming(false)}>Cancel</Button> <Button onClick={() => { setConfirming(false); findWithAi(); }}>Yes, read the sheets</Button></>
+          : <Button onClick={askFirst}>{byAi ? "Have the AI read the sheets again" : "Find every package on the drawings with AI"}{costNote(estimate !== null ? ` (about ${dollars(estimate)}, ${aiWork.requests} requests)` : "")}</Button>}{(aiRun.failed.length > 0 ? aiRun.failed : ai?.failed ?? []).length > 0 && ` Not read: ${(aiRun.failed.length > 0 ? aiRun.failed : ai!.failed).slice(0, 3).join("; ")}.`}</>}
     </p>}
     {ready && (ocr.running || unsearched > 0 || ocr.failed.length > 0) && <p className="pkg-drawing-ocr" role="status">
       {ocr.running

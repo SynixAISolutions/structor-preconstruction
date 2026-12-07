@@ -1,4 +1,4 @@
-import { renameDemoNamesDeep } from "../../../../lib/demo-names";
+import { renameForProject } from "../../../../lib/demo-names";
 import { indexPages, searchPages, type PageIndex } from "../../../../lib/file-search";
 import { DOCUMENT_CATEGORIES, latestDocuments, validId } from "../../../../lib/project-files";
 import { readIndex, readText } from "../../../../lib/project-files-store";
@@ -10,7 +10,7 @@ export const runtime = "nodejs";
 
 const MAX_CHUNKS = 400;
 const indexes = new Map<string, PageIndex>();
-const json = (body: unknown, status = 200) => Response.json(renameDemoNamesDeep(body), { status });
+const json = (body: unknown, status = 200) => Response.json(body, { status });
 
 async function chunkIndex(projectId: string, docId: string, chunk: number): Promise<PageIndex | null> {
   const key = `${projectId}/${docId}/${chunk}`;
@@ -36,5 +36,5 @@ export async function GET(request: Request) {
     const index = await chunkIndex(projectId, doc.id, chunk);
     return index ? { doc, index } : null;
   })))).filter(e => e !== null);
-  return json({ results: searchPages(entries, query), files: docs.length, pages: entries.reduce((n, e) => n + e.index.pages.length, 0) });
+  return json(renameForProject(projectId, { results: searchPages(entries, query), files: docs.length, pages: entries.reduce((n, e) => n + e.index.pages.length, 0) }));
 }

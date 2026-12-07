@@ -4,7 +4,7 @@ import { register } from "node:module";
 register("./ts-resolver.mjs", import.meta.url);
 const M = await import("../lib/schematic-model.ts");
 const { EXTRA_JOBS } = await import("../lib/ai-jobs-more.ts");
-const { compactFloorPlanFromText, printedPlanLevels } = await import("../lib/floor-plan-label.ts");
+const { compactFloorPlanFromText, printedPlanCaption, printedPlanLevels } = await import("../lib/floor-plan-label.ts");
 const { dimensionedWallLayers } = await import("../lib/wall-assemblies.ts");
 const { drawingLengthFeet } = await import("../lib/drawing-dimensions.ts");
 const { printedSectionDatums, resolveSectionDatums, sectionDatumLevel } = await import("../lib/section-datums.ts");
@@ -565,5 +565,15 @@ const misread = M.consensusMarkers([[{ name: "LEVEL 01", elevation: 0 }, { name:
 assert.deepEqual(misread.markers.map(m => m.elevation), [0, 14], "The value more tiles agree on wins; a roof that no longer fits is dropped");
 assert.match(misread.warnings[0], /ROOF read as 68 ft doesn't fit/);
 assert.deepEqual(H.screen({ levels: [{ name: "LEVEL 02", elevation: "14'-0\"", at: [0.81, 0.4] }, { name: "LEVEL 01", elevation: 0, at: [3, 1] }] }).levels, [{ name: "LEVEL 02", elevation: 14, at: [0.81, 0.4] }, { name: "LEVEL 01", elevation: 0 }], "A position outside the image is dropped, not the marker");
+
+// Arslan, 6 Dec: Whittier's title blocks were read as "Revision", so its floor plans are found by their printed captions.
+assert.equal(printedPlanCaption("REFER TO FINISH PLANS FOR INTERIOR ELEVATION CALLOUTS\nFLOOR PLAN GENERAL NOTES\nAREA PLAN - LEVEL 01\nKEY PLAN:"), "AREA PLAN - LEVEL 01");
+assert.equal(printedPlanCaption("OVERALL PLANS -\nFLOOR PLAN-OVERALL- LEVEL 03\nFLOOR PLAN-OVERALL- LEVEL 02"), "FLOOR PLAN-OVERALL- LEVEL 03", "An overall sheet only when nothing else");
+assert.equal(printedPlanCaption("AREA PLAN - LEVEL U1"), "LEVEL B1 AREA PLAN", "Lower level U1 is basement level B1");
+for (const text of ["REFLECTED CEILING PLAN- LEVEL 01\nFINISH PLAN- LEVEL 01", "AREA PLAN - ROOF", "FURNITURE PLAN-OVERALL- LEVEL 01", "FLOOR PLAN GENERAL NOTES"]) assert.equal(printedPlanCaption(text), null, `Not a floor plan: ${text}`);
+{
+  const rows = ["LEVEL B1 AREA PLAN", "AREA PLAN - LEVEL 01", "AREA PLAN - LEVEL 02", "FLOOR PLAN-OVERALL- LEVEL 02", "AREA PLAN - LEVEL 03"].map((title, i) => ({ sheet: `A-11${i}`, title, discipline: "Architectural" }));
+  assert.deepEqual(M.levelPlanSheets(rows).map(p => [p.level, p.row.title]), [[-1, "LEVEL B1 AREA PLAN"], [1, "AREA PLAN - LEVEL 01"], [2, "AREA PLAN - LEVEL 02"], [3, "AREA PLAN - LEVEL 03"]], "Each captioned level is a floor, the area plan before the overall one");
+}
 
 console.log("Schematic model checked: levels from plan titles, plan and section sheets, printed scale and area sizing, source frames, outline repair, level markers by tile consensus with close-up tie-breaks, level heights (including a missing base level), corrections, screened AI readings.");

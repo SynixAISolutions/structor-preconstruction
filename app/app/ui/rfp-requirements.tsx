@@ -6,12 +6,32 @@ import type { Project } from "../../lib/projects";
 import { latestDocuments, type StoredDocument } from "../../lib/project-files";
 import { useProjectDocuments } from "../../lib/project-files-client";
 import { readRequirements, triedReading, useRequirementReading } from "../../lib/rfp-requirements-client";
-import { EMPTY_REQUIREMENTS, MAX_REQUIREMENT_PAGES, PHASES, PLACEMENT_CHOICES, REQUIREMENTS_KEY, REQUIREMENT_GROUPS, REQUIREMENT_STATUSES, STAGE_LABELS, addRequirement, canRemove, filterRequirements, parsePlacementKey, placeRequirement, placementKey, placementOf, removeRequirement, requirementRows, requirementSections, requirementSummary, unreadFiles, updateRequirement, type Placement, type RequirementFilter, type RequirementGroup, type RequirementSection, type RequirementStatus, type RequirementsState, type RfpRequirement } from "../../lib/rfp-requirements";
+import { EMPTY_REQUIREMENTS, MAX_REQUIREMENT_PAGES, PHASES, PLACEMENT_CHOICES, REQUIREMENTS_KEY, REQUIREMENT_GROUPS, REQUIREMENT_STATUSES, STAGE_LABELS, addRequirement, canRemove, filterRequirements, parsePlacementKey, placeRequirement, placementKey, placementOf, removeRequirement, requirementRows, requirementSections, requirementSummary, unreadFiles, updateRequirement, type Placement, type RequirementFilter, type RequirementGroup, type RequirementSection, type RequirementStage, type RequirementStatus, type RequirementsState, type RfpRequirement } from "../../lib/rfp-requirements";
 import { sharedReady, useSharedStatus } from "../../lib/shared-sync";
 import { readDraft, useLocalDraft } from "../../lib/use-local-draft";
 import { StoredDocumentViewer } from "./project-file-viewer";
 import { Badge, Button, Empty, ExportButton, Modal, PageHeader, Panel, SearchBox, Source, Stats, exportRows, type ViewProps } from "./shared";
 import "./rfp-requirements.css";
+import { aiName, costNote } from "../../lib/clean-demo";
+
+/**
+ * Reads the open project's RFP and addenda as soon as they are stored, whichever page is open (Arslan, 6 Dec: "it doesn't
+ * start reading them until I go into this tab ... start reading it the same way it reads the drawings"). Mounted once in
+ * page.tsx; RFP requirements shows the progress, and the reading is the same one that page starts (lib/rfp-requirements-client).
+ */
+export function RfpAutoReader({ projectId }: { projectId: string }) {
+  const { documents, ready } = useProjectDocuments(projectId);
+  const files = useMemo(() => latestDocuments(documents).filter(d => d.category === "RFP" || d.category === "Addenda"), [documents]);
+  const { progress } = useRequirementReading();
+  useSharedStatus();
+  const pulled = sharedReady(projectId);
+  useEffect(() => {
+    if (!ready || !pulled || progress) return;
+    const next = unreadFiles(files, readDraft<RequirementsState>(projectId, REQUIREMENTS_KEY, EMPTY_REQUIREMENTS)).find(f => !triedReading(f.id));
+    if (next) void readRequirements(projectId, next);
+  }, [ready, pulled, progress, files, projectId]);
+  return null;
+}
 
 /**
  * Everything the RFP asks for, as one list (Marcel's process doc). The RFP and its addenda are read when this page
@@ -30,6 +50,10 @@ export function RfpRequirementsView({ project, navigate, notify }: ViewProps & {
   const [status, setStatus] = useState<RequirementFilter["status"]>("");
   const [adding, setAdding] = useState(false);
   const [source, setSource] = useState<{ item: RfpRequirement; doc: StoredDocument; page: number } | null>(null);
+  // A long RFP lists hundreds of lines; each section shows ROWS_STEP at a time so the page stays light (Arslan, 6 Dec: the
+  // tab ran out of memory moving a line).
+  const [shown, setShown] = useState<Record<string, number>>({});
+  const shownRows = (key: string) => shown[key] ?? ROWS_STEP;
 
   async function read(doc: StoredDocument) {
     const merged = await readRequirements(project.id, doc);
@@ -57,17 +81,17 @@ export function RfpRequirementsView({ project, navigate, notify }: ViewProps & {
   };
 
   const table = (section: RequirementSection) => <div className="ui-table-wrap"><table className="ui-table rfp-req-table"><thead><tr><th>Requirement</th><th>{section.stage === "pre-award" ? "Ball in court" : section.stage === "post-award" ? "Phase" : "Move to"}</th><th>Due</th><th>Status</th><th>Source</th></tr></thead><tbody>
-    {section.items.map(item => { const placed = placementOf(item); return <tr key={item.id} className={item.status === "na" ? "muted" : ""}>
+    {section.items.slice(0, shownRows(section.key)).map(item => { const placed = placementOf(item); return <tr key={item.id} className={item.status === "na" ? "muted" : ""}>
       <td><strong>{item.text}</strong><small className="rfp-req-group">{item.group}</small>
         {item.missing && <div><Badge tone="yellow">Not in the latest reading</Badge></div>}
         <input className="rfp-req-note" aria-label={`Note on ${item.text}`} placeholder="Add a note" value={item.note} onChange={e => setState(s => updateRequirement(s, item.id, { note: e.target.value }))}/></td>
-      <td><PlacementSelect className={`rfp-req-place ${placed.stage}`} label={`${section.stage === "pre-award" ? "Ball in court" : section.stage === "post-award" ? "Phase" : "Group"} for ${item.text}`} value={placementKey(placed)} onChange={key => move(item, key)}/></td>
+      <td><PlacementSelect stage={section.stage} className={`rfp-req-place ${placed.stage}`} label={`${section.stage === "pre-award" ? "Ball in court" : section.stage === "post-award" ? "Phase" : "Group"} for ${item.text}`} value={placementKey(placed)} onChange={key => move(item, key)}/></td>
       <td><input type="date" aria-label={`Due date for ${item.text}`} value={item.due ?? ""} onChange={e => setState(s => updateRequirement(s, item.id, { due: e.target.value || null }))}/></td>
       <td><select className={`rfp-req-status ${item.status}`} aria-label={`Status of ${item.text}`} value={item.status} onChange={e => setState(s => updateRequirement(s, item.id, { status: e.target.value as RequirementStatus }))}>{REQUIREMENT_STATUSES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}</select></td>
       <td>{item.docId ? <Source onClick={() => openSource(item)}>Page {item.page}</Source> : <small>Added by hand</small>}
         {canRemove(item) && <button className="ui-icon-btn rfp-req-remove" aria-label={`Remove ${item.text}`} title="Remove" onClick={() => setState(s => removeRequirement(s, item.id))}><Trash2 size={14}/></button>}</td>
     </tr>; })}
-  </tbody></table></div>;
+  </tbody></table>{section.items.length > shownRows(section.key) && <div className="rfp-req-more"><Button onClick={() => setShown(s => ({ ...s, [section.key]: shownRows(section.key) + ROWS_STEP }))}>Show {Math.min(ROWS_STEP, section.items.length - shownRows(section.key))} more of {section.items.length - shownRows(section.key)}</Button></div>}</div>;
 
   return <>
     <PageHeader eyebrow="PROJECT REQUIREMENTS" title="RFP requirements" description="Everything the RFP and its addenda ask for: pre-award, what it takes to win the job and whose ball is in court; post-award, what each phase requires." actions={<>
@@ -82,7 +106,7 @@ export function RfpRequirementsView({ project, navigate, notify }: ViewProps & {
           return <li key={file.id}>
             <div><strong>{file.name}</strong><small>{active
               ? (progress.total ? `Read ${progress.done} of ${progress.total} pages…` : "Getting its pages…")
-              : reading ? `${count} requirement${count === 1 ? "" : "s"} · read by ${reading.model} on ${new Date(reading.at).toLocaleDateString("en-US")}${reading.cost ? ` · $${reading.cost.toFixed(2)}` : ""}` : "Not read yet"}</small>
+              : reading ? `${count} requirement${count === 1 ? "" : "s"} · read by ${aiName(reading.model)} on ${new Date(reading.at).toLocaleDateString("en-US")}${costNote(reading.cost ? ` · $${reading.cost.toFixed(2)}` : "")}` : "Not read yet"}</small>
               {reading && !active && reading.failedPages > 0 && <small className="error" role="alert">{reading.failedPages} page{reading.failedPages === 1 ? "" : "s"} could not be read. Read again to finish it.</small>}
               {reading && !active && reading.capped && <small>Only the first {MAX_REQUIREMENT_PAGES} pages are read.</small>}
               {failures[file.id] && !active && <small className="error" role="alert">{failures[file.id]}</small>}</div>
@@ -115,8 +139,21 @@ export function RfpRequirementsView({ project, navigate, notify }: ViewProps & {
   </>;
 }
 
-/** One choice for where a line goes: a pre-award department, a post-award phase, or Other. */
-function PlacementSelect({ value, onChange, label, className, auto }: { value: string; onChange: (key: string) => void; label?: string; className?: string; auto?: string }) {
+const ROWS_STEP = 50;
+
+/**
+ * One choice for where a line goes: a pre-award department, a post-award phase, or Other. In a table (`stage`), the column
+ * lists that table's own choices, and the other stages are offered after them as "Move to …" (Arslan, 6 Dec: a Ball in
+ * court column offering "Concept design" made no sense; keep the department, with an option to move the line).
+ */
+function PlacementSelect({ value, onChange, label, className, auto, stage }: { value: string; onChange: (key: string) => void; label?: string; className?: string; auto?: string; stage?: RequirementStage }) {
+  const own = stage && stage !== "other" ? PLACEMENT_CHOICES.find(c => c.stage === stage) : undefined;
+  if (own) return <select className={className} aria-label={label} value={value} onChange={e => onChange(e.target.value)}>
+    {own.options.map(o => <option key={o.key} value={o.key}>{o.label}</option>)}
+    {PLACEMENT_CHOICES.filter(c => c.stage !== stage).map(c => c.stage === "other"
+      ? <option key="other" value="other">Move to Other</option>
+      : <optgroup key={c.stage} label={c.stage === "pre-award" ? "Move to pre-award (ball in court)" : "Move to post-award (phase)"}>{c.options.map(o => <option key={o.key} value={o.key}>Move to {o.label}</option>)}</optgroup>)}
+  </select>;
   return <select className={className} aria-label={label} value={value} onChange={e => onChange(e.target.value)}>
     {auto !== undefined && <option value="">{auto}</option>}
     {PLACEMENT_CHOICES.map(c => c.stage === "other" ? <option key="other" value="other">Other</option> : <optgroup key={c.stage} label={c.label}>{c.options.map(o => <option key={o.key} value={o.key}>{o.label}</option>)}</optgroup>)}

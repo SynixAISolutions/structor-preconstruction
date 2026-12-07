@@ -39,3 +39,6 @@ html.new-look[data-structor-theme="dark"] .rfp-req-phases li { background: var(-
 html.new-look[data-structor-theme="dark"] .rfp-req-phases li.empty { background: transparent; color: var(--nl-muted); }
 html.new-look[data-structor-theme="dark"] :is(.rfp-req-phases li small, .rfp-req-phases li::before, .rfp-req-table td small.rfp-req-group) { color: var(--nl-muted); }
 html.new-look[data-structor-theme="dark"] .rfp-req-table td select.rfp-req-place:is(.pre-award, .post-award) { background: var(--nl-accent-wash); border-color: var(--nl-line); color: var(--nl-accent-text); }
+
+/* A long section shows its lines in steps (Arslan, 6 Dec). */
+.rfp-req-more { display: flex; justify-content: center; padding: 14px 0 18px; }

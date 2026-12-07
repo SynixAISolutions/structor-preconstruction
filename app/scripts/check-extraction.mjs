@@ -89,6 +89,18 @@ const regionFirst = X.acceptDraft(X.acceptDraft(records, region.id, "Sadie", at)
 assert.deepEqual(regionFirst.flip.regions.at(-1).scopeIds, [regionFirst.procurement.scopes.at(-1).id], "Accepting the scope later links the already-accepted region");
 assert.deepEqual(X.acceptDraft(records, region.id, "Sadie", at).flip.regions.at(-1).scopeIds, [], "A region accepted before its scope starts unlinked");
 
+// Arslan, 6 Dec: an accepted line can be taken back. Its bid-form line goes, its highlight unlinks, and it waits again.
+{
+  const undone = X.unacceptDraft(bothAccepted, framing.id, "Sadie", at);
+  const back = undone.extraction.drafts.find(d => d.id === framing.id);
+  assert.deepEqual([back.status, back.acceptedId, back.reviewedBy, back.history.at(-1).kind], ["pending-review", null, null, "reopened"]);
+  assert(!undone.procurement.scopes.some(s => s.id === newScope.id), "The bid-form line it made is removed");
+  assert.deepEqual(undone.flip.regions.find(r => r.id === newRegion.id).scopeIds, [], "Its highlight no longer points at it");
+  const again = X.acceptDraft(undone, framing.id, "Sadie", at);
+  assert.equal(again.extraction.drafts.find(d => d.id === framing.id).status, "accepted", "It can be accepted again");
+  assert.throws(() => X.unacceptDraft(records, framing.id, "Sadie", at), /Only an accepted line/);
+}
+
 const quantityAccepted = X.acceptDraft(records, quantity.id, "Sadie", at);
 assert.deepEqual([quantityAccepted.extraction.drafts.find(d => d.id === quantity.id).status, quantityAccepted.procurement, quantityAccepted.flip], ["accepted", proc, flip], "A quantity is only marked accepted");
 fails(() => X.acceptDraft(scopeAccepted, framing.id, "Sadie", at), /Only a finding waiting/);

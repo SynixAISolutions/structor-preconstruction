@@ -158,19 +158,39 @@ export const menuScreen = (id: Screen): Screen => ALL_SCREENS.find(screen => scr
 /** Whether a screen has a menu entry of its own (one shown inside another page does not). */
 export const inMenu = (screen: ScreenDef): boolean => !screen.parent;
 
-/** Whether a screen is offered (`sample`: the open project is the sample project). */
-export const screenOffered = (screen: ScreenDef, sample: boolean): boolean =>
-  !screen.availability || (screen.availability === "sample" && sample);
+/**
+ * MCN's beta test (Arslan, 6 Dec 2026, "it's like cleaning it basically for testing"): while this is on, the site offers
+ * only the pages MCN tests — creating a project (All projects, Project information, Project files), RFP requirements,
+ * Scopes & bid forms, Drawing Flip, Structor Check & RFIs and the 3D model studio — and no AI cost or model names
+ * (lib/clean-demo). Every other page is off the menu and quick find, and a link to one opens Project information.
+ * Turn it off after the test to bring the full site back; the full site as it was is also on branch snapshot/live-2026-12-07.
+ */
+export const CLEAN_DEMO = true;
+const CLEAN_DEMO_SCREENS: ReadonlySet<Screen> = new Set<Screen>([
+  "projects", "information", "documents", "rfp-requirements", "scopes", "drawing-flip", "checks",
+  "model", "model-mep", "model-structural", "model-exterior", "model-site", "settings",
+]);
+
+/** Whether a screen is offered (`sample`: the open project is the sample project; `clean`: the MCN test's pages only). */
+export const screenOffered = (screen: ScreenDef, sample: boolean, clean = CLEAN_DEMO): boolean =>
+  (!clean || CLEAN_DEMO_SCREENS.has(screen.id)) && (!screen.availability || (screen.availability === "sample" && sample));
 
 /** The screen to show for `id`: itself where it is offered, otherwise where its links go. */
-export const shownScreen = (id: Screen, sample: boolean): Screen => {
+export const shownScreen = (id: Screen, sample: boolean, clean = CLEAN_DEMO): Screen => {
   const def = ALL_SCREENS.find(screen => screen.id === id);
-  return !def || screenOffered(def, sample) ? id : def.fallback ?? DEFAULT_SCREEN;
+  if (!def || screenOffered(def, sample, clean)) return id;
+  const fallback = ALL_SCREENS.find(screen => screen.id === def.fallback);
+  if (fallback && screenOffered(fallback, sample, clean)) return fallback.id;
+  // A page left out of the MCN test: a workspace tool opens All projects, a project page the project's information.
+  return clean ? (screenGroup(id)?.scope === "global" ? "projects" : "information") : def.fallback ?? DEFAULT_SCREEN;
 };
 
-/** Screens matching a free-text query, for the quick-find palette: only those offered (`sample` as in screenOffered). */
-export const searchScreens = (query: string, sample = false): ScreenDef[] => {
+/** Whether a link to `id` opens that page (and not where a page left off this site goes). */
+export const offeredScreen = (id: Screen, sample = false): boolean => shownScreen(id, sample) === id;
+
+/** Screens matching a free-text query, for the quick-find palette: only those offered (`sample`, `clean` as in screenOffered). */
+export const searchScreens = (query: string, sample = false, clean = CLEAN_DEMO): ScreenDef[] => {
   const q = query.trim().toLowerCase();
-  const offered = ALL_SCREENS.filter(screen => screenOffered(screen, sample));
+  const offered = ALL_SCREENS.filter(screen => screenOffered(screen, sample, clean));
   return q ? offered.filter(screen => [screen.label, screen.section ?? "", ...(screen.keywords ?? [])].some(term => term.toLowerCase().includes(q))) : offered;
 };
