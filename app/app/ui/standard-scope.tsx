@@ -15,6 +15,7 @@ import { addStandardScope, checklistGroups, defaultStandard, missingStandard, st
 import type { Procurement, TradePackage } from "../../lib/procurement";
 import type { useProcurement } from "../../lib/use-procurement";
 import { Badge, Button, Empty } from "./shared";
+import { offeredScreen } from "../../lib/screens";
 
 type Run = ReturnType<typeof useProcurement>["run"];
 
@@ -56,7 +57,7 @@ export function StandardScopePanel({ state, pkg, run, notify, by }: { state: Pro
 
   if (error) return <Empty title="The general scope couldn't be loaded" description={error}/>;
   if (!lines) return <div className="std-scope"><p className="std-note">Loading {pkg.name}'s general scope…</p></div>;
-  if (!lines.length) return <Empty title={`No general scope for ${pkg.name} yet`} description="Add the trade's scope checklist in AI memory (Workspace → AI memory). Its lines then show here on every project."/>;
+  if (!lines.length) return <Empty title={`No general scope for ${pkg.name} yet`} description={offeredScreen("memory") ? "Add the trade's scope checklist in AI memory (Workspace → AI memory). Its lines then show here on every project." : "This trade's scope checklist hasn't been added yet. Once it is, its lines show here on every project."}/>;
 
   const groups = checklistGroups(lines);
   // A red line goes on the bid form only when ticked for this project.

@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowDown, ArrowRight, ArrowUp, CalendarDays, ChevronDown, Flag, Inbox, ListChecks, PanelLeftClose, PanelLeftOpen, Plus, Search, Sparkles, Trash2, Users, Wallet } from "lucide-react";
-import { SCREEN_GROUPS, SETTINGS_SCREEN, inMenu, menuScreen, screenOffered, type Screen, type ScreenDef } from "../../lib/screens";
+import { SCREEN_GROUPS, SETTINGS_SCREEN, inMenu, menuScreen, offeredScreen, screenOffered, type Screen, type ScreenDef } from "../../lib/screens";
 import { PROJECT_TABS, filterProjects, type Project } from "../../lib/projects";
 import { projectOverview } from "../../lib/project-overview";
 import { useSubmissions } from "../../lib/use-submissions";
@@ -161,11 +161,13 @@ export function MainHome({ projects, active, onOpen, onNew, onDemo, onDelete, ca
       <BidDeadlines projects={projects} onOpen={onOpen}/>
       {active ? <ContinueCard project={active} onOpen={() => onOpen(active)}/> : <section className="mu-card mu-continue"><span className="mu-kicker">Continue where you left off</span><p className="mu-continue-loading">Open a project to pick up where you left off.</p></section>}
     </div>
-    <div className="mu-more">
-      <button className="mu-card" onClick={() => navigate("bidders")}><span className="mu-card-head"><span className="mu-tile"><Users size={16}/></span><span className="mu-card-title">Subcontractor directory</span><ArrowRight size={15}/></span><small>Every company you invite, by trade</small></button>
-      <button className="mu-card" onClick={() => navigate("workload")}><span className="mu-card-head"><span className="mu-tile"><CalendarDays size={16}/></span><span className="mu-card-title">Estimator workload</span><ArrowRight size={15}/></span><small>Who is free, who is over capacity</small></button>
-      <button className="mu-card" onClick={() => navigate("memory")}><span className="mu-card-head"><span className="mu-tile"><Sparkles size={16}/></span><span className="mu-card-title">AI memory</span><ArrowRight size={15}/></span><small>What Structor has learned about how you work</small></button>
-    </div>
+    {/* Only the tools this site offers (lib/screens): the clean site for MCN's test hides all three, AI memory included.
+        Hidden is not removed: every scan still reads the AI memory. */}
+    {(["bidders", "workload", "memory"] as const).some(id => offeredScreen(id)) && <div className="mu-more">
+      {offeredScreen("bidders") && <button className="mu-card" onClick={() => navigate("bidders")}><span className="mu-card-head"><span className="mu-tile"><Users size={16}/></span><span className="mu-card-title">Subcontractor directory</span><ArrowRight size={15}/></span><small>Every company you invite, by trade</small></button>}
+      {offeredScreen("workload") && <button className="mu-card" onClick={() => navigate("workload")}><span className="mu-card-head"><span className="mu-tile"><CalendarDays size={16}/></span><span className="mu-card-title">Estimator workload</span><ArrowRight size={15}/></span><small>Who is free, who is over capacity</small></button>}
+      {offeredScreen("memory") && <button className="mu-card" onClick={() => navigate("memory")}><span className="mu-card-head"><span className="mu-tile"><Sparkles size={16}/></span><span className="mu-card-title">AI memory</span><ArrowRight size={15}/></span><small>What Structor has learned about how you work</small></button>}
+    </div>}
   </div>;
 }
 
