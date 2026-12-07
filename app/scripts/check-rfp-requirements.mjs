@@ -148,6 +148,24 @@ assert.deepEqual([R.readingLimit({}), R.readingLimit({ upTo: 1000 })], [150, 100
 const reread = R.mergeReading(readOnce({ capped: true }), rfp, out, { ...info, capped: false, upTo: R.MAX_REQUIREMENT_PAGES });
 assert.deepEqual(reread.state.readings.map(r => [r.docId, r.capped, r.upTo]), [["d1", false, 1000]], "The new reading replaces the cut-off one");
 
+// ── Due dates: a pre-award line without its own takes the project's (Marcel, 7 Dec: "it's still not setting the dates") ──
+{
+  const dates = { due: "2026-12-31", rfi: "2026-12-10" };
+  const line = (text, extra = {}) => ({ text, group: "Proposal submission", due: null, stage: "pre-award", department: "Marketing", phase: null, ...extra });
+  assert.equal(R.projectDue(line("Provide an executive summary of the proposal of no more than three pages."), dates), "2026-12-31", "With the proposal: the bid deadline");
+  assert.equal(R.projectDue(line("Submit questions in writing to the contracting officer"), dates), "2026-12-10", "Questions: the RFI deadline");
+  assert.equal(R.projectDue(line("Submit questions in writing"), { due: "2026-12-31", rfi: "" }), "2026-12-31", "No RFI deadline set: the bid deadline");
+  assert.equal(R.projectDue(line("Attend an interview with the selection committee"), dates), null, "Interviews come after the proposal");
+  assert.equal(R.projectDue(line("Provide a 5% bid bond", { due: "2026-12-20" }), dates), null, "A line's own date stays");
+  assert.equal(R.projectDue(line("Submit monthly progress reports", { stage: "post-award", department: null, phase: "Post-GMP" }), dates), null, "Post-award lines take no project date");
+  assert.equal(R.projectDue(line("Provide an executive summary"), { due: "", rfi: "" }), null, "No project dates: none");
+  assert.deepEqual([R.dueOf(line("Provide a bid bond", { due: "2026-12-20" }), dates), R.dueOf(line("Provide a bid bond"), dates), R.dueOf(line("Provide a bid bond"))], ["2026-12-20", "2026-12-31", null]);
+  const items = [{ ...line("Provide an executive summary"), id: "a", status: "open", note: "", origin: "ai", docId: "d", docName: "RFP.pdf", series: "d", page: 1, quote: "q", missing: false }];
+  assert.equal(R.requirementSummary(items, "2027-01-05", dates).overdue, 1, "Past the bid deadline: past due");
+  assert.equal(R.requirementSummary(items, "2027-01-05").overdue, 0, "Without the project's dates, only a line's own date counts");
+  assert.equal(R.requirementRows(items, dates)[1][4], "2026-12-31", "The export carries the date shown");
+}
+
 // ── By hand ──
 let hand = R.addRequirement(first.state, { text: "  Bring the site logistics plan ", group: "Job requirements", due: "2026-03-01" });
 const mine = hand.items.at(-1);
