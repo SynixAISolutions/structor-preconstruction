@@ -214,7 +214,7 @@ function fillFrom(grid: BoundaryGrid, start: number, limit: number): Fill {
 
 /**
  * A fill that reaches across most of the sheet both ways is the ring between the sheet's border lines, not a room or a
- * wall area (Arslan, 6 Dec: Drawing Flip tinted the whole of A-312B orange for one storefront tag).
+ * wall area (Marcel, 6 Dec: Drawing Flip tinted the whole of A-312B orange for one storefront tag).
  */
 const FRAME_SPAN = 0.8;
 const framesSheet = (grid: BoundaryGrid, fill: Fill) => { const [x0, y0, x1, y1] = fill.box; return (x1 - x0) > FRAME_SPAN * grid.w && (y1 - y0) > FRAME_SPAN * grid.h; };

@@ -435,7 +435,7 @@ export function reopenDraft(state: ExtractionState, draftId: string, by: string,
 }
 
 /**
- * Takes an accepted scope line or quantity back to the review queue (Arslan, 6 Dec: "What if I wanna unaccept it? It
+ * Takes an accepted scope line or quantity back to the review queue (Marcel, 6 Dec: "What if I wanna unaccept it? It
  * doesn't seem like there is"; Danial, 7 Dec, for the AI's quantities). A scope line's bid-form line is removed, and Drawing
  * Flip highlights stop pointing at it. A quantity comes off the bid-form line it was given to, unless someone has since
  * put another quantity there. Either way the finding waits for review again, with the undo in its history.

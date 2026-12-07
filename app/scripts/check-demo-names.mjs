@@ -19,7 +19,7 @@ assert.equal(renameDemoNames("Safiya Vijayan"), "Safiya Vijayan", "Only the whol
 for (const person of ["Amit Patani", "Safi", "Vijay"]) assert(!shown.includes(person), `The sample projects never name ${person}`);
 assert.equal(renameDemoNames('{"id":"jelleff","key":"structor-ui-jelleff"}'), '{"id":"jelleff","key":"structor-ui-jelleff"}', "Project ids and storage keys stay as they are");
 
-// A project someone creates keeps its names (Arslan, 6 Dec: "Whittier ES - GMP TEST MK" became "Project 2 ES - GMP TEST
+// A project someone creates keeps its names (Marcel, 6 Dec: "Whittier ES - GMP TEST MK" became "Project 2 ES - GMP TEST
 // MK", and the team member Safi became Sadie). Only the three sample projects are made generic.
 const created = { id: "p-mk-test", name: "Whittier ES - GMP TEST MK", team: [{ name: "Safi", role: "Estimator" }] };
 const store = new Map([

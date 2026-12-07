@@ -159,7 +159,7 @@ export const menuScreen = (id: Screen): Screen => ALL_SCREENS.find(screen => scr
 export const inMenu = (screen: ScreenDef): boolean => !screen.parent;
 
 /**
- * MCN's beta test (Arslan, 6 Dec 2026, "it's like cleaning it basically for testing"): while this is on, the site offers
+ * MCN's beta test (Marcel, 6 Dec 2026, "it's like cleaning it basically for testing"): while this is on, the site offers
  * only the pages MCN tests — creating a project (All projects, Project information, Project files), RFP requirements,
  * Scopes & bid forms, Drawing Flip, Structor Check & RFIs and the 3D model studio — and no AI cost or model names
  * (lib/clean-demo). Every other page is off the menu and quick find, and a link to one opens Project information.

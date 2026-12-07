@@ -357,7 +357,7 @@ export function parseProjectForm(form: FormData, existing?: Project): { project?
   if (!errors.scopesDue && kickoff.scopesDue && dates.due && kickoff.scopesDue > dates.due) errors.scopesDue = "Scopes go to subcontractors before the bid due date.";
   // Feedback log, 7 Nov: "make sure that the user can not input a date that is prior to RFI deadline".
   if (!errors.rfiResponses && !errors.rfi && kickoff.rfiResponses && dates.rfi && kickoff.rfiResponses < dates.rfi) errors.rfiResponses = `RFI responses can't come before the pre-bid RFI deadline, ${displayDate(dates.rfi)}.`;
-  // Arslan, 6 Dec: nothing about the bid's RFIs can come after the bid deadline.
+  // Marcel, 6 Dec: nothing about the bid's RFIs can come after the bid deadline.
   if (!errors.rfiResponses && !errors.due && kickoff.rfiResponses && dates.due && kickoff.rfiResponses > dates.due) errors.rfiResponses = `RFI responses must come back on or before the bid deadline, ${displayDate(dates.due)}.`;
   if (!errors.jobWalk && !errors.due && kickoff.jobWalk && dates.due && kickoff.jobWalk > dates.due) errors.jobWalk = "The job walk must be on or before the bid deadline.";
   if (form.has(f.jobWalkNote)) kickoff.jobWalkNote = get(f.jobWalkNote).slice(0, 300);
@@ -393,13 +393,13 @@ export function parseProjectForm(form: FormData, existing?: Project): { project?
     const badDate = milestones.find(m => m.start && !ISO_DATE.test(m.start));
     // Feedback log, 7 Nov: "make sure that these milestones can not start before project start date initially set".
     const early = !errors.start && dates.start ? milestones.filter(m => m.start && ISO_DATE.test(m.start) && m.start < dates.start) : [];
-    // Arslan, 6 Dec: "don't let any user input a date after the project completion".
+    // Marcel, 6 Dec: "don't let any user input a date after the project completion".
     const late = !errors.finish && dates.finish ? milestones.filter(m => m.start && ISO_DATE.test(m.start) && m.start > dates.finish) : [];
     if (badDate) errors.milestones = `Use a valid date for ${badDate.name}.`;
     else if (early.length) errors.milestones = `${early.map(m => m.name).join(", ")} can't start before the construction start, ${displayDate(dates.start)}.`;
     else if (late.length) errors.milestones = `${late.map(m => m.name).join(", ")} can't start after the expected completion, ${displayDate(dates.finish)}.`;
   }
-  // Arslan, 6 Dec: each person's first and last name. The first name is sent as teamName and the last as teamLast; a
+  // Marcel, 6 Dec: each person's first and last name. The first name is sent as teamName and the last as teamLast; a
   // form without last-name inputs (an older one) sends the whole name as teamName.
   const firsts = form.getAll(f.teamName).map(v => String(v).trim());
   const lasts = form.has(f.teamLast) ? form.getAll(f.teamLast).map(v => String(v).trim()) : null;

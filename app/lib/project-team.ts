@@ -6,7 +6,7 @@ export function splitName(name: string): [string, string] {
   return space < 0 ? [clean, ""] : [clean.slice(0, space), clean.slice(space + 1)];
 }
 
-/** A person's full name from their first and last name; both are needed (Arslan, 6 Dec: "name and family name"). */
+/** A person's full name from their first and last name; both are needed (Marcel, 6 Dec: "name and family name"). */
 export function fullName(first: string, last: string): string {
   if (!first.trim() || !last.trim()) throw new Error("Enter the person's first and last name.");
   return `${first.trim()} ${last.trim()}`;

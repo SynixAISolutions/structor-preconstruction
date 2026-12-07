@@ -224,7 +224,7 @@ html.new-look > body > .ask-launcher:hover { transform: scale(1.06); background:
 .product-app.nav-v2 .voice-launcher { right: calc(var(--mu-launch-r) + 46px); background: var(--nl-surface-quiet); border: 1px solid var(--nl-line); color: var(--nl-ink); }
 .product-app.nav-v2 .voice-launcher:hover { background: var(--nl-accent-wash); color: var(--nl-accent-text); }
 html.ask-open .product-app.nav-v2 .voice-launcher { display: none; }
-/* Arslan, 6 Dec: hovering a round top-bar button says what it is (theme, notifications, profile, feedback, Ask Structor).
+/* Marcel, 6 Dec: hovering a round top-bar button says what it is (theme, notifications, profile, feedback, Ask Structor).
    The two launchers stay fixed (rule above wins); the others become the tip's anchor. Right-aligned so it never runs off. */
 .top-tip { position: relative; }
 .top-tip[data-tip]:is(:hover, :focus-visible)::after { content: attr(data-tip); position: absolute; top: calc(100% + 9px); right: 0; z-index: 90;
@@ -347,6 +347,6 @@ html.ask-open .product-app.nav-v2 .voice-launcher { display: none; }
 @media (max-width: 720px) { .mu-row3 { grid-template-columns: 1fr; } .mu-main-head .mu-pills { margin-left: 0; } .mu-main { border-radius: 20px; } }
 .mu-continue .mu-kicker { text-transform: none; letter-spacing: 0; font-size: 12.5px; font-weight: 500; color: var(--nl-muted); }
 
-/* Arslan, 6 Dec: a team member is a first and a last name, then the role. */
+/* Marcel, 6 Dec: a team member is a first and a last name, then the role. */
 .project-repeat-list .project-repeat-row.team { grid-template-columns: 1fr 1fr 1.2fr 34px; }
 @media (max-width: 700px) { .project-repeat-list .project-repeat-row.team { grid-template-columns: 1fr 1fr 34px; } .project-repeat-list .project-repeat-row.team .ui-field:nth-child(3) { grid-column: 1 / 3; } }
