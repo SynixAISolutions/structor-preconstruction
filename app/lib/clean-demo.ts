@@ -1,5 +1,5 @@
 // The clean site for MCN's beta test (lib/screens CLEAN_DEMO). What an AI reading cost, which model read it and the AI
-// test switches are ours, not the tester's (Arslan, 6 Dec: "all these $0.07 … when MCN tests them, all this should not
+// test switches are ours, not the tester's (Marcel, 6 Dec: "all these $0.07 … when MCN tests them, all this should not
 // show"). With CLEAN_DEMO off, every one of them shows again as before.
 import { CLEAN_DEMO } from "./screens";
 

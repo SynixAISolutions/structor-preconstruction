@@ -30,8 +30,8 @@ const ANY = /Jelleff|JELLEFF|Whittier|Riverside Commons|DLR Group|General Servic
 
 /**
  * The built-in sample projects (lib/projects sampleProjectRecords): the only ones whose names are made generic. A project
- * someone creates keeps every name typed into it or printed in its files (Arslan, 6 Dec: his "Whittier ES - GMP TEST MK"
- * kept turning into "Project 2 ES - GMP TEST MK", and the team member Safi he added turned into Sadie).
+ * someone creates keeps every name typed into it or printed in its files (Marcel, 6 Dec: the "Whittier ES - GMP TEST MK"
+ * kept turning into "Project 2 ES - GMP TEST MK", and the team member Safi turned into Sadie).
  */
 const DEMO_PROJECT_IDS: ReadonlySet<string> = new Set(["jelleff", "whittier", "riverside"]);
 export const isDemoProject = (projectId: unknown): boolean => typeof projectId === "string" && DEMO_PROJECT_IDS.has(projectId);

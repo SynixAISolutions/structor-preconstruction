@@ -43,7 +43,7 @@ export function printedPlanLevels(title: string): number[] {
 
 /**
  * The floor-plan view caption printed on a sheet, as a title the schematic model reads (lib/schematic-model
- * levelPlanSheets): "AREA PLAN - LEVEL 01" or "FLOOR PLAN-OVERALL- LEVEL 02". Arslan, 6 Dec: Whittier's title blocks were
+ * levelPlanSheets): "AREA PLAN - LEVEL 01" or "FLOOR PLAN-OVERALL- LEVEL 02". Marcel, 6 Dec: Whittier's title blocks were
  * read as "Revision", so its plans were never found though they print their captions. A lower level ("LEVEL U1") is
  * written as basement level B1. Null when the text has no caption that names a floor or area plan and its level.
  */

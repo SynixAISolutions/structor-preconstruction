@@ -15,7 +15,7 @@ import "./rfp-requirements.css";
 import { aiName, costNote } from "../../lib/clean-demo";
 
 /**
- * Reads the open project's RFP and addenda as soon as they are stored, whichever page is open (Arslan, 6 Dec: "it doesn't
+ * Reads the open project's RFP and addenda as soon as they are stored, whichever page is open (Marcel, 6 Dec: "it doesn't
  * start reading them until I go into this tab ... start reading it the same way it reads the drawings"). Mounted once in
  * page.tsx; RFP requirements shows the progress, and the reading is the same one that page starts (lib/rfp-requirements-client).
  */
@@ -50,7 +50,7 @@ export function RfpRequirementsView({ project, navigate, notify }: ViewProps & {
   const [status, setStatus] = useState<RequirementFilter["status"]>("");
   const [adding, setAdding] = useState(false);
   const [source, setSource] = useState<{ item: RfpRequirement; doc: StoredDocument; page: number } | null>(null);
-  // A long RFP lists hundreds of lines; each section shows ROWS_STEP at a time so the page stays light (Arslan, 6 Dec: the
+  // A long RFP lists hundreds of lines; each section shows ROWS_STEP at a time so the page stays light (Marcel, 6 Dec: the
   // tab ran out of memory moving a line).
   const [shown, setShown] = useState<Record<string, number>>({});
   const shownRows = (key: string) => shown[key] ?? ROWS_STEP;
@@ -143,7 +143,7 @@ const ROWS_STEP = 50;
 
 /**
  * One choice for where a line goes: a pre-award department, a post-award phase, or Other. In a table (`stage`), the column
- * lists that table's own choices, and the other stages are offered after them as "Move to …" (Arslan, 6 Dec: a Ball in
+ * lists that table's own choices, and the other stages are offered after them as "Move to …" (Marcel, 6 Dec: a Ball in
  * court column offering "Concept design" made no sense; keep the department, with an option to move the line).
  */
 function PlacementSelect({ value, onChange, label, className, auto, stage }: { value: string; onChange: (key: string) => void; label?: string; className?: string; auto?: string; stage?: RequirementStage }) {

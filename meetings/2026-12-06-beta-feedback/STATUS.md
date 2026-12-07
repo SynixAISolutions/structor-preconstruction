@@ -1,4 +1,4 @@
-# Status of Arslan's 6 Dec items — 7 Dec 2026
+# Status of Marcel's 6 Dec items — 7 Dec 2026
 
 Numbers match [NOTES.md](NOTES.md). "Fixed" items are in the code and covered by `pnpm check` where noted.
 
@@ -24,7 +24,7 @@ morning is on branch `snapshot/live-2026-12-07` / tag `live-2026-12-07`.
 
 | # | Item | What changed |
 |---|------|--------------|
-| 6, 7 | "Project 2" and "Sadie" | The demo-name renamer (Whittier → Project 2, Safi → Sadie, Jelleff → Project 1) now touches only the three built-in sample projects. A project someone creates keeps its names, people and file text. `check-demo-names.mjs`. **His existing test project was already renamed and saved that way: rename it back once ("Whittier ES – GMP TEST MK") and re-add Safi.** |
+| 6, 7 | "Project 2" and "Sadie" | The demo-name renamer (Whittier → Project 2, Safi → Sadie, Jelleff → Project 1) now touches only the three built-in sample projects. A project someone creates keeps its names, people and file text. `check-demo-names.mjs`. **Marcel's existing test project was already renamed and saved that way: rename it back once ("Whittier ES – GMP TEST MK") and re-add Safi.** |
 | 1 | RFP not read until the page opens | The RFP and addenda now start reading as soon as they are stored, from whichever page is open (`RfpAutoReader` in `page.tsx`). |
 | 2, 20 | AI cost / model names | Hidden on the clean site (above). |
 | 3 | RFI dates after the bid deadline | The pre-bid RFI deadline was already capped. Now *RFI responses* are capped at the bid deadline too (date picker limit and a form error). |

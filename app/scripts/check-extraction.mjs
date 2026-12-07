@@ -89,7 +89,7 @@ const regionFirst = X.acceptDraft(X.acceptDraft(records, region.id, "Sadie", at)
 assert.deepEqual(regionFirst.flip.regions.at(-1).scopeIds, [regionFirst.procurement.scopes.at(-1).id], "Accepting the scope later links the already-accepted region");
 assert.deepEqual(X.acceptDraft(records, region.id, "Sadie", at).flip.regions.at(-1).scopeIds, [], "A region accepted before its scope starts unlinked");
 
-// Arslan, 6 Dec: an accepted line can be taken back. Its bid-form line goes, its highlight unlinks, and it waits again.
+// Marcel, 6 Dec: an accepted line can be taken back. Its bid-form line goes, its highlight unlinks, and it waits again.
 {
   const undone = X.unacceptDraft(bothAccepted, framing.id, "Sadie", at);
   const back = undone.extraction.drafts.find(d => d.id === framing.id);

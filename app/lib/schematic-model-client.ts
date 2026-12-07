@@ -126,7 +126,7 @@ export async function readLevelMarkers(doc: StoredDocument, page: number, sheet:
 
 /**
  * When no sheet's title names a floor plan, the architectural sheets' printed view captions stand in for their titles
- * (lib/floor-plan-label printedPlanCaption). Arslan, 6 Dec: Whittier's plans were uploaded, but their title blocks were read
+ * (lib/floor-plan-label printedPlanCaption). Marcel, 6 Dec: Whittier's plans were uploaded, but their title blocks were read
  * as "Revision", so "No floor plan sheets were found". Titles that already name the plans are left as they are.
  */
 async function withPrintedPlanTitles(register: RegisterRow[], onProgress?: (text: string) => void, signal?: AbortSignal): Promise<RegisterRow[]> {

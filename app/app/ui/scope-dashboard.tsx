@@ -22,7 +22,7 @@ export function ScopeDashboardView({ state, run, proposed, onOpen, notify }: { s
   const [stage, setStage] = useState<(typeof STAGES)[number]>("All");
   const [owner, setOwner] = useState("");
   const [query, setQuery] = useState("");
-  // Arslan, 6 Dec: "I already have team members. I can't click the team members": anyone on the project team (Project
+  // Marcel, 6 Dec: "I already have team members. I can't click the team members": anyone on the project team (Project
   // information) can own a trade, as well as anyone already named on a package.
   const team = useMemo(() => ((loadProjects() ?? sampleProjectRecords).find(p => p.id === getActiveProjectId())?.team ?? []).map(m => m.name.trim()).filter(Boolean), []);
   const owners = [...new Set([...team, ...state.packages.map(p => p.owner.trim()).filter(Boolean)])].sort();

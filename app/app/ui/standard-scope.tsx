@@ -39,7 +39,7 @@ export function StandardScopePanel({ state, pkg, run, notify, by }: { state: Pro
   const [picked, setPicked] = useState<Set<string>>(new Set());
   // Lines printed in red, ticked one by one for this project.
   const [optionalPicked, setOptionalPicked] = useState<Set<string>>(new Set());
-  // Every other line goes on unless it is unticked here (Arslan, 6 Dec: "I'm trying to click to accept or not, and I can't").
+  // Every other line goes on unless it is unticked here (Marcel, 6 Dec: "I'm trying to click to accept or not, and I can't").
   const [skipped, setSkipped] = useState<Set<string>>(new Set());
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);

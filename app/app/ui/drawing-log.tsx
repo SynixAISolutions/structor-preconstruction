@@ -25,7 +25,7 @@ export function SheetVersions({ sheet, selected, onOpen, disabled }: { sheet: Lo
 export function SheetThumbnail({ doc, page, enlarge = false }: { doc: StoredDocument; page: number; enlarge?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
-  // Arslan, 6 Dec: in the upload check, a sheet the AI couldn't name must be readable to name it: click to enlarge.
+  // Marcel, 6 Dec: in the upload check, a sheet the AI couldn't name must be readable to name it: click to enlarge.
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState(page);
   useEffect(() => {

@@ -566,7 +566,7 @@ assert.deepEqual(misread.markers.map(m => m.elevation), [0, 14], "The value more
 assert.match(misread.warnings[0], /ROOF read as 68 ft doesn't fit/);
 assert.deepEqual(H.screen({ levels: [{ name: "LEVEL 02", elevation: "14'-0\"", at: [0.81, 0.4] }, { name: "LEVEL 01", elevation: 0, at: [3, 1] }] }).levels, [{ name: "LEVEL 02", elevation: 14, at: [0.81, 0.4] }, { name: "LEVEL 01", elevation: 0 }], "A position outside the image is dropped, not the marker");
 
-// Arslan, 6 Dec: Whittier's title blocks were read as "Revision", so its floor plans are found by their printed captions.
+// Marcel, 6 Dec: Whittier's title blocks were read as "Revision", so its floor plans are found by their printed captions.
 assert.equal(printedPlanCaption("REFER TO FINISH PLANS FOR INTERIOR ELEVATION CALLOUTS\nFLOOR PLAN GENERAL NOTES\nAREA PLAN - LEVEL 01\nKEY PLAN:"), "AREA PLAN - LEVEL 01");
 assert.equal(printedPlanCaption("OVERALL PLANS -\nFLOOR PLAN-OVERALL- LEVEL 03\nFLOOR PLAN-OVERALL- LEVEL 02"), "FLOOR PLAN-OVERALL- LEVEL 03", "An overall sheet only when nothing else");
 assert.equal(printedPlanCaption("AREA PLAN - LEVEL U1"), "LEVEL B1 AREA PLAN", "Lower level U1 is basement level B1");
