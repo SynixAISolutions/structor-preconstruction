@@ -103,6 +103,17 @@ assert.deepEqual(X.acceptDraft(records, region.id, "Sadie", at).flip.regions.at(
 
 const quantityAccepted = X.acceptDraft(records, quantity.id, "Sadie", at);
 assert.deepEqual([quantityAccepted.extraction.drafts.find(d => d.id === quantity.id).status, quantityAccepted.procurement, quantityAccepted.flip], ["accepted", proc, flip], "A quantity is only marked accepted");
+// Danial, 7 Dec: an accepted quantity can be taken back too, and comes off the bid-form line it was given to.
+{
+  const waiting = X.unacceptDraft(quantityAccepted, quantity.id, "Sadie", at);
+  assert.deepEqual([waiting.extraction.drafts.find(d => d.id === quantity.id).status, waiting.procurement], ["pending-review", proc], "Back to review; no bid-form line held it");
+  const given = X.acceptDraft(scopeAccepted, quantity.id, "Sadie", at);
+  const line = given.procurement.scopes.find(s => s.id === newScope.id);
+  assert.equal(line.quantity?.ref, quantity.id, "Accepted with its scope line, the quantity is on that line");
+  const off = X.unacceptDraft(given, quantity.id, "Sadie", at);
+  assert.equal(off.procurement.scopes.find(s => s.id === newScope.id).quantity, null, "Taken back, it comes off the line");
+  assert.equal(off.extraction.drafts.find(d => d.id === quantity.id).history.at(-1).kind, "reopened");
+}
 fails(() => X.acceptDraft(scopeAccepted, framing.id, "Sadie", at), /Only a finding waiting/);
 fails(() => X.acceptDraft(records, doors.id, "Sadie", at), /Only a finding waiting/);
 fails(() => X.acceptDraft(records, framing.id, " ", at), /who reviewed/);
