@@ -15,7 +15,9 @@ type ModelOptions = {
   position: MapPosition;
   orientation: ModelOrientation;
 };
-type BuildingElement = HTMLElement & { position: MapPosition; orientation: ModelOrientation; altitudeMode: AltitudeMode };
+type BuildingElement = HTMLElement & ModelOptions;
+type MarkerOptions = { position?: MapPosition; altitudeMode: AltitudeMode; drawsWhenOccluded: boolean };
+type MarkerElement = HTMLElement & { position: MapPosition };
 type MapElement = HTMLElement & {
   center: MapPosition;
   range: number;
@@ -29,6 +31,7 @@ export type GoogleScene = {
   map: MapElement;
   Model3D: new (options: ModelOptions) => BuildingElement;
   InteractiveModel3D?: new (options: ModelOptions) => BuildingElement;
+  Marker3D?: new (options: MarkerOptions) => MarkerElement;
 };
 
 type GoogleMaps = { importLibrary: (name: string) => Promise<Record<string, unknown>> };
@@ -79,6 +82,7 @@ export function SiteMap({ lat, lng, label, mode = "HYBRID", onReady }: Coordinat
         onReady?.({
           map, Model3D: lib.Model3DElement as GoogleScene["Model3D"],
           InteractiveModel3D: lib.Model3DInteractiveElement as GoogleScene["InteractiveModel3D"],
+          Marker3D: lib.Marker3DElement as GoogleScene["Marker3D"],
         });
       })
       .catch((e: Error) => live && setError(e.message || "The 3D map couldn't be shown."));

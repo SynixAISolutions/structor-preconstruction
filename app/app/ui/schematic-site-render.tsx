@@ -1,12 +1,13 @@
 "use client";
 
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Move, RotateCcw, RotateCw } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, LocateFixed, Move, RotateCcw, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { useLocalDraft } from "../../lib/use-local-draft";
 import { Button, Panel } from "./shared";
 import { HAS_GOOGLE_3D_MAP, SiteMap, type Coordinates, type GoogleScene } from "./site-map";
 import { geocodeSite, type SiteLocation } from "./site-context";
 import { offsetSitePosition, radians, siteDragProjection, wrapHeading } from "./schematic-site-drag";
+import { prepareSiteModel, type SiteModelAsset } from "./schematic-site-highlight";
 import "./schematic-site-render.css";
 
 type BuildModel = () => Promise<ArrayBuffer>;
@@ -30,15 +31,6 @@ function headingToward(origin: Coordinates, point: Coordinates): number | null {
   const east = Math.sin(longitude) * Math.cos(to);
   const north = Math.cos(from) * Math.sin(to) - Math.sin(from) * Math.cos(to) * Math.cos(longitude);
   return Math.hypot(east, north) < .0000001 ? null : wrapHeading(Math.atan2(east, north) / radians);
-}
-
-function modelDataUrl(binary: ArrayBuffer): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("The drawing model couldn't be read."));
-    reader.onerror = () => reject(new Error("The drawing model couldn't be read."));
-    reader.readAsDataURL(new Blob([binary], { type: "model/gltf-binary" }));
-  });
 }
 
 export function SchematicSiteRender({ site, projectAddress, buildModel, onSiteAddress }: {
@@ -85,17 +77,24 @@ function LocatedSiteRender({ site, buildModel }: { site: Coordinates; buildModel
   const modelHover = useRef<{ altitude?: number } | null>(null);
   const modelHitAltitude = useRef<number | undefined>(undefined);
   const [scene, setScene] = useState<GoogleScene | null>(null);
-  const [building, setBuilding] = useState<{ build: BuildModel; url?: string; error?: string } | null>(null);
+  const [building, setBuilding] = useState<{ build: BuildModel; asset?: SiteModelAsset; error?: string } | null>(null);
+  const [highlight, setHighlight] = useState<{ build: BuildModel; failed?: boolean } | null>(null);
   const [modelError, setModelError] = useState("");
   const model = useRef<InstanceType<GoogleScene["Model3D"]> | null>(null);
+  const locator = useRef<InstanceType<NonNullable<GoogleScene["Marker3D"]>> | null>(null);
   const savedForSite = saved?.site === siteKey ? saved.position : null;
   const baseline = useMemo<Placement>(() => savedForSite ?? { lat: site.lat, lng: site.lng, heading: 0, heightFt: 0 },
     [savedForSite, site.lat, site.lng]);
   const { lat, lng, heading, heightFt } = preview ?? baseline;
-  const url = building?.build === buildModel ? building.url : undefined;
-  const buildError = building?.build === buildModel ? building.error : undefined;
+  const built = building?.build === buildModel ? building : null;
+  const asset = built?.asset;
+  const url = asset?.url;
+  const buildError = built?.error;
   const sceneReady = !!scene;
   const ready = sceneReady && !!url && !modelError;
+  const highlighted = highlight?.build === buildModel && !highlight.failed;
+  const highlightFailed = highlight?.build === buildModel && highlight.failed;
+  const showLocator = ready && highlighted;
 
   const stagePlacement = useCallback((change: Partial<Placement>) => {
     setPreview(current => {
@@ -128,8 +127,8 @@ function LocatedSiteRender({ site, buildModel }: { site: Coordinates; buildModel
   useEffect(() => {
     if (!sceneReady) return;
     let live = true;
-    buildModel().then(modelDataUrl).then(src => {
-      if (live) setBuilding({ build: buildModel, url: src });
+    buildModel().then(prepareSiteModel).then(asset => {
+      if (live) setBuilding({ build: buildModel, asset });
     }).catch(error => {
       if (live) setBuilding({ build: buildModel, error: error instanceof Error ? error.message : "The drawing model couldn't be prepared." });
     });
@@ -154,16 +153,46 @@ function LocatedSiteRender({ site, buildModel }: { site: Coordinates; buildModel
 
   useEffect(() => {
     const object = model.current;
+    if (!object || !asset) return;
+    if (!highlighted) {
+      if (object.src !== asset.url) object.src = asset.url;
+      return;
+    }
+    let live = true;
+    asset.highlightUrl().then(src => {
+      if (live) object.src = src;
+    }).catch(() => {
+      if (live) setHighlight({ build: buildModel, failed: true });
+    });
+    return () => { live = false; };
+  }, [scene, asset, buildModel, highlighted]);
+
+  useEffect(() => {
+    const Marker = scene?.Marker3D;
+    if (!showLocator || !Marker) return;
+    const pin = new Marker({ altitudeMode: "RELATIVE_TO_GROUND", drawsWhenOccluded: true });
+    locator.current = pin;
+    return () => { pin.remove(); locator.current = null; };
+  }, [scene, showLocator]);
+
+  useEffect(() => {
+    const object = model.current;
     if (!scene || !object) return;
+    const position = { lat, lng, altitude: .3048 * heightFt };
     object.altitudeMode = heightFt ? "RELATIVE_TO_GROUND" : "CLAMP_TO_GROUND";
-    object.position = { lat, lng, altitude: .3048 * heightFt };
+    object.position = position;
     // As in Google’s glTF example, rotate the model’s Y-up axes into the map’s Z-up frame.
     object.orientation = { heading, tilt: 270 };
     if (!object.parentNode) {
       scene.map.append(object);
       if (lat !== site.lat || lng !== site.lng) scene.map.center = { lat, lng, altitude: 0 };
     }
-  }, [scene, url, lat, lng, heading, heightFt, site.lat, site.lng]);
+    const pin = locator.current;
+    if (pin) {
+      pin.position = position;
+      if (!pin.parentNode) scene.map.append(pin);
+    }
+  }, [scene, url, lat, lng, heading, heightFt, site.lat, site.lng, showLocator]);
 
   useEffect(() => {
     const object = model.current;
@@ -252,6 +281,11 @@ function LocatedSiteRender({ site, buildModel }: { site: Coordinates; buildModel
     scene.map.heading = 25;
   }
 
+  function toggleBuildingHighlight() {
+    if (!highlighted) centerOnBuilding();
+    setHighlight(highlighted ? null : { build: buildModel });
+  }
+
   function orbitBuilding(turn: number) {
     if (!scene) return;
     const heading = scene.map.heading;
@@ -313,12 +347,16 @@ function LocatedSiteRender({ site, buildModel }: { site: Coordinates; buildModel
         onChange={event => stagePlacement({ heading: event.currentTarget.valueAsNumber })}/>
       <output aria-hidden="true">{rotation}°</output>
     </label>}
-    <div className={`sm-site-map-stage ${tool ? "sm-site-targeting" : ""} ${dragging ? "is-dragging" : ""}`}
-      onPointerDownCapture={startDrag} onPointerMove={trackDrag} onPointerUp={endDrag}
-      onPointerCancel={event => endDrag(event, true)} onLostPointerCapture={event => endDrag(event, true)}
-      onPointerLeave={() => { modelHover.current = null; }}>
-      <SiteMap lat={site.lat} lng={site.lng} label="Building in its photorealistic surroundings" mode="SATELLITE" onReady={setScene}/>
-      {ready && tool === "move" && <div className="sm-site-drag-surface" ref={dragSurface} aria-hidden="true"/>}
+    <div className="sm-site-viewport">
+      <div className={`sm-site-map-stage ${tool ? "sm-site-targeting" : ""} ${dragging ? "is-dragging" : ""}`}
+        onPointerDownCapture={startDrag} onPointerMove={trackDrag} onPointerUp={endDrag}
+        onPointerCancel={event => endDrag(event, true)} onLostPointerCapture={event => endDrag(event, true)}
+        onPointerLeave={() => { modelHover.current = null; }}>
+        <SiteMap lat={site.lat} lng={site.lng} label="Building in its photorealistic surroundings" mode="SATELLITE" onReady={setScene}/>
+        {ready && tool === "move" && <div className="sm-site-drag-surface" ref={dragSurface} aria-hidden="true"/>}
+      </div>
+      {ready && <button type="button" className="sm-site-find" aria-pressed={highlighted} disabled={dragging}
+        onClick={toggleBuildingHighlight}><LocateFixed size={17} aria-hidden="true"/>Find the Building</button>}
     </div>
     {ready && moving && <div className="sm-site-nudge" role="group" aria-label="Adjust building position">
       <button type="button" className="ui-btn secondary" aria-pressed={tool === "place"}
@@ -330,6 +368,7 @@ function LocatedSiteRender({ site, buildModel }: { site: Coordinates; buildModel
       <button type="button" className="ui-btn secondary sm-site-icon" aria-label="Move building east 1 foot" title="East" onClick={() => nudgeBuilding(0, 1)}><ArrowRight size={16} aria-hidden="true"/></button>
     </div>}
     {(buildError || modelError) && <p className="site-error" role="alert">{buildError || modelError}</p>}
+    {highlightFailed && <p className="site-error" role="alert">The building couldn't be highlighted. Try Find the Building again.</p>}
     {sceneReady && !url && !buildError && <p className="site-note sm-site-loading" role="status">Preparing the drawing model for the site…</p>}
     {ready && <details className="sm-site-height">
       <summary>Ground height</summary>
