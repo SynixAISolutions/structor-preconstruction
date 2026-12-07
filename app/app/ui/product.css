@@ -64,3 +64,4 @@
 /* 19 Nov, live: the floating Record feedback and Ask Structor buttons (z-index 150) sat over a dialog's own buttons
    (the backdrop is 100), covering "Delete project" at 800 px. While a dialog is open they step aside. */
 body:has(.ui-modal-backdrop) .voice-launcher,body:has(.ui-modal-backdrop) .ask-launcher{display:none}
+.ui-search-clear{flex:none;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;margin-right:-5px;border:0;border-radius:5px;background:none;color:inherit;cursor:pointer;opacity:.75}.ui-search-clear:hover,.ui-search-clear:focus-visible{opacity:1;background:#0000000f}

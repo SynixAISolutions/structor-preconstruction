@@ -135,3 +135,6 @@
 .dl-thumbnail-open:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .dl-thumbnail-zoom { position: absolute; right: 6px; bottom: 6px; display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: 6px; background: rgb(20 30 35 / .78); color: #fff; font-size: 11px; opacity: 0; transition: opacity .15s; }
 .dl-thumbnail-open:is(:hover, :focus-visible) .dl-thumbnail-zoom { opacity: 1; }
+/* Pages without a sheet number, after the sheets (Marcel, 7 Dec). */
+.dl-unnamed { margin-top: 26px; }
+.dl-unnamed .dl-section-title { margin-bottom: 12px; }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { ArrowLeft, ChevronLeft, ChevronRight, Link2, MessageSquare, Move, Plus, RefreshCw, SquareDashed, Trash2, ZoomIn, ZoomOut } from "lucide-react";
 import { docMarkups, fileMeta, TAG_COLORS, type Markup, type ContentOp } from "../../lib/project-content";
@@ -16,6 +16,8 @@ export type ContentLocation = { docId: string; page: number; markupId?: string; 
 type Rect = Markup["rect"];
 type Gesture = { mode: "draw" | "move" | "nw" | "ne" | "sw" | "se"; start: [number, number]; rect: Rect; id?: string };
 const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n));
+/** The zoom after one wheel step: a trackpad pinch (sent as Ctrl + wheel) moves faster than a mouse wheel's notches. */
+const wheelZoom = (zoom: number, deltaY: number, pinch: boolean) => clamp(zoom * Math.exp(-deltaY * (pinch ? 0.01 : 0.0015)), .5, 4);
 
 // All movement stays in page fractions, independent of zoom and the PDF's orientation.
 export function keyboardMarkupRect(rect: Rect, key: string, resize: boolean, step = .005): Rect {
@@ -53,6 +55,12 @@ export function ContentViewer({ initial, documents, onClose, backLabel = "Back t
   const draftRef = useRef(draft); draftRef.current = draft;
   const gesture = useRef<Gesture | null>(null), lock = useRef(false);
   const frame = useRef<HTMLDivElement>(null), dialog = useRef<HTMLElement>(null), close = useRef(onClose); close.current = onClose;
+  // Marcel, 7 Dec: a sheet opened from Sheets "goes up and down" with the wheel and pen instead of zooming. On a drawing the
+  // wheel zooms (Ctrl + wheel on other files, whose pages are read by scrolling), a trackpad pinch too, about the point
+  // under the pointer, as the Drawing Flip viewer does.
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  const zoomNow = useRef(zoom); zoomNow.current = zoom;
+  const anchor = useRef<{ u: [number, number]; at: [number, number] } | null>(null);
   const doc = documents.find(d => d.id === docId);
   const sheetVersion = sheetAt(drawingLog(documents), docId, page);
   const openVersion = (v: SheetVersion) => { setDocId(v.doc.id); setPage(v.page); setSelectedId(""); setDraft(null); setTool(false); };
@@ -60,6 +68,32 @@ export function ContentViewer({ initial, documents, onClose, backLabel = "Back t
   const selected = all.find(m => m.id === selectedId);
   const pageMarkups = all.filter(m => m.page === page);
   const renderingReady = doc && pageReady === `${doc.id}:${page}`;
+  const drawing = doc?.kind === "drawings";
+  useEffect(() => {
+    if (!scroller) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !drawing) return;
+      const sizer = scroller.firstElementChild as HTMLElement | null;
+      if (!sizer) return;
+      e.preventDefault();
+      const next = wheelZoom(zoomNow.current, e.deltaY, e.ctrlKey);
+      if (next === zoomNow.current) return;
+      const box = sizer.getBoundingClientRect();
+      anchor.current = { u: [(e.clientX - box.left) / box.width, (e.clientY - box.top) / box.height], at: [e.clientX, e.clientY] };
+      setZoom(next);
+    };
+    scroller.addEventListener("wheel", onWheel, { passive: false });
+    return () => scroller.removeEventListener("wheel", onWheel);
+  }, [scroller, drawing]);
+  // After a wheel zoom the sheet point that was under the pointer is put back under it.
+  useLayoutEffect(() => {
+    const sizer = scroller?.firstElementChild as HTMLElement | null, want = anchor.current;
+    anchor.current = null;
+    if (!scroller || !sizer || !want) return;
+    const box = sizer.getBoundingClientRect();
+    scroller.scrollLeft += box.left + want.u[0] * box.width - want.at[0];
+    scroller.scrollTop += box.top + want.u[1] * box.height - want.at[1];
+  }, [zoom, scroller]);
 
   useEffect(() => {
     const last = document.activeElement as HTMLElement | null;
@@ -160,7 +194,7 @@ export function ContentViewer({ initial, documents, onClose, backLabel = "Back t
         <button className={`ui-btn ${tool ? "primary" : ""}`} aria-pressed={tool} disabled={busy || !ready || !renderingReady} onClick={() => setTool(t => !t)}><SquareDashed size={16}/>Draw rectangle</button><Button disabled={busy || !ready || !renderingReady} onClick={() => void add([.35, .35, .2, .15])}><Plus size={16}/>Add markup</Button>
       </div>
       <div className="cm-viewer-layout">
-        <div className="cm-drawing-column"><div className="cm-drawing-caption"><span>{sheetLabel(doc, page)}</span><span>{tool ? "Drag on the page to mark an area" : "Select a rectangle to review"}</span></div><div className="cm-drawing-scroll"><div className="cm-page-sizer" style={{ width: `${zoom * 100}%` }}><div ref={frame} className={`cm-page ${tool ? "drawing" : ""}`} onPointerDown={e => begin(e)} onPointerMove={e => { if (gesture.current) setDraft({ id: gesture.current.id, rect: gestureMarkupRect(gesture.current, point(e)) }); }} onPointerUp={e => void finish(e)} onPointerCancel={() => { gesture.current = null; setDraft(null); }}>
+        <div className="cm-drawing-column"><div className="cm-drawing-caption"><span>{sheetLabel(doc, page)}</span><span>{tool ? "Drag on the page to mark an area" : "Select a rectangle to review"}</span></div><div className="cm-drawing-scroll" ref={setScroller}><div className="cm-page-sizer" style={{ width: `${zoom * 100}%` }}><div ref={frame} className={`cm-page ${tool ? "drawing" : ""}`} onPointerDown={e => begin(e)} onPointerMove={e => { if (gesture.current) setDraft({ id: gesture.current.id, rect: gestureMarkupRect(gesture.current, point(e)) }); }} onPointerUp={e => void finish(e)} onPointerCancel={() => { gesture.current = null; setDraft(null); }}>
           <StoredPage doc={doc} page={page} size={zoom > 1.5 ? 3600 : 2000} onAspect={() => setPageReady(`${doc.id}:${page}`)}/>
           {renderingReady && pageMarkups.map(markup => {
             const rect = draft?.id === markup.id ? draft.rect : markup.rect;

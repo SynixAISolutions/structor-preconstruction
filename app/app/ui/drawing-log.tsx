@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Check, GitCompareArrows, GitBranchPlus, LayoutGrid, Layers, List, ZoomIn } from "lucide-react";
-import { drawingLog, sheetKey, withSheetNumbers, type DrawingLog, type LogSet, type LogSheet, type SheetVersion, type StoredDocument } from "../../lib/project-files";
+import { drawingLog, sheetKey, unnamedMatches, withSheetNumbers, type DrawingLog, type LogSet, type LogSheet, type SheetVersion, type StoredDocument, type UnnamedPage } from "../../lib/project-files";
 import { updateProjectDocument } from "../../lib/project-files-client";
 import { displayDate } from "../../lib/format";
 import { Button, Empty, Modal, SearchBox } from "./shared";
@@ -47,20 +47,37 @@ export function SetSummary({ set }: { set: LogSet }) {
   return <span className="dl-set-summary"><b>{set.revised.length} revised</b> · {set.added.length} new · {unchanged} unchanged</span>;
 }
 
-export function DrawingLogView({ log, ready, onOpen, onRevision, onUpload, onReview }: { log: DrawingLog; ready: boolean; onOpen: (location: ContentLocation) => void; onRevision: (sheet: LogSheet) => void; onUpload: () => void; onReview: (id: string) => void }) {
+export function DrawingLogView({ log, unnamed = [], ready, onOpen, onRevision, onUpload, onReview }: { log: DrawingLog; unnamed?: UnnamedPage[]; ready: boolean; onOpen: (location: ContentLocation) => void; onRevision: (sheet: LogSheet) => void; onUpload: () => void; onReview: (id: string) => void }) {
   const [query, setQuery] = useState(""), [discipline, setDiscipline] = useState(""), [setId, setSetId] = useState(""), [grid, setGrid] = useState(true);
   const disciplines = [...new Set(log.sheets.map(s => s.discipline))];
   const selectedSet = log.sets.find(s => s.doc.id === setId);
   const changed = new Set([...(selectedSet?.added ?? []), ...(selectedSet?.revised ?? [])].map(sheetKey));
-  const sheets = log.sheets.filter(s => (!discipline || s.discipline === discipline) && (!selectedSet || changed.has(s.key)) && `${s.sheet} ${s.title}`.toLowerCase().includes(query.toLowerCase()));
+  const sheets = log.sheets.filter(s => (!discipline || s.discipline === discipline) && (!selectedSet || changed.has(s.key)) && `${s.sheet} ${s.title} page ${s.current.page}`.toLowerCase().includes(query.trim().toLowerCase()));
+  // Pages without a number have no discipline: they show under All disciplines, and under the set they came in.
+  const pages = discipline ? [] : unnamed.filter(p => (!selectedSet || p.doc.id === selectedSet.doc.id) && unnamedMatches(p, query));
   const clear = () => { setQuery(""); setDiscipline(""); setSetId(""); };
   return <section className="dl-log" aria-label="Drawing log">
-    <div className="dl-heading"><div><span className="dl-eyebrow">DRAWING LOG</span><h2>Every sheet. Its complete story.</h2><p>{log.sheets.length} current sheets across {log.sets.length} uploads. Sheets left out of a new set stay current.</p></div><Layers size={30} aria-hidden="true"/></div>
+    <div className="dl-heading"><div><span className="dl-eyebrow">DRAWING LOG</span><h2>Every sheet. Its complete story.</h2><p>{log.sheets.length} current sheets across {log.sets.length} uploads{unnamed.length > 0 && `, and ${unnamed.length} page${unnamed.length === 1 ? "" : "s"} without a sheet number`}. Sheets left out of a new set stay current.</p></div><Layers size={30} aria-hidden="true"/></div>
     {!!log.sets.length && <section className="dl-timeline" aria-label="Sets timeline"><div className="dl-section-title"><h3>Sets timeline</h3><span>Oldest to newest</span></div><ol>{log.sets.map((set, index) => <li key={set.doc.id}><button className={`dl-set ${setId === set.doc.id ? "active" : ""}`} aria-pressed={setId === set.doc.id} onClick={() => setSetId(id => id === set.doc.id ? "" : set.doc.id)}><span className="dl-set-step">{String(index + 1).padStart(2, "0")}</span><span><strong>{setName(set.doc)}</strong><time dateTime={set.doc.uploadedAt} title={uploadTime(set.doc.uploadedAt)}>{displayDate(set.doc.uploadedAt.slice(0, 10))}</time><SetSummary set={set}/></span></button><button className="dl-review-link" onClick={() => onReview(set.doc.id)}>Review upload{set.unnamed.length > 0 && ` · ${set.unnamed.length} unnamed`}{set.repeated.length > 0 && ` · ${set.repeated.length} repeated`}</button></li>)}</ol></section>}
     <div className="dl-discipline-filters" role="group" aria-label="Drawing discipline"><button aria-pressed={!discipline} onClick={() => setDiscipline("")}>All disciplines <span>{log.sheets.length}</span></button>{disciplines.map(d => <button key={d} aria-pressed={discipline === d} onClick={() => setDiscipline(v => v === d ? "" : d)}>{d} <span>{log.sheets.filter(s => s.discipline === d).length}</span></button>)}</div>
     <div className="ui-toolbar dl-toolbar"><SearchBox value={query} onChange={setQuery} placeholder="Search sheet number or title"/><label className="cm-category">Changed in<select aria-label="Changed in set" value={setId} onChange={e => setSetId(e.target.value)}><option value="">All sets</option>{log.sets.map(s => <option value={s.doc.id} key={s.doc.id}>{setName(s.doc)}</option>)}</select></label><div className="cm-display-toggle"><button className="ui-icon-btn" aria-label="Sheet grid" aria-pressed={grid} onClick={() => setGrid(true)}><LayoutGrid size={18}/></button><button className="ui-icon-btn" aria-label="Sheet list" aria-pressed={!grid} onClick={() => setGrid(false)}><List size={18}/></button></div></div>
-    {(query || discipline || setId) && <div className="cm-filter-summary"><span>{sheets.length} matching sheets{selectedSet && ` · Changed in ${setName(selectedSet.doc)}`}</span><button className="cm-text-button" onClick={clear}>Clear filters</button></div>}
-    {!ready ? <p className="cm-panel-empty" role="status">Loading drawings…</p> : !log.sheets.length ? <Empty title="No drawing sheets yet" description={log.sets.length ? "The uploaded pages need sheet numbers. Choose Review upload in the timeline to name them." : "Upload a drawing set. We’ll match its sheet numbers and keep every version here."} action={<Button onClick={log.sets.length ? () => onReview(log.sets[0].doc.id) : onUpload}>{log.sets.length ? "Name sheets" : "Upload drawings"}</Button>}/> : !sheets.length ? <Empty title="No sheets match" description="Try another sheet number, discipline or drawing set." action={<Button onClick={clear}>Clear filters</Button>}/> : <SheetCollection sheets={sheets} grid={grid} onOpen={onOpen} onRevision={onRevision}/>}
+    {(query || discipline || setId) && <div className="cm-filter-summary"><span>{sheets.length + pages.length} matching sheets{selectedSet && ` · Changed in ${setName(selectedSet.doc)}`}</span><button className="cm-text-button" onClick={clear}>Clear filters</button></div>}
+    {!ready ? <p className="cm-panel-empty" role="status">Loading drawings…</p> : !log.sheets.length && !unnamed.length ? <Empty title="No drawing sheets yet" description={log.sets.length ? "The uploaded pages need sheet numbers. Choose Review upload in the timeline to name them." : "Upload a drawing set. We’ll match its sheet numbers and keep every version here."} action={<Button onClick={log.sets.length ? () => onReview(log.sets[0].doc.id) : onUpload}>{log.sets.length ? "Name sheets" : "Upload drawings"}</Button>}/> : !sheets.length && !pages.length ? <Empty title="No sheets match" description="Try another sheet number, page, discipline or drawing set." action={<Button onClick={clear}>Clear filters</Button>}/> : <>
+      {sheets.length > 0 && <SheetCollection sheets={sheets} grid={grid} onOpen={onOpen} onRevision={onRevision}/>}
+      {pages.length > 0 && <UnnamedPages pages={pages} onOpen={onOpen} onReview={onReview}/>}
+    </>}
+  </section>;
+}
+
+/** Pages without a sheet number, after the sheets: each opens, and Name it opens its upload's review to give it one. */
+function UnnamedPages({ pages, onOpen, onReview }: { pages: UnnamedPage[]; onOpen: (location: ContentLocation) => void; onReview: (id: string) => void }) {
+  return <section className="dl-unnamed" aria-label="Pages without a sheet number">
+    <div className="dl-section-title"><h3>Pages without a sheet number</h3><span>{pages.length} · open one to see it, or name it</span></div>
+    <div className="dl-sheet-grid">{pages.map(p => <article className="dl-sheet-card" key={`${p.doc.id}:${p.page}`}>
+      <button className="dl-sheet-preview" aria-label={`Open page ${p.page} of ${setName(p.doc)}`} onClick={() => onOpen({ docId: p.doc.id, page: p.page })}><SheetThumbnail doc={p.doc} page={p.page}/><span className="dl-change-badge">Needs a number</span></button>
+      <div className="dl-sheet-body"><div className="dl-sheet-identity"><strong>Page {p.page}</strong><span>{setName(p.doc)}</span></div><h3>{p.title || "Title not read"}</h3>
+        <div className="dl-sheet-actions"><Button onClick={() => onOpen({ docId: p.doc.id, page: p.page })}>Open</Button><Button onClick={() => onReview(p.doc.id)}>Name it</Button></div></div>
+    </article>)}</div>
   </section>;
 }
 
