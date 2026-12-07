@@ -17,10 +17,15 @@ export type TitleRead = { sheet: string; title: string; date: string };
 /** The reader that last read a drawing set's missing titles; a set read by an older one (or never) is read again. */
 export const SHEET_TITLES_VERSION = 1;
 
-/** The title-block strip: right 8.5% of a sheet's lower half, drawn at the scale that gives the whole sheet 2,200 px. */
-export const TITLE_STRIP = { box: [0.915, 0.5, 0.085, 0.5], pageSize: 2200 };
+type Box = [number, number, number, number];
+/**
+ * The title-block strip: right 8.5% of a sheet's lower half, drawn at the scale that gives the whole sheet 2,200 px
+ * (`pageSize`, on the server during an upload) or with its own longest side `size` px (a stored set read again, which
+ * may be drawn in the browser: lib/project-files-client renderStoredRegion), about the same on a 36 x 24 sheet.
+ */
+export const TITLE_STRIP = { box: [0.915, 0.5, 0.085, 0.5] as Box, pageSize: 2200, size: 750 };
 /** The second look: the lower-right corner, where a title block that runs along the bottom edge has its number and title. */
-export const TITLE_CORNER = { box: [0.6, 0.72, 0.4, 0.28], pageSize: 2200 };
+export const TITLE_CORNER = { box: [0.6, 0.72, 0.4, 0.28] as Box, pageSize: 2200, size: 900 };
 
 // Words a title block prints as a label or a heading, never a sheet's title (6 Dec: Whittier's "Revision").
 const LABELS = new Set([

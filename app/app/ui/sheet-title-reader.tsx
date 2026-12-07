@@ -3,7 +3,7 @@
 import { FileText } from "lucide-react";
 import { useEffect, useState } from "react";
 import { latestDocuments } from "../../lib/project-files";
-import { drawingOnServer, readMissingSheetTitles, useProjectDocuments, useUploads } from "../../lib/project-files-client";
+import { readMissingSheetTitles, useProjectDocuments, useUploads } from "../../lib/project-files-client";
 import { needsTitleReading, sheetsNeedingTitles } from "../../lib/sheet-titles";
 import "./ai-run-card.css";
 
@@ -20,7 +20,7 @@ export function SheetTitleReader({ projectId }: { projectId: string }) {
   const uploads = useUploads();
   const [reading, setReading] = useState<{ name: string; done: number; total: number } | null>(null);
   useEffect(() => {
-    if (!ready || reading || uploads.length || !drawingOnServer()) return;
+    if (!ready || reading || uploads.length) return;
     const doc = latestDocuments(documents).find(d => needsTitleReading(d) && !tried.has(d.id));
     if (!doc) return;
     tried.add(doc.id);

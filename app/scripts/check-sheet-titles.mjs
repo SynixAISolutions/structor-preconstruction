@@ -118,6 +118,16 @@ saves.length = 0;
 assert.equal(await C.readMissingSheetTitles({ ...doc, id: "vol2" }, () => {}), 0);
 assert.equal(saves.length, 1);
 assert.equal("titlesVersion" in saves[0], false, "Not marked read: tried again on the next load");
+// A sheet too slow for the server (7 Dec, live: four of Whittier's first ten took over 75 s) no longer stops the run:
+// it is drawn in the tab instead (here that fails, as there is no PDF), and the sheets after it are still read.
+Object.assign(reads, { "strip-2": { sheet: "A-102", title: "SECOND FLOOR PLAN", date: "" }, "strip-3": { sheet: "A-103", title: "THIRD FLOOR PLAN", date: "" } });
+const plainFetch = globalThis.fetch;
+globalThis.fetch = async (url, init) => url === "/api/project-files/page" && JSON.parse(init.body).page === 1
+  ? { ok: false, status: 422, json: async () => ({ error: "This page takes too long to draw on the server.", drawHere: true }) }
+  : plainFetch(url, init);
+saves.length = 0;
+assert.equal(await C.readMissingSheetTitles({ ...doc, id: "vol3" }, () => {}), 2, "The sheets after the slow one are read");
+assert.deepEqual(saves.at(-1).sheets.map(s => s.title), ["", "SECOND FLOOR PLAN", "THIRD FLOOR PLAN", "FIRST FLOOR PLAN"]);
 globalThis.fetch = realFetch;
 delete globalThis.localStorage;
 

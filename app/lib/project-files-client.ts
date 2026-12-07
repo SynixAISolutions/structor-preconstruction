@@ -340,9 +340,18 @@ async function storePdf(args: Parameters<typeof uploadProjectPdf>[0]): Promise<S
  * corner when the strip gave no number or no title (lib/sheet-titles).
  */
 async function titleOnServer(doc: StoredDocument, page: number): Promise<TitleRead> {
-  const look = async (region: typeof TITLE_STRIP) => readTitleBlock((await askPageServer<{ image: string }>(doc, page, "render", region)).image);
-  const strip = await look(TITLE_STRIP);
-  return needsSecondLook(strip) ? combineTitleReads(strip, await look(TITLE_CORNER).catch(() => strip)) : strip;
+  return twoLooks(region => askPageServer<{ image: string }>(doc, page, "render", { box: region.box, pageSize: region.pageSize }).then(r => r.image));
+}
+
+/** One sheet's title block from a picture drawn on the server, or in this tab when the server is too slow for the sheet. */
+async function titleFromStored(doc: StoredDocument, page: number): Promise<TitleRead> {
+  return twoLooks(region => renderStoredRegion(doc, page, region.box, region.size, true));
+}
+
+/** The strip read by the AI, and the corner too when the strip gave no number or no title. */
+async function twoLooks(draw: (region: typeof TITLE_STRIP) => Promise<string>): Promise<TitleRead> {
+  const strip = await readTitleBlock(await draw(TITLE_STRIP));
+  return needsSecondLook(strip) ? combineTitleReads(strip, await draw(TITLE_CORNER).then(readTitleBlock).catch(() => strip)) : strip;
 }
 
 /**
@@ -423,17 +432,18 @@ async function readTitleBlocks(file: File, sheets: StoredSheet[], onProgress: (d
 }
 
 /**
- * Reads again, on the server, the title blocks of a stored drawing set's sheets that have no number or no title (Danial,
- * 7 Dec: Whittier's 431 sheets had no title, and 207 no number, as they were stored on a day the browser couldn't read
- * them; lib/sheet-titles), six at a time, and saves what it finds every 25 sheets, so the titles appear as they come.
- * Only blanks are filled: a number or title typed meanwhile stays. Once every sheet was tried, and at most one in ten
- * failed, the set is marked read (titlesVersion); a run cut short because the server stopped drawing, or one the AI kept
- * failing, is tried again on a later load. Returns how many sheets got a number or a title.
+ * Reads again the title blocks of a stored drawing set's sheets that have no number or no title (Danial, 7 Dec:
+ * Whittier's 431 sheets had no title, and 207 no number, as they were stored on a day the browser couldn't read them;
+ * lib/sheet-titles), six at a time, and saves what it finds every 25 sheets, so the titles appear as they come. Each
+ * sheet is drawn on the server, or in this tab once the server is too slow for it (7 Dec, live: Whittier sheets that took
+ * the server over 75 s stopped the first run after 10 sheets). Only blanks are filled: a number or title typed meanwhile
+ * stays. Once every sheet was tried, and at most one in ten failed, the set is marked read (titlesVersion); a run the AI
+ * kept failing is tried again on a later load. Returns how many sheets got a number or a title.
  */
 export async function readMissingSheetTitles(doc: StoredDocument, onProgress: (done: number, total: number) => void): Promise<number> {
   const todo = sheetsNeedingTitles(doc);
   const reads = new Map<number, TitleRead>();
-  let done = 0, next = 0, failed = 0, stopped = false;
+  let done = 0, next = 0, failed = 0;
   const save = async (finished: boolean) => {
     const latest = storedDocuments(doc.projectId)?.find(d => d.id === doc.id) ?? doc;
     setIndex(await api<ProjectFileIndex>("/api/project-files", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
@@ -443,15 +453,15 @@ export async function readMissingSheetTitles(doc: StoredDocument, onProgress: (d
   };
   onProgress(0, todo.length);
   await Promise.all(Array.from({ length: 6 }, async () => {
-    while (!stopped && next < todo.length) {
+    while (next < todo.length) {
       const sheet = todo[next++];
-      try { reads.set(sheet.page, await titleOnServer(doc, sheet.page)); }
-      catch (error) { failed++; if (drawnHere(error)) stopped = true; }
+      try { reads.set(sheet.page, await titleFromStored(doc, sheet.page)); }
+      catch { failed++; }
       onProgress(++done, todo.length);
       if (done % 25 === 0) await save(false).catch(() => null);
     }
   }));
-  await save(!stopped && failed <= todo.length / 10);
+  await save(failed <= todo.length / 10);
   return [...reads.values()].filter(r => r.sheet || r.title).length;
 }
 
