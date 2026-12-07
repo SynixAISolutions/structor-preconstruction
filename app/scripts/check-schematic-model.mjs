@@ -576,4 +576,19 @@ for (const text of ["REFLECTED CEILING PLAN- LEVEL 01\nFINISH PLAN- LEVEL 01", "
   assert.deepEqual(M.levelPlanSheets(rows).map(p => [p.level, p.row.title]), [[-1, "LEVEL B1 AREA PLAN"], [1, "AREA PLAN - LEVEL 01"], [2, "AREA PLAN - LEVEL 02"], [3, "AREA PLAN - LEVEL 03"]], "Each captioned level is a floor, the area plan before the overall one");
 }
 
+// Danial, 7 Dec: a crossing outline no longer stops the save (Site render needs the saved model); a collapsed one still does.
+{
+  const level = (outline, planAreas) => ({ id: "l1", name: "Level 01", order: 1, elevation: 0, height: 14, outline, rooms: [], source: { documentId: "d", sheet: "A-111B", page: 1 }, sizing: "", ...(planAreas ? { planAreas } : {}) });
+  const square = [[0, 0], [100, 0], [100, 60], [0, 60]];
+  const tangled = [[0, 0], [100, 60], [100, 0], [0, 60], [50, 80], [50, -20]];
+  const model = { levels: [level(tangled, [{ source: { documentId: "d", sheet: "A-111B", page: 1 }, frame: { x: 0, y: 0, w: 1, h: 1 }, offset: [0, 0], outline: [[0, 0], [10, 10], [10, 0], [0, 10]] }])], warnings: [], builtAt: "" };
+  const { model: fixed, repaired } = M.repairFootprints(model);
+  assert.equal(repaired, 2, "Both crossing outlines are redrawn");
+  assert(fixed.levels.every(l => M.levelFootprints(l).every(M.footprintValid)), "Every outline can be saved");
+  const same = { levels: [level(square)], warnings: [], builtAt: "" };
+  assert.equal(M.repairFootprints(same).model, same, "A model with good outlines is returned as it is");
+  const flat = { levels: [level([[0, 0], [50, 0], [100, 0]])], warnings: [], builtAt: "" };
+  assert.deepEqual([M.repairFootprints(flat).repaired, M.footprintValid(M.repairFootprints(flat).model.levels[0].outline)], [0, false], "A collapsed outline is left, and the save still stops");
+}
+
 console.log("Schematic model checked: levels from plan titles, plan and section sheets, printed scale and area sizing, source frames, outline repair, level markers by tile consensus with close-up tie-breaks, level heights (including a missing base level), corrections, screened AI readings.");
