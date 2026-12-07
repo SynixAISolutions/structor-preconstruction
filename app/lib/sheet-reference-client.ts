@@ -20,7 +20,7 @@ import { readDraft, writeDraft } from "./use-local-draft";
 import { memoryForScan } from "./memory-client";
 import { planMemory, sortingLessons } from "./memory";
 import { sheetBlocks } from "./sheet-blocks";
-import { renameDemoNames } from "./demo-names";
+import { renameForProject } from "./demo-names";
 import { chooseTrades, choiceExamples, matchKey, settleBatches, settledFrom, splitMultiple, type Choice, type MultiMatch, type SettleAnswer, type Settled, type TradeChoices } from "./multiple-trades";
 import { aiJob } from "./ai-more-client";
 
@@ -85,7 +85,7 @@ function sheetLayout(docs: StoredDocument[]) {
     if (kept !== undefined) return kept.trim() ? { ...sheet, text: kept } : sheet;
     try {
       const { boxes, aspect } = await readPageLayout(doc, sheet.page);
-      const text = renameDemoNames(sheetBlocks(boxes, aspect));
+      const text = renameForProject(doc.projectId, sheetBlocks(boxes, aspect));
       // Kept only when it holds the page's words: a scanned sheet's OCR text stays, and an empty entry says so for next time.
       const ok = letters(text) >= 0.6 * letters(sheet.text);
       made.set(doc.id, [...(made.get(doc.id) ?? []), { page: sheet.page, text: ok ? text : "" }]);

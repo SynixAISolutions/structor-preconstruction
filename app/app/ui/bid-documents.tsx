@@ -12,6 +12,7 @@ import { displayDate } from "../../lib/format";
 import { revisionLabel, type StoredDocument } from "../../lib/project-files";
 import { useLocalDraft } from "../../lib/use-local-draft";
 import { Button, Panel, type Screen } from "./shared";
+import { AI_DETAILS, costNote } from "../../lib/clean-demo";
 
 /** What a slot uploads: the drawing sets, the project manual, or something issued later. */
 export type BidUpload = "drawings" | "specifications" | "revised-drawings" | "addendum";
@@ -65,11 +66,11 @@ export function BidDocumentsPanel({ documents, ready, busy, onUpload, onOpen, on
     </div>
     <p className="bid-docs-ai" role="status"><Sparkles size={14}/>{!ready ? "Looking for the project's files…"
       : run ? <>{run.status === "running" ? `The AI is reading ${runFiles(run)} now. Its progress shows at the bottom of the page.` : `The AI read ${runFiles(run)}: ${runSummary(run)}.`}<button type="button" className="bid-docs-link" onClick={() => navigate("scopes")}>Open the scopes<ArrowRight size={13}/></button>
-        {waiting && <span className="bid-docs-read-all"><Button variant="primary" disabled={confirming} onClick={() => (run.fullCost ?? 0) > CONFIRM_ABOVE ? setConfirming(true) : readAll()}><Sparkles size={14}/>Read every trade · about {dollars(run.fullCost ?? 0)}</Button></span>}</>
+        {waiting && <span className="bid-docs-read-all"><Button variant="primary" disabled={confirming} onClick={() => (run.fullCost ?? 0) > CONFIRM_ABOVE ? setConfirming(true) : readAll()}><Sparkles size={14}/>Read every trade{costNote(` · about ${dollars(run.fullCost ?? 0)}`)}</Button></span>}</>
       : empty ? "Upload the drawings and the project manual: the AI starts reading as soon as they are stored, and lets you know when the scopes are ready."
       : <>New drawings and specifications are read by the AI as soon as they are uploaded.<button type="button" className="bid-docs-link" onClick={() => navigate("scopes")}>Open the scopes<ArrowRight size={13}/></button></>}</p>
     {waiting && confirming && <div className="ai-cost-confirm bid-docs-confirm" role="alertdialog" aria-label="Confirm the AI reading">
-      <p><strong>Reading every trade costs about {dollars(run.fullCost ?? 0)} of Claude credits.</strong> Read them all?</p>
+      <p><strong>{AI_DETAILS ? `Reading every trade costs about ${dollars(run.fullCost ?? 0)} of Claude credits.` : "Structor AI will read every trade. It takes a while."}</strong> Read them all?</p>
       <div className="proc-form-actions"><Button onClick={() => setConfirming(false)}>Cancel</Button><Button variant="primary" onClick={readAll}>Yes, read every trade</Button></div>
     </div>}
     {problem && <p className="bid-docs-ai" role="alert">{problem}</p>}

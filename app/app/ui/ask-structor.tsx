@@ -115,7 +115,7 @@ export function AskStructor({ currentScreen, onOpenManual, onNavigate }: { curre
   }
 
   return <>
-    <button className="ask-launcher" type="button" onClick={() => setOpen(o => !o)} aria-expanded={open} aria-controls="ask-structor-panel"><StructorOrb size={26} mood={busy ? "thinking" : "idle"}/><span>Ask Structor</span></button>
+    <button className="ask-launcher top-tip" type="button" data-tip={open ? "Close Ask Structor" : "Ask Structor: questions about this project"} onClick={() => setOpen(o => !o)} aria-expanded={open} aria-controls="ask-structor-panel"><StructorOrb size={26} mood={busy ? "thinking" : "idle"}/><span>Ask Structor</span></button>
     {open && <section id="ask-structor-panel" className="ask-panel" aria-label="Ask Structor">
       <header><StructorOrb size={34} mood={busy ? "thinking" : "idle"}/><div><strong>Ask Structor</strong><small>About this project, {page} or anything in the app</small></div><span className="ask-header-actions">
         <button type="button" className="ui-icon-btn" aria-label="Saved tasks" title="Saved tasks" aria-expanded={tasksOpen} disabled={!!busy} onClick={() => void openTasks()}><ListChecks size={16}/></button>

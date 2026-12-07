@@ -72,7 +72,7 @@ function WorkspaceRail({ screen, navigate, icon: Icon, sample = false, railFolde
   </nav>;
 }
 
-function ProjectPills({ screen, navigate, icon: Icon, projectName }: NavProps) {
+function ProjectPills({ screen, navigate, icon: Icon, projectName, sample = false }: NavProps) {
   const [open, setOpen] = useState<string | null>(null);
   const root = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -83,10 +83,14 @@ function ProjectPills({ screen, navigate, icon: Icon, projectName }: NavProps) {
     return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
   }, [open]);
   const go = (s: Screen) => { setOpen(null); navigate(s); };
-  const groups = [...SCREEN_GROUPS.filter(g => g.scope === "project"), ...SCREEN_GROUPS.filter(g => g.scope === "global")];
+  // Only the pages offered here (lib/screens screenOffered): a group with none left has no pill (the clean site for MCN's
+  // test hides Contracts & procurement and Operations), and Home goes with the to-do page it opens.
+  const groups = [...SCREEN_GROUPS.filter(g => g.scope === "project"), ...SCREEN_GROUPS.filter(g => g.scope === "global")]
+    .map(g => ({ ...g, items: g.items.filter(i => screenOffered(i, sample)) })).filter(g => g.items.some(inMenu));
   const current = (items: ScreenDef[]) => items.some(i => i.id === screen);
+  const home = SCREEN_GROUPS.flatMap(g => g.items).find(i => i.id === "turnover");
   return <nav ref={root} className="mu-nav mu-nav-pills" aria-label="Project">
-    <button className={`mu-pill${screen === "turnover" ? " is-on" : ""}`} aria-current={screen === "turnover" ? "page" : undefined} onClick={() => go("turnover")}><Icon name="Building2" size={15}/>Home</button>
+    {home && screenOffered(home, sample) && <button className={`mu-pill${screen === "turnover" ? " is-on" : ""}`} aria-current={screen === "turnover" ? "page" : undefined} onClick={() => go("turnover")}><Icon name="Building2" size={15}/>Home</button>}
     {groups.map(g => {
       const isOpen = open === g.label, project = g.scope === "project";
       return <div className="mu-nav-item" key={g.label}>

@@ -1,0 +1,313 @@
+[00:00] Well, I thought I'd make this quick video.
+[00:01] It's easier than the record option
+[00:03] because record option I can't like pinpoint stuff
+[00:05] with the mouse just to show you feedback.
+[00:08] So it worked, it did, it worked.
+[00:11] So let's go into project information.
+[00:14] I have everything in here.
+[00:16] You go into project files, they both uploaded
+[00:20] and then you go into RFP requirements.
+[00:22] So that was the first thing I noticed.
+[00:23] When I went into RFP requirements,
+[00:25] it didn't start reading it until I clicked read again.
+[00:29] And by the way, all these like 0.707 dollars, blah, blah, blah.
+[00:33] I'm assuming when the MCN tests them,
+[00:35] all this should not show, right?
+[00:37] These stuff, wanna make sure that we don't show them.
+[00:42] Another thing is just trying to see.
+[00:53] Yeah, so when we're setting a new project,
+[01:01] the RFI deadline cannot be after the project bid deadline.
+[01:06] So let's make sure we set the cap on that.
+[01:08] And for when we're adding members,
+[01:11] need to put name and family name.
+[01:13] And also, where can I assign trades?
+[01:15] Because when I go into, like in the beginning
+[01:18] when I put people in the project
+[01:20] and when I'm creating new project,
+[01:21] it doesn't ask me to assign trades.
+[01:23] But then if I go here to scopes and bid forms,
+[01:27] then I go to, I think it's a dashboard, sit down here.
+[01:31] So here, yeah, demolition, no owner yet.
+[01:33] I already have team members.
+[01:35] I can't click the team members.
+[01:37] I cannot, for some reason it just says no owner yet.
+[01:39] So I need to make sure we can assign the team members.
+[01:42] Like if you go back to project information,
+[01:46] and you see here, I already have some projects,
+[01:47] so some team members.
+[01:49] And another thing is it's still going back to project two.
+[01:52] So I need to make sure we remove that
+[01:53] and it remains as whatever they name it.
+[01:56] And it's adding sadly, I didn't add sadly,
+[01:58] it added by itself.
+[01:59] So I need to make sure that's there as well.
+[02:06] In the project milestones, we added the,
+[02:10] we added like, I added all this, the milestone stuff.
+[02:14] So if I go into operations and I go into project schedule,
+[02:17] it didn't create a project schedule.
+[02:18] It should be able to create a project schedule.
+[02:22] So yeah, I did this.
+[02:25] Okay, see, it did them.
+[02:28] This is the facade finishes.
+[02:31] It shows here, perfect.
+[02:32] Okay, see, it did them in a way.
+[02:34] But when you add milestones, ask it for dates.
+[02:39] Ask the user to input dates, how long it would take,
+[02:41] so it would create a proper schedule.
+[02:43] All right.
+[02:48] Also, don't let any user input a date
+[02:55] after the project completion.
+[02:57] So make sure that we close that,
+[03:00] because sometimes I noticed I can add a milestone
+[03:03] and I can input a date that's after the project completion,
+[03:05] which doesn't make sense.
+[03:11] And the upload, okay, so then when it uploaded
+[03:15] and everything was completed, it asked me for,
+[03:19] it asked me for like the revise, the drawings.
+[03:26] I'll send you that on WhatsApp.
+[03:28] The picture it popped up where I can like revise
+[03:30] like Procore and Accept and some drawings
+[03:32] it wasn't able to read like what the drawing sheet
+[03:35] they are and stuff.
+[03:36] So I tried to click to enlarge to know
+[03:38] what drawing sheet was that to write, to have the AI.
+[03:41] It doesn't enlarge the picture.
+[03:45] I'll send something on WhatsApp
+[03:47] to show you what I meant by that.
+[03:51] Then there's the RFP requirements.
+[03:55] So you know how when you click new project,
+[03:58] you upload the RFP.
+[04:00] So when you go into RFP requirements, now it read them,
+[04:03] but it doesn't start reading them
+[04:05] until I go into this tab, by the way.
+[04:07] So I think it's maybe there's a way to read the direct,
+[04:11] start reading it the same way it reads the drawings.
+[04:13] And then if we go into schematic model,
+[04:19] look what happens.
+[04:20] I can see your finishes.
+[04:22] I click build schematic models.
+[04:23] It tells me no floor plan sheets were found, blah, blah,
+[04:25] blah, blah.
+[04:26] So it's not building the schematic model.
+[04:28] I don't know what's going on here.
+[04:30] And then finally, if we go into another thing actually,
+[04:34] when I hover over items, like when I hover here,
+[04:37] when I hover here, when I hover here,
+[04:40] can it like do a quick pop-up that shows what this is?
+[04:45] I know this is ask structure.
+[04:46] So, you know, a small pop-up pop-up.
+[04:48] And I'm assuming this is something we're gonna remove
+[04:50] because when we test it with the,
+[04:53] so it's like cleaning, cleaning it basically for testing.
+[04:58] And I think the only thing we're gonna have in here
+[05:00] is the like project informations, project files,
+[05:02] our peer requirements, and the scopes and bit forms,
+[05:06] drawing flip.
+[05:08] I went into drawing flip actually, and I saw it.
+[05:13] It's a bit intuitive.
+[05:15] If I put open full page, it's loading.
+[05:27] See, I'll stay here right now.
+[05:29] So blue is concrete in this page.
+[05:34] Where is the blue in this page?
+[05:36] Like it should only show the relevant two marks
+[05:40] on the sheet.
+[05:43] How do I know where it is?
+[05:44] I'm trying to like, okay, so it's here.
+[05:50] It says it, okay.
+[05:51] And then if you, it's a bit not user-friendly.
+[05:54] As you can see, I'm like having a hard time
+[05:56] going through it.
+[05:57] I don't know how we can make it a bit more user-friendly.
+[05:59] Like purple, this is purple, Gaston, okay.
+[06:04] Store front window, that's with,
+[06:08] that's orange, so long and glazing,
+[06:10] two marks on the sheet, so store front window,
+[06:12] store front window, okay.
+[06:17] Like, makes sense.
+[06:19] Let's say I wanna, I wanna like do only, for example,
+[06:23] like look at all these items.
+[06:25] Mechanical, it says zero.
+[06:26] There shouldn't be zero for mechanical.
+[06:29] That's the equipment zero,
+[06:30] and that all trades back to the scope.
+[06:33] There's a lot of zeros here, I don't know why.
+[06:35] And if you go, and I'll show you in a second,
+[06:37] when you go into scopes and bit forms,
+[06:39] it references a lot of the specs and all the drawings.
+[06:44] Started doing a good job at reading the drawings as well.
+[06:48] Like, for example, I don't know, landscape interface,
+[06:50] there's nothing.
+[06:51] It's all zero here, zeros.
+[06:54] So if you go into instructor check,
+[06:56] by the way, it doesn't seem like it's working
+[06:57] because it didn't create any issues
+[06:59] or identify any issues by itself.
+[07:03] And then if you go to scopes and bit forms,
+[07:08] like, I don't know what this is, matched, multiple trades.
+[07:21] Maybe, is that for, is that for,
+[07:24] for like the user would have to go in and just like,
+[07:28] by proofing drywall, each of them, none of them.
+[07:30] Is that what they would do?
+[07:31] And then, for example, like,
+[07:32] let's say I went into demolition.
+[07:35] What is all this stuff?
+[07:37] It doesn't look very clean, you know?
+[07:39] Like, in the general scope, for some reason,
+[07:41] there's not one general scope for demolition.
+[07:43] There is one here.
+[07:44] But then it says, general scope,
+[07:45] completely standard scope for the straight
+[07:47] from your crystal test case to carry it on every trade.
+[07:49] Zero-seventy lines are in this one,
+[07:51] three more checklists, the region right below.
+[07:53] Pick one when the project has that work.
+[07:57] So that's 70.
+[07:58] So I click add 70, so it adds all these.
+[08:00] Or I click and, let's say I click this,
+[08:12] for some reason, I can't even click them.
+[08:17] Do you see what's happening here?
+[08:19] I'm trying to click to accept or not, and I can't.
+[08:23] And then if you go into the detail scope,
+[08:25] I don't know what these are.
+[08:27] Like, 400 and place a concrete foundation
+[08:29] or upper structure.
+[08:30] There's on B.5 and B.5.1.
+[08:34] They're probably a bit different,
+[08:36] but they are similar.
+[08:36] So I don't know if I merge.
+[08:38] Is it gonna, like, replay, is it gonna delete one of them?
+[08:40] What is it gonna do here?
+[08:42] And then after we go through all of this,
+[08:43] whatever these are, I don't know what this is.
+[08:45] So this is trying to say, like,
+[08:47] and the reading cost is, you know, like,
+[08:52] is this gonna show for the user?
+[08:54] I wanna make sure I don't know.
+[08:56] I don't think it's something we wanna show.
+[08:58] But anyways, then it goes into this here.
+[09:03] Partial depth, top surface, slab repairs.
+[09:06] So this is what this is with.
+[09:08] We're in concrete, right?
+[09:09] So partial depth, top slab repairs,
+[09:13] partial, blah, blah, blah, move.
+[09:15] How do I accept this?
+[09:17] Like this.
+[09:19] Scope review saved.
+[09:21] What if I wanna re, I wanna not accept it.
+[09:23] I wanna unaccept it.
+[09:24] Is there a way to unaccept it?
+[09:26] It doesn't seem like there is, for example.
+[09:28] And then full depth, okay, we went through them.
+[09:32] They're a bit different here
+[09:32] and then they're changed to this.
+[09:34] So what's the difference between these ones up here
+[09:36] and these ones?
+[09:37] Why are these ones, like, grouped like this
+[09:39] and these ones up here are like this?
+[09:41] Because look, SR, SR, SR, these are all structural repairs.
+[09:44] So why isn't there one that says structural repairs
+[09:47] and has all these items under them?
+[09:49] And like here, it shows which drawing.
+[09:52] You can click on it.
+[09:53] But then why doesn't it do it
+[09:55] like the way that it here?
+[09:56] It does, structural concrete repairs, partial and full depth.
+[09:59] There they are, actually.
+[10:00] They're here, see?
+[10:02] SR 301, SR 301, SR 301.
+[10:07] So it actually read them twice.
+[10:08] I don't know what's going on.
+[10:09] I just wanted to make sure.
+[10:12] And then if we go into, like,
+[10:15] remember how we saw on the turnover,
+[10:19] on the scope turnover, like in, sorry,
+[10:22] on the drawing flip, there's a lot of zeros.
+[10:25] It adds up here as well.
+[10:27] Like, if you go into, for example, mechanical.
+[10:30] I mean, mechanical right now,
+[10:32] again, this doesn't seem too clean here.
+[10:35] Let's go down to where it's, like, merged or wherever it is.
+[10:41] It reads some drawings.
+[10:43] So balancing valves per geothermal circuit,
+[10:45] DP sensors, blah, blah, blah.
+[10:46] But it's not shown on the drawing flip for some reason.
+[10:49] And then here, it has to open the drawing section.
+[10:52] I'm hoping it's a lot of open spec
+[10:54] and then open drawing, blah, blah.
+[10:57] But if you go to, for example,
+[11:01] landscaping and turf, it's all specs.
+[11:03] And the drawings is only this drawing,
+[11:10] which is not a landscape drawing.
+[11:12] This is, I'm having a hard time
+[11:19] navigating through this as well.
+[11:20] Like, I will try to go down.
+[11:23] It's not letting me.
+[11:24] There it is.
+[11:25] This is a mechanical site utility plan.
+[11:30] There is a whole set of landscaping drawings
+[11:33] that doesn't seem to have read.
+[11:35] That's one example I noticed.
+[11:40] Over here as well, all the utilities
+[11:42] is just showing the,
+[11:46] it's referencing the specs and plumbing and kitchen.
+[11:50] This is P400 and K300, just plumbing and kitchen.
+[11:54] There is a whole set of utilities,
+[11:57] utility scope sections on the drawings.
+[12:01] I don't know why it's not referencing them.
+[12:03] It doesn't seem to be reading them properly.
+[12:05] I don't know if we need to create the AI model,
+[12:07] train it more, I don't know.
+[12:09] Tell me, let me know.
+[12:11] So in terms of accuracy,
+[12:13] it seems like in some places maybe it knows a bit,
+[12:15] and some places it's like off,
+[12:16] or it's missing a lot of stuff.
+[12:18] And then one last thing that I will tell you
+[12:22] is when I went to RSP requirements here,
+[12:30] it says balling court, so I was like balling court
+[12:32] and then concept design.
+[12:34] That doesn't make sense for the balling court
+[12:35] to be in concept design.
+[12:36] I didn't understand what was going on.
+[12:37] When I clicked on one of them,
+[12:40] let's say I clicked here, I put concept design
+[12:41] and it moved it.
+[12:43] It gave me an off-snap out of memory,
+[12:46] and I had to reload the page, and then it worked.
+[12:48] I don't know why it did that.
+[12:49] But then if you go down,
+[12:50] I understand why now it says balling,
+[12:52] it says this because here you change it
+[12:57] from balling court to phase,
+[12:58] and then there's concept design.
+[13:00] So why don't you keep it balling court,
+[13:03] and then since we're here concept design,
+[13:06] then we know that that's the phase.
+[13:08] And then if you wanna move it,
+[13:10] we have an option to move to a different phase,
+[13:12] but it shouldn't be the case.
+[13:13] And then any deadlines here, all these dates,
+[13:15] it should be able to at least understand from the RFP
+[13:18] when the dates are, you know.
+[13:22] What else did I think about?
+[13:24] I think that's everything for now.
+[13:26] I didn't go into quantity takeoffs.
+[13:27] It didn't show any quantity takeoffs, honestly.
+[13:29] It didn't do anything by itself.
+[13:31] Even if you click open trade, it just says
+[13:33] it shows the scope here.
+[13:35] Then obviously I can't do anything in here.
+[13:49] What else?
+[13:53] Yeah, those are the main items,
+[13:55] but the biggest one for now,
+[13:56] because that's the one we're trying to solve for
+[13:57] and have MCN start testing is the two things,
+[14:01] three things, let's say,
+[14:02] or four RFP requirements, scopes and bit forms,
+[14:06] drawing flip, structure check-in RFI's,
+[14:09] and actually five things, and the 3D model.
+[14:12] So try to see what you can do tomorrow when you wake up
+[14:15] to make this a bit more comprehensive
+[14:17] and all that good stuff,
+[14:18] and I'll talk to you once I wake up, all right?
+[14:21] Thanks, Daniel.

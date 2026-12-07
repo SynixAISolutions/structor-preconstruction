@@ -8,6 +8,7 @@ import { greenSections, greenWork } from "./green-sections";
 import { sectionsByTrade, sheetsByTrade } from "./project-scopes";
 import { dollars } from "./ai-cost";
 import type { MemoryTier } from "./device-memory";
+import { costNote } from "./clean-demo";
 
 /**
  * Files uploaded from this moment start a run by themselves. Drawings and manuals stored before it were
@@ -201,7 +202,7 @@ export function runSummary(run: AutoRun): string {
   if (run.update && !run.update.sheets.length && !run.update.sections.length) return "Revision: nothing changed on the drawings or in the specifications";
   return [
     run.update?.scanned ? `Scanned specification pages: ${plural(run.update.sections.length, "new section")} read` : run.update ? `Revision: ${plural(run.update.sheets.length, "changed sheet")} and ${plural(run.update.sections.length, "changed section")} read again` : "",
-    run.scopesLater ? `Bid packages set; reading every trade would cost about ${dollars(run.fullCost ?? 0)}, so it waits for you: choose Read every trade in Project files, or pick trades in Write scopes with AI` : run.added ? `${plural(run.added, "scope item")} added to ${plural(scoped, "trade")} for approval` : "No new scope items",
+    run.scopesLater ? `Bid packages set; reading every trade${costNote(` would cost about ${dollars(run.fullCost ?? 0)}, so it`)} waits for you: choose Read every trade in Project files, or pick trades in Write scopes with AI` : run.added ? `${plural(run.added, "scope item")} added to ${plural(scoped, "trade")} for approval` : "No new scope items",
     run.settled ? `Structor AI placed ${plural(run.settled, "note")} that matched more than one trade` : "",
     run.multiple ? `${plural(run.multiple, "note")} matched more than one trade: choose their trade in Scopes & bid forms` : "",
     run.newTrades.length ? `${plural(run.newTrades.length, "new bid package")}` : "",

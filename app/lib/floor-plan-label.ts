@@ -40,3 +40,19 @@ export function printedPlanLevels(title: string): number[] {
   }
   return [...new Set(levels)].sort((a, b) => a - b);
 }
+
+/**
+ * The floor-plan view caption printed on a sheet, as a title the schematic model reads (lib/schematic-model
+ * levelPlanSheets): "AREA PLAN - LEVEL 01" or "FLOOR PLAN-OVERALL- LEVEL 02". Arslan, 6 Dec: Whittier's title blocks were
+ * read as "Revision", so its plans were never found though they print their captions. A lower level ("LEVEL U1") is
+ * written as basement level B1. Null when the text has no caption that names a floor or area plan and its level.
+ */
+export function printedPlanCaption(text: string): string | null {
+  const captions = text.toUpperCase().split(/\n+/).map(line => line.trim().replace(/\s+/g, " "))
+    .filter(line => line.length <= 60 && /^(?:AREA|FLOOR) PLAN\b/.test(line) && /\bLEVEL ?(?:0?\d{1,2}|U\d)\b/.test(line) && !/NOTES|LEGEND|ENLARGED/.test(line));
+  // A detail plan before an overall one: two levels on one overall sheet would be read as one.
+  const caption = captions.find(c => !/OVERALL/.test(c)) ?? captions[0];
+  if (!caption) return null;
+  const lower = /\bLEVEL ?U(\d)\b/.exec(caption);
+  return lower ? `LEVEL B${lower[1]} ${caption.replace(lower[0], "").replace(/[-– ]+$/, "").trim()}` : caption;
+}

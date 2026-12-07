@@ -1,4 +1,4 @@
-import { renameDemoNamesDeep } from "./demo-names";
+import { renameForProject } from "./demo-names";
 import { getActiveProjectId, projectScopedKey } from "./project-scope";
 import { readDraft, writeDraft } from "./use-local-draft";
 
@@ -210,7 +210,7 @@ export async function loadWorkspace<Project, Item, Bidder>(): Promise<LoadedWork
       // Someone else's newer grid (or their clearing it) from the shared copy.
       if (shared && (record === undefined || shared.savedAt > record.savedAt)) {
         // Without the workbook here: this browser's copy may be another import's, and exporting would mix the two.
-        return shared.state ? { ...renameDemoNamesDeep(shared.state as WorkspaceState<Project, Item, Bidder>), savedAt: shared.savedAt } : null;
+        return shared.state ? { ...renameForProject(getActiveProjectId(), shared.state as WorkspaceState<Project, Item, Bidder>), savedAt: shared.savedAt } : null;
       }
       if (record === undefined) return null;
       let originalWorkbook: ArrayBuffer | undefined;
@@ -220,7 +220,7 @@ export async function loadWorkspace<Project, Item, Bidder>(): Promise<LoadedWork
         originalWorkbook = workbook.bytes.slice(0);
       }
       return {
-        ...renameDemoNamesDeep(record.state as WorkspaceState<Project, Item, Bidder>),
+        ...renameForProject(getActiveProjectId(), record.state as WorkspaceState<Project, Item, Bidder>),
         savedAt: record.savedAt,
         originalWorkbook,
       };

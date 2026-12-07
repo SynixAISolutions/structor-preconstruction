@@ -2,7 +2,7 @@
 
 import { useCallback, useRef } from "react";
 import { sampleExtraction } from "./data/extraction";
-import { acceptDraft, addRunToBidForms, ExtractionRuleError, placeHighlights, recordRun, type ExtractionState, type RunInput } from "./extraction";
+import { acceptDraft, unacceptDraft, addRunToBidForms, ExtractionRuleError, placeHighlights, recordRun, type ExtractionState, type RunInput } from "./extraction";
 import { DrawingFlipRuleError } from "./drawing-flip";
 import { useDrawingFlip } from "./use-drawing-flip";
 import { useLocalDraft } from "./use-local-draft";
@@ -43,6 +43,21 @@ export function useExtraction() {
   const accept = useCallback((draftId: string, by: string): string | null => {
     try {
       const next = acceptDraft(latest.current, draftId, by);
+      latest.current = next;
+      setExtraction(next.extraction);
+      runProcurement(() => next.procurement);
+      runFlip(() => next.flip);
+      return null;
+    } catch (error) {
+      if (error instanceof ExtractionRuleError) return error.message;
+      throw error;
+    }
+  }, [setExtraction, runProcurement, runFlip]);
+
+  /** An accepted line back to review, its bid-form line removed (lib/extraction unacceptDraft). */
+  const unaccept = useCallback((draftId: string, by: string): string | null => {
+    try {
+      const next = unacceptDraft(latest.current, draftId, by);
       latest.current = next;
       setExtraction(next.extraction);
       runProcurement(() => next.procurement);
@@ -159,5 +174,5 @@ export function useExtraction() {
     }
   }, [setExtraction, runProcurement]);
 
-  return { extraction, procurement, runProcurement, flip, runFlip, run, accept, removeScope, approveScopeItem, combine, placeAllHighlights, addScopeOnDrawing, mergeRepeats, addFoundLines };
+  return { extraction, procurement, runProcurement, flip, runFlip, run, accept, unaccept, removeScope, approveScopeItem, combine, placeAllHighlights, addScopeOnDrawing, mergeRepeats, addFoundLines };
 }

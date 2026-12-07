@@ -211,7 +211,9 @@ assert.ok(small < 2, `Two drawings and two sections cost a little (${small})`);
 const big = K.estimateCost("claude-opus-5-5", A.readingWork([{ sections: [{ first: 1, last: 1084 }], sheets: Array(120).fill({}) }]));
 assert.ok(big > 20, `Project 1's manual and drawings cost more, and are read all the same (${big})`);
 assert.deepEqual(H.referenceWork([{ text: "  " }, { text: "A".repeat(50) }], [{ name: "Tile", sections: [] }]), { requests: 1, chars: 50 + 24 }, "Sheets without text aren't counted");
-assert.equal(A.runSummary({ trades: [], added: 0, duplicates: 0, newTrades: ["Tile"], scopesLater: true, fullCost: 31.2 }), "Bid packages set; reading every trade would cost about $31, so it waits for you: choose Read every trade in Project files, or pick trades in Write scopes with AI · 1 new bid package");
+// The clean site for MCN's test (lib/clean-demo) leaves the cost out of the same sentence.
+const { AI_DETAILS } = await import("../lib/clean-demo.ts");
+assert.equal(A.runSummary({ trades: [], added: 0, duplicates: 0, newTrades: ["Tile"], scopesLater: true, fullCost: 31.2 }), `Bid packages set; reading every trade ${AI_DETAILS ? "would cost about $31, so it " : ""}waits for you: choose Read every trade in Project files, or pick trades in Write scopes with AI · 1 new bid package`);
 // Read every trade (19 Nov): a run saved while the old under-$2 rule held set the packages only; the estimator's go-ahead
 // still reads them all. No new run waits (27 Nov).
 assert.equal("waitsForGoAhead" in A, false, "the under-$2 rule is gone");

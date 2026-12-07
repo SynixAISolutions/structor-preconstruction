@@ -28,6 +28,16 @@ const WORDS: [RegExp, string][] = [
 ];
 const ANY = /Jelleff|JELLEFF|Whittier|Riverside Commons|DLR Group|General Services|3265 S St|"version":"DGS"|JRC_GMP|Amit Patani|\bSafi\b|\bVijay\b/;
 
+/**
+ * The built-in sample projects (lib/projects sampleProjectRecords): the only ones whose names are made generic. A project
+ * someone creates keeps every name typed into it or printed in its files (Arslan, 6 Dec: his "Whittier ES - GMP TEST MK"
+ * kept turning into "Project 2 ES - GMP TEST MK", and the team member Safi he added turned into Sadie).
+ */
+const DEMO_PROJECT_IDS: ReadonlySet<string> = new Set(["jelleff", "whittier", "riverside"]);
+export const isDemoProject = (projectId: unknown): boolean => typeof projectId === "string" && DEMO_PROJECT_IDS.has(projectId);
+/** A sample project's content with the generic names; any other project's content exactly as it is. */
+export const renameForProject = <T>(projectId: unknown, value: T): T => isDemoProject(projectId) ? renameDemoNamesDeep(value) : value;
+
 export function renameDemoNames(text: string): string {
   if (!ANY.test(text)) return text;
   let out = text;
@@ -47,14 +57,38 @@ export function renameDemoNamesDeep<T>(value: T): T {
 
 type StorageLike = Pick<Storage, "getItem" | "setItem" | "key" | "length">;
 
-/** Rewrites this app's saved values that still hold the old names. Returns how many were changed. */
+/** The project list (lib/projects PROJECTS_STORAGE_KEY): one record per project, sample and created alike. */
+const PROJECTS_KEY = "structor-ui-projects";
+/** Organization drafts (lib/project-scope GLOBAL_DRAFT_KEYS, kept here because that module is browser-only): they hold
+ * what the company typed, never sample content. */
+const ORG_DRAFTS = new Set(["directory", "directory-removed", "portal-profile", "budget-history", "company-form", "subcontractor-limits", "unit-costs", "workload-limits", "active-project"]);
+
+/** Whether a saved value holds a sample project's content: the Project 1 sample's own drafts ("structor-ui-<key>"),
+ * another sample's drafts ("structor-ui-whittier:<key>"). A created project's drafts and the organization's are not. */
+function sampleKey(key: string): boolean {
+  if (!key.startsWith("structor-ui-")) return false;
+  const rest = key.slice("structor-ui-".length);
+  const colon = rest.indexOf(":");
+  return colon >= 0 ? isDemoProject(rest.slice(0, colon)) : !ORG_DRAFTS.has(rest);
+}
+
+/** Rewrites this app's saved values that still hold the old names: sample projects only. Returns how many were changed. */
 export function renameSavedDemoNames(storage: StorageLike): number {
   let changed = 0;
-  const keys = Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter((k): k is string => !!k && k.startsWith("structor"));
+  const keys = Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter((k): k is string => !!k && (k === PROJECTS_KEY || sampleKey(k)));
   for (const key of keys) {
     const saved = storage.getItem(key);
     if (saved === null) continue;
-    const renamed = renameDemoNames(saved);
+    let renamed = saved;
+    if (key === PROJECTS_KEY) {
+      // Only the sample projects' records; a created project's name, people and address stay as typed.
+      try {
+        const list: unknown = JSON.parse(saved);
+        if (!Array.isArray(list)) continue;
+        renamed = JSON.stringify(list.map(record => renameForProject((record as { id?: unknown } | null)?.id, record)));
+        if (renamed === JSON.stringify(list)) continue;
+      } catch { continue; }
+    } else renamed = renameDemoNames(saved);
     if (renamed === saved) continue;
     try { storage.setItem(key, renamed); changed++; } catch { /* Storage full: the value keeps its old text. */ }
   }

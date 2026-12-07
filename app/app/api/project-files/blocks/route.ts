@@ -1,4 +1,4 @@
-import { renameDemoNamesDeep } from "../../../../lib/demo-names";
+import { renameForProject } from "../../../../lib/demo-names";
 import { validId, type PageText } from "../../../../lib/project-files";
 import { readBlocks, saveBlocks } from "../../../../lib/project-files-store";
 
@@ -14,7 +14,7 @@ export async function GET(request: Request) {
   const [projectId, docId, chunk] = [q.get("project"), q.get("doc"), Number(q.get("chunk"))];
   if (!validId(projectId) || !validId(docId) || !Number.isInteger(chunk) || chunk < 0) return json({ error: "Name the project, document and chunk." }, 400);
   const pages = await readBlocks(projectId, docId, chunk);
-  return Response.json(renameDemoNamesDeep(pages ?? []), { headers: { "cache-control": "private, no-cache" } });
+  return Response.json(renameForProject(projectId, pages ?? []), { headers: { "cache-control": "private, no-cache" } });
 }
 
 /** Pages laid out in a browser, put into their chunk; a page laid out again replaces its old blocks. */

@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react";
 import { editPackage, type PackageStatus, type Procurement } from "../../lib/procurement";
 import { scopeDashboard } from "../../lib/scope-dashboard";
+import { loadProjects, sampleProjectRecords } from "../../lib/projects";
+import { getActiveProjectId } from "../../lib/project-scope";
 import { Badge, Empty, Panel, SearchBox, Tabs } from "./shared";
 import "./scope-dashboard.css";
 
@@ -20,7 +22,10 @@ export function ScopeDashboardView({ state, run, proposed, onOpen, notify }: { s
   const [stage, setStage] = useState<(typeof STAGES)[number]>("All");
   const [owner, setOwner] = useState("");
   const [query, setQuery] = useState("");
-  const owners = [...new Set(state.packages.map(p => p.owner.trim()).filter(Boolean))].sort();
+  // Arslan, 6 Dec: "I already have team members. I can't click the team members": anyone on the project team (Project
+  // information) can own a trade, as well as anyone already named on a package.
+  const team = useMemo(() => ((loadProjects() ?? sampleProjectRecords).find(p => p.id === getActiveProjectId())?.team ?? []).map(m => m.name.trim()).filter(Boolean), []);
+  const owners = [...new Set([...team, ...state.packages.map(p => p.owner.trim()).filter(Boolean)])].sort();
   const stageOf = (r: (typeof board.rows)[number]) => r.status !== "draft" ? "Done" : r.approved > 0 || r.proposed > 0 ? "Under way" : "Not started";
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = board.rows.filter(r => (stage === "All" || stageOf(r) === stage) && (!owner || (owner === "-" ? !r.owner : r.owner === owner)) && words.every(w => `${r.code} ${r.name} ${r.owner}`.toLowerCase().includes(w)));

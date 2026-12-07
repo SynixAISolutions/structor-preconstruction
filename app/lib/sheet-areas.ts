@@ -212,6 +212,13 @@ function fillFrom(grid: BoundaryGrid, start: number, limit: number): Fill {
   return { stamp, cells, leaked, box: [x0, y0, x1, y1] };
 }
 
+/**
+ * A fill that reaches across most of the sheet both ways is the ring between the sheet's border lines, not a room or a
+ * wall area (Arslan, 6 Dec: Drawing Flip tinted the whole of A-312B orange for one storefront tag).
+ */
+const FRAME_SPAN = 0.8;
+const framesSheet = (grid: BoundaryGrid, fill: Fill) => { const [x0, y0, x1, y1] = fill.box; return (x1 - x0) > FRAME_SPAN * grid.w && (y1 - y0) > FRAME_SPAN * grid.h; };
+
 /** An area found around a tag: its outline (outer loops and holes, 0–1 of the page from its top-left), and its share of the page. */
 export type FoundArea = { loops: { x: number; y: number }[][]; share: number };
 
@@ -234,7 +241,7 @@ export function areaAround(grid: BoundaryGrid, tag: [number, number, number, num
   }
   if (start < 0) return null;
   const first = fillFrom(grid, start, limit);
-  if (first.leaked) return null;
+  if (first.leaked || framesSheet(grid, first)) return null;
   if (first.cells.length > small) return { loops: outline(grid, first), share: first.cells.length / (w * h) };
   const [x0, y0, x1, y1] = first.box, m = 2;
   const around: [number, number][] = [[x0 - m, y0 - m], [(x0 + x1) >> 1, y0 - m], [x1 + m, y0 - m], [x1 + m, (y0 + y1) >> 1], [x1 + m, y1 + m], [(x0 + x1) >> 1, y1 + m], [x0 - m, y1 + m], [x0 - m, (y0 + y1) >> 1]];
@@ -246,7 +253,7 @@ export function areaAround(grid: BoundaryGrid, tag: [number, number, number, num
     const already = found.find(f => seen[c] === f.fill.stamp);
     if (already) { already.votes++; continue; }
     const fill = fillFrom(grid, c, limit);
-    if (!fill.leaked && fill.cells.length > small) found.push({ fill, votes: 1 });
+    if (!fill.leaked && fill.cells.length > small && !framesSheet(grid, fill)) found.push({ fill, votes: 1 });
   }
   const best = found.sort((p, q) => q.votes - p.votes || q.fill.cells.length - p.fill.cells.length)[0];
   return best ? { loops: outline(grid, best.fill), share: best.fill.cells.length / (w * h) } : null;

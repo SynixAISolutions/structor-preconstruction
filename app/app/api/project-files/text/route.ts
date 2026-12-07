@@ -1,4 +1,4 @@
-import { renameDemoNamesDeep } from "../../../../lib/demo-names";
+import { renameForProject } from "../../../../lib/demo-names";
 import { validId, withOcrPage, type PageText } from "../../../../lib/project-files";
 import { readText, saveText } from "../../../../lib/project-files-store";
 
@@ -14,7 +14,7 @@ export async function GET(request: Request) {
   if (!validId(projectId) || !validId(docId) || !Number.isInteger(chunk) || chunk < 0) return json({ error: "Name the project, document and chunk." }, 400);
   const pages = await readText(projectId, docId, chunk);
   // Asked fresh each time (19 Nov): OCR saves scanned pages into these chunks, and an hour-old copy after a reload missed them.
-  return pages ? Response.json(renameDemoNamesDeep(pages), { headers: { "cache-control": "private, no-cache" } }) : json({ error: "No text stored for those pages." }, 404);
+  return pages ? Response.json(renameForProject(projectId, pages), { headers: { "cache-control": "private, no-cache" } }) : json({ error: "No text stored for those pages." }, 404);
 }
 
 export async function POST(request: Request) {

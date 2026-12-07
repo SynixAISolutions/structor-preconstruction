@@ -8,7 +8,7 @@ import type { PDFPageProxy } from "pdfjs-dist";
 import { aiJob } from "./ai-more-client";
 import type { PartitionKeyRead, PartitionTypeRead, PlanReading, PlanTag } from "./ai-jobs-more";
 import { doorNumber, doorScheduleSheets, matchDoorSizes, printedDoorSizes, type SourcedDoorSize } from "./door-schedule-dimensions";
-import { printedPlanLevels } from "./floor-plan-label";
+import { printedPlanCaption, printedPlanLevels } from "./floor-plan-label";
 import { glazingDetailSheets, glazingDetailSource, glazingSizeForTag, printedGlazingElevations, printedGlazingReferences, printedWindowSizes, type GlazingDetailReference } from "./glazing-detail-references";
 import type { WallLayer } from "./wall-assemblies";
 import { mergePartitionTypes, scheduleRow, tagKey, type PartitionType } from "./tag-placement";
@@ -124,9 +124,35 @@ export async function readLevelMarkers(doc: StoredDocument, page: number, sheet:
   return { markers: found.markers, read: readings.filter(r => r.length).length, warnings: [...(failed ? [`${failed} of ${tiles.length} parts of ${sheet} could not be read.`] : []), ...found.warnings] };
 }
 
+/**
+ * When no sheet's title names a floor plan, the architectural sheets' printed view captions stand in for their titles
+ * (lib/floor-plan-label printedPlanCaption). Arslan, 6 Dec: Whittier's plans were uploaded, but their title blocks were read
+ * as "Revision", so "No floor plan sheets were found". Titles that already name the plans are left as they are.
+ */
+async function withPrintedPlanTitles(register: RegisterRow[], onProgress?: (text: string) => void, signal?: AbortSignal): Promise<RegisterRow[]> {
+  if (levelPlanSheets(register).length) return register;
+  const architectural = register.filter(row => row.discipline === "Architectural");
+  if (!architectural.length) return register;
+  onProgress?.("Finding the floor plans by their printed captions…");
+  const captions = new Map<string, string>();
+  for (const doc of [...new Set(architectural.map(row => row.doc))]) {
+    signal?.throwIfAborted();
+    const pages = architectural.filter(row => row.doc === doc).map(row => row.page);
+    const text = await readStoredText(doc, { first: Math.min(...pages), last: Math.max(...pages) }).catch(() => []);
+    for (const page of text) {
+      const caption = printedPlanCaption(page.text);
+      if (caption) captions.set(`${doc.id}:${page.page}`, caption);
+    }
+  }
+  return register.map(row => {
+    const caption = row.discipline === "Architectural" ? captions.get(`${row.doc.id}:${row.page}`) : undefined;
+    return caption ? { ...row, title: caption } : row;
+  });
+}
+
 /** Build from the current drawings, preferring printed dimensions; use image readings for drawings without usable text. */
 export async function buildSchematicModel(args: { documents: StoredDocument[]; project: Project; onProgress?: (text: string) => void; signal?: AbortSignal }): Promise<SchematicModel> {
-  const register = drawingRegister(args.documents);
+  const register = await withPrintedPlanTitles(drawingRegister(args.documents), args.onProgress, args.signal);
   const warnings: string[] = [];
   const plans = levelPlanSheets(await readPlanRows(register, warnings, args.onProgress, args.signal));
   if (!plans.length) throw new Error(warnings.length ? warnings.join(" ") : "No floor plan sheets were found. Upload the architectural drawings in Project files first.");
