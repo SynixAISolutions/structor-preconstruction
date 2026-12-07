@@ -1,8 +1,20 @@
 /* Possible repeats (Danial, 27 Nov): the groups the automatic run flagged in a trade, waiting for a person to merge or dismiss. */
-.possible-repeats { display: grid; gap: 8px; margin: 0 var(--nl-panel-gutter, 16px) 12px; padding: 10px 12px; border: 1px solid var(--nl-line, #eadfcd); border-radius: 9px; background: var(--nl-caution-surface, #fdf8ef); }
-.possible-repeats > header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--nl-ink, #3c4d5c); }
-.possible-repeats > header svg { color: var(--nl-caution, #b7791f); }
-.possible-repeats > header small { color: var(--nl-muted, #7d8a92); font-size: 11px; }
+/* Danial, 7 Dec: a dropdown, closed until clicked, under a big heading. */
+.possible-repeats { margin: 0 var(--nl-panel-gutter, 16px) 12px; border: 1px solid var(--nl-line, #eadfcd); border-radius: 9px; background: var(--nl-caution-surface, #fdf8ef); }
+.possible-repeats > summary { display: flex; align-items: center; gap: 12px; padding: 14px 16px; cursor: pointer; list-style: none; color: var(--nl-ink, #3c4d5c); border-radius: 9px; }
+.possible-repeats > summary::-webkit-details-marker { display: none; }
+.possible-repeats > summary:hover { background: color-mix(in srgb, var(--nl-caution, #b7791f) 8%, transparent); }
+.possible-repeats > summary:focus-visible { outline: 2px solid var(--nl-caution, #b7791f); outline-offset: 2px; }
+.possible-repeats > summary > svg { flex: none; color: var(--nl-caution, #b7791f); }
+.possible-repeats-title { display: grid; gap: 3px; min-width: 0; }
+.possible-repeats-title strong { font-size: 20px; line-height: 1.2; font-weight: 650; letter-spacing: -0.01em; }
+.possible-repeats-title > span { font-size: 14px; font-weight: 550; line-height: 1.35; }
+.possible-repeats-toggle { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--nl-caution, #b7791f); }
+.possible-repeats-toggle svg { transition: transform .18s ease; }
+.possible-repeats[open] .possible-repeats-toggle svg { transform: rotate(180deg); }
+.possible-repeats:not([open]) .when-open, .possible-repeats[open] .when-closed { display: none; }
+@media (prefers-reduced-motion: reduce) { .possible-repeats-toggle svg { transition: none; } }
+.possible-repeats-body { display: grid; gap: 8px; padding: 0 12px 12px; }
 .possible-repeats .repeats-group { background: var(--nl-surface, #fff); border-color: var(--nl-line, #e3e8e3); }
 .possible-repeats .repeats-group h3 { font-size: 13px; }
 .possible-repeats-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
