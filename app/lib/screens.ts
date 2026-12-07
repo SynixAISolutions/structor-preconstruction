@@ -165,7 +165,7 @@ export const inMenu = (screen: ScreenDef): boolean => !screen.parent;
  * (lib/clean-demo). Every other page is off the menu and quick find, and a link to one opens Project information.
  * Turn it off after the test to bring the full site back; the full site as it was is also on branch snapshot/live-2026-12-07.
  */
-export const CLEAN_DEMO = false;
+export const CLEAN_DEMO = true;
 const CLEAN_DEMO_SCREENS: ReadonlySet<Screen> = new Set<Screen>([
   "projects", "information", "documents", "rfp-requirements", "scopes", "drawing-flip", "checks",
   "model", "model-mep", "model-structural", "model-exterior", "model-site", "settings",
