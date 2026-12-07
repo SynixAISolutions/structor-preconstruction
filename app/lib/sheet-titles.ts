@@ -14,8 +14,19 @@ import type { StoredDocument, StoredSheet } from "./project-files";
 /** What the AI read from one title block (lib/ai-jobs-more "title-block"): empty strings for what it couldn't read. */
 export type TitleRead = { sheet: string; title: string; date: string };
 
-/** The reader that last read a drawing set's missing titles; a set read by an older one (or never) is read again. */
-export const SHEET_TITLES_VERSION = 1;
+/**
+ * The reader that last read a drawing set's missing titles; a set read by an older one (or never) is read again. 2 (7 Dec):
+ * sheet numbers with letters after the dash are kept (SHEET_NUMBER), so the sets read by 1 are read once more for them.
+ */
+export const SHEET_TITLES_VERSION = 2;
+
+/**
+ * What a sheet number looks like: a discipline prefix, then letters and digits with at least one digit, and maybe a
+ * decimal part: A-101, A1.1, A-201.1, AC113B, FPD-110A, L0202, and the lower and roof levels' AD-U101 or AD-0U1 (7 Dec:
+ * Whittier's five "LEVEL U1" and "LEVEL R1" demolition and finish plans were left without a number by the older pattern,
+ * which wanted digits right after the dash). A name or a phrase with a space is not one.
+ */
+export const SHEET_NUMBER = /^[A-Z]{1,4}[-.]?(?=[A-Z0-9]*\d)[A-Z0-9]{1,6}(?:\.\d{1,3})?$/i;
 
 type Box = [number, number, number, number];
 /**

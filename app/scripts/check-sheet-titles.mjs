@@ -20,6 +20,11 @@ const job = EXTRA_JOBS["title-block"];
 assert.deepEqual(job.screen({ sheet: "a-111b", title: "Revision", date: "12/09/2025" }), { sheet: "A-111B", title: "", date: "12-09-2025" });
 assert.deepEqual(job.screen({ sheet: "A-201.1", title: "ENLARGED PLANS", date: null }), { sheet: "A-201.1", title: "ENLARGED PLANS", date: "" });
 assert.equal(job.screen({ sheet: "WHITTIER ES", title: "x" }).sheet, "", "Not a sheet number");
+// Numbers with letters after the dash: Whittier's lower and roof level sheets (7 Dec).
+for (const number of ["A-101", "A1.1", "A-201.1", "AC113B", "FPD-110A", "L0202", "GL111", "G-000", "AD-U101", "ad-0u1", "AD-OU101", "SR-301"])
+  assert.equal(job.screen({ sheet: number, title: "PLAN" }).sheet, number.toUpperCase(), `${number} is a sheet number`);
+for (const text of ["LEVEL 01", "SCALE", "KEY PLAN", "A-", "1/8\"", "2026-06-17", "ABCDE-1"])
+  assert.equal(job.screen({ sheet: text, title: "PLAN" }).sheet, "", `${text} is not a sheet number`);
 assert.match(job.messages({ image: "data:image/jpeg;base64,/9j/x" })[0].content[0].text, /right above the sheet number or right beside it/, "The AI is told where the title is");
 
 // ── Two looks at one sheet ──
