@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronRight, Copy, Pencil, Plus, RefreshCw, Sparkles, Trash2, X } from "lucide-react";
 import { Button } from "./shared";
 import { addGeneralLine, editGeneralLine, generalItems, generalStale, removeGeneralLine, uncovered, type GeneralLine } from "../../lib/general-scope";
@@ -23,7 +23,15 @@ type Group = { id: string; text: string; index: string; line: GeneralLine | null
  * reword, remove or add headings, or have them rewritten when the detailed lines change. Where the lines come from
  * (Danial, 19 Nov): each heading's source chip opens the drawings and pages of the lines under it.
  */
-export function ScopeHeadings({ projectId, state, pkg, run, by, notify, items, query, renderItem, top }: {
+/** A tick box for a heading's lines: ticked when all are, half-ticked when some are. */
+function HeadingTick({ ids, label, ticked, onTick }: { ids: string[]; label: string; ticked: ReadonlySet<string>; onTick: (ids: string[], on: boolean) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const count = ids.filter(id => ticked.has(id)).length;
+  useEffect(() => { if (ref.current) ref.current.indeterminate = count > 0 && count < ids.length; }, [count, ids.length]);
+  return <input ref={ref} type="checkbox" className="proc-tick" aria-label={label} title={label} checked={count > 0 && count === ids.length} onChange={e => onTick(ids, e.target.checked)}/>;
+}
+
+export function ScopeHeadings({ projectId, state, pkg, run, by, notify, items, query, renderItem, top, ticked, onTick }: {
   projectId: string; state: Procurement; pkg: TradePackage; run: (action: (current: Procurement) => Procurement) => unknown; by: string; notify: (message: string) => void;
   /** The bid form's lines to show, the search already applied. */
   items: ScopeItem[]; query: string;
@@ -31,6 +39,8 @@ export function ScopeHeadings({ projectId, state, pkg, run, by, notify, items, q
   renderItem: (item: ScopeItem, label: string) => ReactNode;
   /** What goes above the headings: the AI's proposals still waiting for a decision. */
   top?: ReactNode;
+  /** Lines ticked to place or move together; a heading's tick box ticks every line under it (Marcel, 7 Dec). */
+  ticked?: ReadonlySet<string>; onTick?: (ids: string[], on: boolean) => void;
 }) {
   const [busy, setBusy] = useState(false), [open, setOpen] = useState<string[]>([]), [editing, setEditing] = useState<string | null>(null), [adding, setAdding] = useState(false);
   const general = pkg.general;
@@ -122,6 +132,7 @@ export function ScopeHeadings({ projectId, state, pkg, run, by, notify, items, q
           {g.line && editing === g.line.id
             ? <form className="general-scope-edit" onSubmit={e => saveLine(e, g.line!.id)}><input name="text" autoFocus defaultValue={g.line.text} maxLength={400} aria-label="Heading"/><button type="submit" className="ui-icon-btn" aria-label="Save heading"><Check size={14}/></button><button type="button" className="ui-icon-btn" aria-label="Cancel" onClick={() => setEditing(null)}><X size={14}/></button></form>
             : <div className="general-scope-line">
+              {ticked && onTick && g.items.length > 0 && <HeadingTick ids={g.items.map(i => i.id)} label={`Tick every line under ${g.text}`} ticked={ticked} onTick={onTick}/>}
               <button type="button" className="scope-heading-toggle" aria-expanded={expanded} disabled={searching} onClick={() => toggle(g.id)}>
                 {expanded ? <ChevronDown size={14}/> : <ChevronRight size={14}/>}
                 <span className="general-scope-text">{g.text}{g.line?.edited && <small> · edited</small>}</span>

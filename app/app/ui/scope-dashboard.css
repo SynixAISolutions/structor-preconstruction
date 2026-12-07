@@ -26,3 +26,12 @@
 .scope-dash-progress i { width: 110px; height: 6px; border-radius: 999px; background: #edf2ed; overflow: hidden; }
 .scope-dash-progress b { display: block; height: 100%; background: #e9703e; border-radius: inherit; }
 @media (max-width: 900px) { .scope-dash-top { grid-template-columns: 1fr; } }
+
+/* A trade's owner as a circle with their initials, on the Scopes trade list and beside its owner picker (Marcel, 7 Dec). */
+.trade-owner { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: #e7eef3; color: #3e6178; font-size: 9px; font-weight: 700; letter-spacing: .3px; }
+.trade-owner.none { background: transparent; border: 1px dashed #c8d1d6; color: #9aa5ab; }
+.trade-owner-pick { display: inline-flex; align-items: center; gap: 6px; }
+.trade-owner-pick select { height: 28px; min-width: 150px; font-size: 11px; border: 1px solid #e0e6e2; border-radius: 6px; background: #fff; color: #3e525d; padding: 0 6px; }
+html.new-look[data-structor-theme="dark"] .trade-owner { background: var(--nl-accent-wash); color: var(--nl-accent-text); }
+html.new-look[data-structor-theme="dark"] .trade-owner.none { background: transparent; border-color: var(--nl-line); color: var(--nl-muted); }
+html.new-look[data-structor-theme="dark"] .trade-owner-pick select { background: var(--nl-surface); border-color: var(--nl-line); color: var(--nl-ink); }

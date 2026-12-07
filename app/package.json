@@ -107,6 +107,7 @@
     "node --experimental-strip-types --no-warnings scripts/check-general-scope.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-draft-codec.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-scope-export.mjs",
+    "node --experimental-strip-types --no-warnings scripts/check-bid-form-pdf.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-leveling-sheet.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-scope-quantity.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-memory.mjs",
