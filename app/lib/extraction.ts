@@ -435,15 +435,23 @@ export function reopenDraft(state: ExtractionState, draftId: string, by: string,
 }
 
 /**
- * Takes an accepted scope line back to the review queue (Arslan, 6 Dec: "What if I wanna unaccept it? It doesn't seem
- * like there is"). The bid-form line its acceptance made is removed, and Drawing Flip highlights stop pointing at it;
- * the finding waits for review again, with the undo in its history.
+ * Takes an accepted scope line or quantity back to the review queue (Arslan, 6 Dec: "What if I wanna unaccept it? It
+ * doesn't seem like there is"; Danial, 7 Dec, for the AI's quantities). A scope line's bid-form line is removed, and Drawing
+ * Flip highlights stop pointing at it. A quantity comes off the bid-form line it was given to, unless someone has since
+ * put another quantity there. Either way the finding waits for review again, with the undo in its history.
  */
 export function unacceptDraft(records: ReviewRecords, draftId: string, by: string, at = now()): ReviewRecords {
   needBy(by);
   const found = findDraft(records.extraction, draftId);
   if (found.status !== "accepted") fail("Only an accepted line can be taken back.");
-  if (found.kind !== "scope") fail("Only a scope line can be taken back here.");
+  if (found.kind === "quantity") {
+    const scope = records.extraction.drafts.find((d): d is ScopeDraft => d.kind === "scope" && d.id === found.scopeDraftId && d.packageId === found.packageId);
+    const item = scope?.acceptedId ? records.procurement.scopes.find(s => s.id === scope.acceptedId) : undefined;
+    const procurement = item?.quantity?.origin === "ai" && item.quantity.ref === found.id ? setScopeQuantity(records.procurement, item.id, null, by.trim(), at) : records.procurement;
+    const waiting: QuantityDraft = { ...found, status: "pending-review", reviewedBy: null, reviewedAt: null, history: [...found.history, { kind: "reopened", at, by: by.trim() }] };
+    return { extraction: putDraft(records.extraction, waiting), procurement, flip: records.flip };
+  }
+  if (found.kind !== "scope") fail("Only a scope line or a quantity can be taken back here.");
   const draft = found as ScopeDraft;
   let { procurement, flip } = records;
   const id = draft.acceptedId;
