@@ -105,7 +105,7 @@ import "./procurement.css";
 import { EstimatorSubmissions } from "./submission-ui";
 import { AddScopeToEstimate } from "./scope-estimate-ui";
 import { OpenSourceButton, PackageScopeSources, ScopeSourceModal } from "./package-scope-sources";
-import { DrawingReadNotice, PackageDrawingReferences } from "./drawing-references";
+import { DrawingReadNotice } from "./drawing-references";
 import { onDrawing } from "../../lib/scope-evidence";
 import { useScopeEvidence } from "../../lib/use-scope-evidence";
 import { offeredScreen } from "../../lib/screens";
@@ -310,7 +310,6 @@ export function ProcurementScopesView({ projectName, notify, navigate }: ViewPro
         {packageView === "General scope" ? <StandardScopePanel key={activePackage.id} state={state} pkg={activePackage} run={run} notify={notify} by={CURRENT_USER}/> : <>
         <div className="ui-toolbar"><SearchBox value={query} onChange={setQuery} placeholder="Search this bid form…"/><RepeatedLines key={activePackage.id} pkg={activePackage} items={form} merge={groups => review.mergeRepeats(groups, CURRENT_USER)} notify={notify}/><Button onClick={approveAll}><CheckCheck size={15}/>Approve visible form</Button></div>
         <PossibleRepeats key={`repeats-${activePackage.id}`} pkg={activePackage} items={form} merge={groups => review.mergeRepeats(groups, CURRENT_USER)} by={CURRENT_USER} notify={notify}/>
-        <PackageDrawingReferences key={activePackage.id} pkg={activePackage} packages={state.packages} colors={sourceColors}/>
         {tickedIds.length > 0 && <div className="proc-bulk-bar" role="region" aria-label="Ticked lines">
           <strong>{tickedIds.length} line{tickedIds.length === 1 ? "" : "s"} ticked</strong>
           {activePackage.general && activePackage.general.lines.length > 0 && <label>Put under heading<select value="" onChange={e => placeTicked(e.target.value)}><option value="" disabled>Choose a heading…</option>{activePackage.general.lines.map(l => <option key={l.id} value={l.id}>{l.text}</option>)}<option value="-">Not under a heading</option></select></label>}

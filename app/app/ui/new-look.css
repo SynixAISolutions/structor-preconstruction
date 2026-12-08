@@ -513,18 +513,8 @@ html.new-look[data-structor-theme="dark"] .coverage-row summary:hover { backgrou
 }
 .new-look .pkg-drawing-notice { margin-inline: 0; }
 .new-look .pkg-drawing-refs header { color: var(--nl-ink); }
-.new-look :is(.pkg-drawing-refs header small, .pkg-drawing-ocr, .pkg-drawing-legend) { color: var(--nl-muted); }
-.new-look :is(.pkg-drawing-refs header svg, .pkg-drawing-groups summary) { color: var(--nl-accent-text); }
-.new-look .pkg-drawing-bar label { color: var(--nl-ink); }
-.new-look .pkg-drawing-groups { min-width: 0; }
-.new-look .pkg-drawing-groups details { min-width: 0; }
-.new-look .pkg-drawing-groups summary {
-  padding: 4px 7px;
-  border-radius: 6px;
-}
-.new-look .pkg-drawing-groups summary:is(:hover, :focus-visible),
-.new-look .pkg-drawing-groups details[open] summary { background: var(--nl-accent-wash); }
-.new-look .pkg-drawing-chips .pkg-source-chip { max-width: 100%; text-align: left; overflow-wrap: anywhere; }
+.new-look :is(.pkg-drawing-refs header small, .pkg-drawing-ocr) { color: var(--nl-muted); }
+.new-look .pkg-drawing-refs header svg { color: var(--nl-accent-text); }
 .new-look .pkg-drawing-ocr .ui-btn { min-height: 36px; height: auto; padding-block: 6px; text-align: left; white-space: normal; }
 
 /* Drawing log chrome around the original sheet previews */
