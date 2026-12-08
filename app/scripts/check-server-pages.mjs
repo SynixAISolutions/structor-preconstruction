@@ -83,6 +83,17 @@ const pixels = async dataUrl => {
   const broken = { key: "broken", size: bigBytes.length, read: async (b, e) => { if (calls++) throw new Error("The stored file could not be read (403)."); return bigBytes.slice(b, e); } };
   await assert.rejects(Promise.race([S.renderRegion(broken, 1, [0, 0, 1, 1], { size: 200 }), new Promise((_, reject) => setTimeout(() => reject(new Error("still waiting")), 10_000))]), /could not be read \(403\)/);
 
+  // A page of many small images (8 Dec: each Whittier Vol 1 title block paints ~4,500, and a strip asked for 13,406 new
+  // canvases, which on Vercel ran the server out of memory): pdf.js's scratch canvases are handed out again, not made anew.
+  const P = await import("../lib/server-pdfjs.ts");
+  const tiles = await PDFDocument.create(), tilePage = tiles.addPage([2592, 1728]);
+  const dot = await tiles.embedPng(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGNgYGD4z8DAwMDAAAAMAAH8lCbXAAAAAElFTkSuQmCC", "base64"));
+  for (let i = 0; i < 400; i++) tilePage.drawImage(dot, { x: (i % 40) * 60 + 10, y: Math.floor(i / 40) * 60 + 10, width: 40, height: 40 });
+  const tileBytes = await tiles.save();
+  P.scratchCanvases.made = 0; P.scratchCanvases.reused = 0;
+  await S.renderRegion({ key: "tiles", size: tileBytes.length, read: async (b, e) => tileBytes.slice(b, e) }, 1, [0, 0, 1, 1], { size: 1500 });
+  assert.ok(P.scratchCanvases.reused >= 300 && P.scratchCanvases.made <= 8, `Scratch canvases handed out again (${P.scratchCanvases.made} made, ${P.scratchCanvases.reused} reused)`);
+
   // A job that never settles (its bytes never come) fails as too slow once its time is up, and the page asked after it is
   // drawn (8 Dec on Vercel: requests waited 290 s behind one that never finished).
   const limit = S.jobLimits.ms;
