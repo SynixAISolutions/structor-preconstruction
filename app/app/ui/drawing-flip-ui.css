@@ -118,6 +118,14 @@
 /* The sheet toolbar: the search keeps its width and "Only sheets with highlights" sits after the arrows, on one line. */
 .flip-toolbar .flip-sheet-search { min-width:190px; }
 .flip-toolbar .flip-only-marked { order:5; white-space:nowrap; flex:0 0 auto; }
+/* A trade to step through (Marcel, 7 Dec): its sheets listed in the right panel, the open one marked. */
+.flip-toolbar .flip-step-trade { min-width:210px; }
+.flip-step-sheets .flip-item-list { max-height:300px; overflow-y:auto; }
+.flip-step-sheets .flip-item-list button { background:transparent; color:inherit; }
+.flip-step-sheets .flip-item-list button strong { color:inherit; }
+.flip-step-sheets .flip-item-list button small { color:inherit; opacity:.7; }
+.flip-step-sheets .flip-item-list button:hover, .flip-step-sheets .flip-item-list button:focus-visible { background:color-mix(in srgb, currentColor 7%, transparent); }
+.flip-step-sheets .flip-item-list button.active { background:color-mix(in srgb, #e9703e 14%, transparent); box-shadow:inset 3px 0 0 #e9703e; }
 /* The right panel, trade by trade (Marcel, 4 Dec): the sheet's trades as colours, a trade's items, an item's detail. */
 .flip-trades { padding:0 0 6px; }
 .flip-item-list { display:flex; flex-direction:column; }

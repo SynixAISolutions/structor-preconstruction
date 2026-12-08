@@ -21,6 +21,7 @@ import { buildExterior, exteriorFaces, PX_PER_FT, UNNAMED_COLOR, type ExteriorFa
 import { schematicCameraFit } from "./schematic-scene";
 import { StoredDocumentViewer } from "./project-file-viewer";
 import { Badge, Button, Empty, Modal, PageHeader, Panel, PreviewNote, type ViewProps } from "./shared";
+import { StayOnPageNote, useStayOnPage } from "./stay-on-page";
 import "./schematic-exterior.css";
 import { costNote } from "../../lib/clean-demo";
 
@@ -156,6 +157,7 @@ export function ExteriorModelStudio({ project, navigate, notify }: { project: Pr
   const [highlight, setHighlight] = useState<string | null>(null), [pick, setPick] = useState<ModelPick | null>(null), [source, setSource] = useState<Source | null>(null);
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), []);
+  useStayOnPage(busy, "the facade reading");
   const shown = useMemo(() => model ? (pending ? setFacade(model, pending) : model) : null, [model, pending]);
   const facade = shown?.facade;
   const faces = useMemo(() => shown ? exteriorFaces(shown) : [], [shown]);
@@ -202,6 +204,7 @@ export function ExteriorModelStudio({ project, navigate, notify }: { project: Pr
   const unnamed = facade?.elevations.reduce((sum, e) => sum + e.named.unnamed, 0) ?? 0;
   return <div className="sm-studio sx-studio">{header}
     <PreviewNote><strong>Facade read by the app</strong> · Areas follow the elevations' own lines; names come from their notes, tags and legend. Check them on the sheets.</PreviewNote>
+    {busy && <StayOnPageNote what="the facade reading"/>}
     {(busy || progress) && <p role="status">{progress}</p>}{error && <p role="alert">{error}</p>}
     {pending && <div className="sm-review"><Badge tone="amber">{pendingLabel || "Not saved"}</Badge><Button variant="primary" onClick={keep}>Keep this facade</Button><Button onClick={() => { setPending(null); setProgress(""); }}>Discard</Button></div>}
     <div className="sx-workspace">

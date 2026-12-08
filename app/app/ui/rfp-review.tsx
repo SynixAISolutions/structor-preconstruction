@@ -8,6 +8,7 @@ import { readRfpFacts } from "../../lib/project-files-client";
 import type { StoredDocument } from "../../lib/project-files";
 import { StoredDocumentViewer } from "./project-file-viewer";
 import { Badge, Button, Modal } from "./shared";
+import { useStayOnPage } from "./stay-on-page";
 
 export function RfpComparisonRows({ rows, selected, onSelect, onSource, sourceLabel = "RFP" }: { rows: RfpComparison["rows"]; selected: number[]; onSelect: (index: number, checked: boolean) => void; onSource: (page: number, quote: string) => void; sourceLabel?: string }) {
   return <div className="rfp-review-list">{rows.map((row, index) => <article className={`rfp-review-row ${row.conflict ? "conflict" : ""}`} key={`${row.field}-${index}`}>
@@ -24,6 +25,7 @@ export function RfpReview({ project, doc, onSave, onReviewed }: { project: Proje
   const [source, setSource] = useState<{ page: number; quote: string } | null>(null);
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
+  useStayOnPage(busy, "the RFP reading");
   const comparison = compareRfpFacts(project, facts ?? []);
   const needsConfirmation = comparison.issues.length > 0 || comparison.rows.some((row, i) => selected.includes(i) && row.conflict);
   async function read() {

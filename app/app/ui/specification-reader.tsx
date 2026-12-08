@@ -8,6 +8,7 @@ import { getActiveProjectId } from "../../lib/project-scope";
 import { aiName, useAiReader } from "../../lib/ai-reader-client";
 import { AiPdfPicker, type LoadedPdf } from "./ai-pdf-picker";
 import { Button } from "./shared";
+import { useStayOnPage } from "./stay-on-page";
 
 export function SpecificationReader({ pkg, onRun }: {
   pkg: TradePackage; onRun: (result: ScopeRunResult, file: File) => string | null;
@@ -24,6 +25,7 @@ export function SpecificationReader({ pkg, onRun }: {
   const request = useRef(0), running = useRef(false);
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => { request.current++; controller.current?.abort(); }, []);
+  useStayOnPage(busy, "the specification reading");
   const sections = useMemo(() => pdf ? manualSections(pdf.text.pages) : [], [pdf]);
   const chosen = sections.filter(s => selected.includes(s.section));
   const visible = sections.filter(s => `${s.section} ${s.title}`.toLowerCase().includes(query.toLowerCase()));

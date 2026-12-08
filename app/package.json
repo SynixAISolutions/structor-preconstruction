@@ -28,6 +28,7 @@
     "node --experimental-strip-types --no-warnings scripts/check-value-engineering.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-rfi.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-drawing-flip.mjs",
+    "node --experimental-strip-types --no-warnings scripts/check-stay-on-page.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-sheet-scope.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-sheet-areas.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-submittal-log.mjs",

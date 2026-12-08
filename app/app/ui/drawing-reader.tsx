@@ -9,6 +9,7 @@ import { aiName, useAiReader } from "../../lib/ai-reader-client";
 import { rememberPdf } from "../../lib/pdf-session";
 import { AiPdfPicker, type LoadedPdf } from "./ai-pdf-picker";
 import { Button } from "./shared";
+import { useStayOnPage } from "./stay-on-page";
 
 export function DrawingReader({ pkg, onRun, onPages }: { pkg: TradePackage; onRun: (result: ScopeRunResult, file: File) => string | null; onPages: (pages: (PageText & { sheet: string })[], document: string) => string | null }) {
   const ai = useAiReader();
@@ -18,6 +19,7 @@ export function DrawingReader({ pkg, onRun, onPages }: { pkg: TradePackage; onRu
   const [notice, setNotice] = useState("");
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => { request.current++; controller.current?.abort(); }, []);
+  useStayOnPage(busy, "the drawing reading");
   const chosen = pdf?.text.pages.filter(page => selected.includes(page.page)).map(page => ({ ...page, sheet: sheets[page.page]?.trim() ?? "" })) ?? [];
   async function read() {
     if (!pdf || !chosen.length || running.current) return;

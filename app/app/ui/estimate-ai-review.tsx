@@ -14,6 +14,7 @@ import { useLocalDraft } from "../../lib/use-local-draft";
 import { useProjectDocuments } from "../../lib/project-files-client";
 import { useLevelingComparison } from "./use-leveling-comparison";
 import { Badge, Button, Empty, Modal, Panel, PreviewNote } from "./shared";
+import { useStayOnPage } from "./stay-on-page";
 import { estimateMoney, unitRate } from "./estimate-format";
 import "./estimate-ai-review.css";
 
@@ -48,6 +49,7 @@ export function EstimateAiReview({ estimate, project, extraction, packageId, not
   const [history] = useLocalDraft<BudgetHistory[]>("budget-history", []);
   const budget = useBudget(), comparison = useLevelingComparison();
   useEffect(() => () => controller.current?.abort(), []);
+  useStayOnPage(busy, "the estimate drafting");
   useEffect(() => { if (editing) { editor.current?.scrollIntoView({ block: "center", behavior: "instant" }); editor.current?.querySelector("input")?.focus(); } }, [editing?.id, editing?.index]);
   const trades = estimate.procurement.packages.filter(p => !packageId || p.id === packageId);
   const report = varianceReport({ rows: estimate.rows, procurement: estimate.procurement, budget: budget.state, candidates: comparison.candidates });

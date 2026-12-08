@@ -61,6 +61,8 @@ export function useDrawingReferences(packages: Pick<TradePackage, "id" | "name" 
   // How much an AI pass would send: every sheet with printed text, and the package list with each request.
   const aiWork = useMemo(() => referenceWork(sheets.list, packages.map(p => ({ name: p.name, sections: (sections.get(p.id) ?? []).map(s => `${s.section} ${s.title}`) }))), [sheets.list, packages, sections]);
   // The AI's results, and whether they were found on the sheets as they are now.
-  const aiState = ai ? { model: ai.model, at: ai.at, current: ai.key === base, failed: ai.failed, read: ai.read, packages: ai.packages, cost: ai.cost } : null;
+  // The sheets in the drawings now that weren't when the AI read them (Marcel, 7 Dec: the sheets whose numbers were read later).
+  const newSheets = useMemo(() => { if (!ai) return 0; const read = new Set(ai.key.split("|")); return register.filter(r => !read.has(`${r.doc.id}:${r.page}`)).length; }, [ai, register]);
+  const aiState = ai ? { model: ai.model, at: ai.at, current: ai.key === base, newSheets, failed: ai.failed, read: ai.read, packages: ai.packages, cost: ai.cost } : null;
   return { ready, error: sheets.error, sheets: sheets.list.length, searchable: sheets.list.length - sheets.unread, referencesFor, ai: aiState, findWithAi, aiWork };
 }

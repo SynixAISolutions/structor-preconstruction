@@ -186,4 +186,15 @@ assert.equal(F.withStoredPages(all, stored), all, "Nothing to add: the same stat
 assert.equal(F.withStoredPages(base, []), base, "No stored drawings: the sample pages as they are");
 const onNew = F.addRegion(all, proc, { pageId: "sheet-a201", label: "New partitions", polygon: F.rectangle(0.2, 0.2, 0.2, 0.2), packageId: "drywall" }, "Sadie", at);
 assert.equal(onNew.regions.at(-1).pageId, "sheet-a201", "Regions go on any stored sheet");
+
+// Marcel, 7 Dec: choose a trade and step through every sheet it is on, in sheet order, highlights and printed lines alike.
+const sheetsOf = (state, printed = () => undefined) => Object.fromEntries([...F.sheetsByTrade(state.pages, state.regions, printed)].map(([id, pages]) => [id, pages.map(pid => state.pages.find(p => p.id === pid).sheet)]));
+const bySheet = sheetsOf(base);
+assert.deepEqual(bySheet.drywall, ["A1.1", "A3.1"], "Drywall: its two sheets, in set order, each once");
+assert.deepEqual(bySheet.demolition, ["CIV0102"], "Demolition: the civil sheet with its three highlights, once");
+assert.equal(bySheet.fencing, undefined, "A trade on no sheet has none");
+const printedOn = (p) => p.sheet === "E1.1" ? ["demolition"] : p.sheet === "CIV0102" ? ["demolition", "concrete"] : undefined;
+const withLines = sheetsOf(base, printedOn);
+assert.deepEqual(withLines.demolition, ["CIV0102", "E1.1"], "A printed line from the read of every sheet adds its sheet, after the ones before it");
+assert.deepEqual(withLines.concrete, ["CIV0102", "S101"], "Printed lines and highlights together, in sheet order");
 console.log(`Drawing Flip checked: ${base.pages.length} pages, ${base.regions.length} regions; geometry, filters, scope highlight, missing scope, legend, pages, add/import, links, review, corrections, redraw, notes.`);

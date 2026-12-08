@@ -6,6 +6,7 @@ import { comparableFacts, targetFacts, type ConceptSuggestion } from "../../lib/
 import { generateConceptBudget, type BudgetHistory, type ConceptFactors } from "../../lib/historical-budget";
 import type { Project } from "../../lib/projects";
 import { Badge, Button, Empty, Modal, PreviewNote } from "./shared";
+import { useStayOnPage } from "./stay-on-page";
 
 export function ComparableRanking({ suggestion, selected, onSelect }: { suggestion: ConceptSuggestion; selected: string[]; onSelect: (id: string, use: boolean) => void }) {
   return <div className="concept-ranking">{suggestion.comparables.map((item, i) => <article key={item.id}><label><input type="checkbox" checked={selected.includes(item.id)} onChange={e => onSelect(item.id, e.target.checked)}/><strong>{i + 1}. {item.name}</strong><Badge tone={item.score >= 60 ? "green" : "amber"}>{item.score}/100 match</Badge></label><div className="concept-score" aria-hidden="true"><i style={{ width: `${item.score}%` }}/></div><p>{item.reasons || "No explanation returned. Review the project's recorded facts before selecting it."}</p></article>)}</div>;
@@ -18,6 +19,7 @@ export function ConceptAiReview({ project, history, onUse }: { project: Project;
   const [factors, setFactors] = useState<ConceptFactors>({ locationIndex: 100, costIndex: 100, profileFactor: 1, basis: "" });
   const control = useRef<AbortController | null>(null);
   useEffect(() => () => control.current?.abort(), []);
+  useStayOnPage(busy, "the concept budget reading");
   async function suggest() {
     const abort = new AbortController(); control.current = abort; setOpen(true); setBusy(true); setError(""); setResult(null);
     try {

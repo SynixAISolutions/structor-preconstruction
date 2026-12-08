@@ -9,6 +9,7 @@ import { getActiveProjectId } from "../../lib/project-scope";
 import { aiName, useAiReader } from "../../lib/ai-reader-client";
 import { AiPdfPicker, type LoadedPdf } from "./ai-pdf-picker";
 import { Button } from "./shared";
+import { useStayOnPage } from "./stay-on-page";
 
 export function ProposalReader({ pkg, invitations, proposals, companies, onRead }: {
   pkg: Procurement["packages"][number]; invitations: Procurement["invitations"]; proposals: ProposalState; companies: Map<string, string>; onRead: (result: ProposalReadResult, file: File) => string | null;
@@ -23,6 +24,7 @@ export function ProposalReader({ pkg, invitations, proposals, companies, onRead 
   const controller = useRef<AbortController | null>(null);
   const request = useRef(0), running = useRef(false);
   useEffect(() => () => { request.current++; controller.current?.abort(); }, []);
+  useStayOnPage(busy, "the proposal reading");
   const available = invitations.filter(i => i.packageId === pkg.id && i.status !== "declined");
   const invitation = available.find(i => i.id === invitationId);
   const pending = proposals.readings.some(r => r.invitationId === invitationId && r.status === "pending-review");

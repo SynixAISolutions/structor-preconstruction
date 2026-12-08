@@ -74,12 +74,16 @@ test("an uploaded drawing with no in-memory original asks for its file instead o
   assert.ok(!html.includes("ILLUSTRATIVE LINEWORK"));
 });
 
-test("a trade remains available in the drawing filter on a sheet without its regions", () => {
+test("every trade can be stepped through, with the sheets it is on across the set, not just this sheet's count", () => {
   const html = renderToStaticMarkup(<DrawingFlipWorkspace projectName="Sample project" notify={() => {}} navigate={() => {}}/>);
-  const filter = html.match(/<select aria-label="Filter by trade"[^>]*>([\s\S]*?)<\/select>/)?.[1];
+  const filter = html.match(/Step through a trade<\/span><select[^>]*>([\s\S]*?)<\/select>/)?.[1];
   assert.ok(filter);
-  assert.match(filter, /<option value="drywall">09 · Drywall \(0\)<\/option>/);
-  assert.match(filter, /<option value="demolition">02 · Demolition \(3\)<\/option>/);
+  assert.match(filter, /<option value="" selected="">Every trade<\/option>/);
+  // The sample's AI outlines aren't on printed words, so they are hidden guesses: only the estimator's own region counts.
+  assert.match(filter, /<option value="electrical">Electrical · 1 sheet<\/option>/);
+  assert.match(filter, /<option value="drywall">Drywall · no sheets yet<\/option>/);
+  assert.match(filter, /<option value="fencing">Site fencing · no sheets yet<\/option>/);
+  assert.doesNotMatch(html, /aria-label="Filter by trade"/, "One trade control, not two");
 });
 
 test("a selected sheet with no highlights still renders its drawing and an empty-state note", () => {

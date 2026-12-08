@@ -333,7 +333,7 @@ const SHARING_CHARS = 1_800;
  */
 export function tradeMemory(entries: MemoryEntry[], target: { id: string; code: string; name: string }, projectId: string,
   sections: { section: string; title?: string }[], readers: Map<string, { id: string; name: string }[]>, partial: string[] = [],
-  handed: { sheet: string; title: string; work: string; from: string }[] = []): string {
+  handed: { sheet: string; title: string; work: string; from: string }[] = [], others: string[] = []): string {
   const blocks: [string, string[]][] = [
     [`Drawing sheets given to ${target.name} because another trade doesn't carry their work on this contractor's bid forms (write ${target.name}'s lines for that work):`,
       handed.map(h => `- ${h.sheet} ${h.title}: ${h.work} (${h.from} doesn't carry it).`)],
@@ -351,8 +351,33 @@ export function tradeMemory(entries: MemoryEntry[], target: { id: string; code: 
     note += `${note ? "\n" : ""}${title}`;
     for (const line of lines) { if (note.length + line.length + 1 > SHARING_CHARS) { note += "\n(more not shown)"; break; } note += `\n${line}`; }
   }
-  const pack = contextPack(entries, { projectId, code: target.code, name: target.name });
-  return [note, pack].filter(Boolean).join("\n\n");
+  const trades = otherTradesNote(target.name, others);
+  const pack = contextPack(entries, { projectId, code: target.code, name: target.name }, PACK_CHARS - trades.length);
+  return [note, trades, pack].filter(Boolean).join("\n\n");
+}
+
+/** The longest list of the project's other trades a scan carries (taken from the memory's own room, PACK_CHARS). */
+const OTHER_TRADES_CHARS = 700;
+
+/**
+ * The project's other trades, so a trade's scan leaves their work to them (Marcel, 7 Dec: Whittier's geothermal well field
+ * piping was read into Wet utilities, while the project has a Geothermal trade). Empty when there are none.
+ */
+export function otherTradesNote(name: string, others: string[]): string {
+  const names = [...new Set(others.map(o => o.trim()).filter(o => o && o.toLowerCase() !== name.trim().toLowerCase()))];
+  if (!names.length) return "";
+  const head = "The other trades on this project, each with its own bid form: ";
+  // The case it was written for, given as the example only where the project has that trade.
+  const geothermal = /geotherm/i.test(name) ? undefined : names.find(n => /geotherm/i.test(n));
+  const own = (n: string) => /s$/i.test(n) ? `${n}'` : `${n}'s`;
+  const tail = `. Leave out work that is plainly one of theirs${geothermal ? ` (a geothermal well field and its piping is ${own(geothermal)}, not ${own(name)})` : ""}. ${own(name)} own work stays with ${name}, even where another trade's name is printed beside it.`;
+  let list = "";
+  for (const [i, n] of names.entries()) {
+    const next = `${list ? `${list}; ` : ""}${n}`, more = names.length - i - 1;
+    if (head.length + next.length + (more ? ` and ${more} more`.length : 0) + tail.length > OTHER_TRADES_CHARS) { list += ` and ${names.length - i} more`; break; }
+    list = next;
+  }
+  return `${head}${list}${tail}`;
 }
 
 /**

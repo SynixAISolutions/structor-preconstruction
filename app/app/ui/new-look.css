@@ -511,6 +511,7 @@ html.new-look[data-structor-theme="dark"] .coverage-row summary:hover { backgrou
   background: var(--nl-surface-quiet);
   border-color: var(--nl-line);
 }
+.new-look .pkg-drawing-notice { margin-inline: 0; }
 .new-look .pkg-drawing-refs header { color: var(--nl-ink); }
 .new-look :is(.pkg-drawing-refs header small, .pkg-drawing-ocr, .pkg-drawing-legend) { color: var(--nl-muted); }
 .new-look :is(.pkg-drawing-refs header svg, .pkg-drawing-groups summary) { color: var(--nl-accent-text); }
