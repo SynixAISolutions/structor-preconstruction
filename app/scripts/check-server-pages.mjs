@@ -70,6 +70,44 @@ const pixels = async dataUrl => {
   const before = reads;
   await S.renderRegion(source, 1, [0, 0, 1, 1], { size: 200 });
   assert.equal(reads, before, "Kept open, nothing fetched again");
+
+  // A sheet's text and lines for the 3D model's and Drawing Flip's readers (9 Dec, lib/page-drawing): exactly what the
+  // browser read with pdf.js before, packed to travel and unpacked into the same shapes.
+  const D = await import("../lib/page-drawing.ts"), V = await import("../lib/plan-vectors.ts"), A = await import("../lib/sheet-areas.ts"), Y = await import("../lib/tag-symbols.ts");
+  // A plan-like sheet: walls as lines, a door swing as a curve, a filled column, a room tag in a box.
+  const plan = await PDFDocument.create(), planPage = plan.addPage([2592, 1728]);
+  for (const [x1, y1, x2, y2] of [[200, 200, 2200, 200], [2200, 200, 2200, 1400], [2200, 1400, 200, 1400], [200, 1400, 200, 200], [1200, 200, 1200, 1400]]) planPage.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, thickness: 6 });
+  planPage.drawSvgPath("M 0 0 C 0 -60 60 -120 120 -120", { x: 1200, y: 900, borderWidth: 1 });
+  planPage.drawSvgPath("M 0 0 L 6 0 L 6 -6 L 0 -6 Z", { x: 600, y: 640, color: rgb(0, 0, 0) });
+  planPage.drawRectangle({ x: 1500, y: 700, width: 160, height: 70, borderWidth: 2, borderColor: rgb(0, 0, 0) });
+  planPage.drawText("101", { x: 1530, y: 720, size: 36, font: await plan.embedFont(StandardFonts.Helvetica) });
+  const planBytes = await plan.save();
+  const planSource = { key: "plan-sheet", size: planBytes.length, read: async (b, e) => planBytes.slice(b, e) };
+  const local = await (await pdfjs.getDocument({ data: planBytes.slice(), verbosity: 0 }).promise).getPage(1);
+  const lview = local.getViewport({ scale: 1 }), lops = await local.getOperatorList(), litems = D.textItems((await local.getTextContent()).items);
+  const lvec = V.vectorsFromOperators(lops, pdfjs.OPS, lview.transform, true);
+  const drawing = D.unpackDrawing(await S.pageDrawing(planSource, 1, { clips: true, edges: true }));
+  assert.deepEqual([drawing.view.width, drawing.view.height, drawing.view.transform], [lview.width, lview.height, lview.transform], "The sheet's size and viewport");
+  assert.deepEqual(drawing.items, litems, "Its text as pdf.js gave it");
+  assert.deepEqual([drawing.segments, drawing.curves, drawing.fills, drawing.clips], [lvec.segments, lvec.curves, lvec.fills, lvec.clips], "Its lines, curves, fills and clips");
+  assert.deepEqual(drawing.edges, A.sheetEdges(lops, pdfjs.OPS, lview.transform), "The edges its areas are filled between");
+  assert.ok(drawing.segments.length >= 5 && drawing.curves.length > 0 && drawing.fills.length > 0 && drawing.edges.length > 0 && drawing.items.length > 0, `The plan has lines, a curve, a fill, edges and text (${drawing.segments.length}, ${drawing.curves.length}, ${drawing.fills.length}, ${drawing.edges.length}, ${drawing.items.length})`);
+  assert.deepEqual(drawing.view.convertToViewportPoint(100, 200), lview.convertToViewportPoint(100, 200), "Points convert as pdf.js converts them");
+  assert.deepEqual(T.pageTextBoxes(drawing.items, drawing.view), T.pageTextBoxes(litems, lview), "Word boxes made from it are the same");
+  const again = D.unpackDrawing(JSON.parse(JSON.stringify(D.packDrawing(drawing))));
+  for (const key of ["items", "segments", "curves", "fills", "clips", "edges"]) assert.deepEqual(again[key], drawing[key], `Packing loses nothing: ${key}`);
+  assert.deepEqual([again.view.width, again.view.height, again.view.transform], [drawing.view.width, drawing.view.height, drawing.view.transform]);
+  const textOnly = D.unpackDrawing(await S.pageDrawing(planSource, 1, { lines: false }));
+  assert.deepEqual([textOnly.items, textOnly.segments.length, textOnly.edges], [litems, 0, undefined], "Text alone when the lines aren't wanted");
+  // The symbols around tags, as the browser worked them out.
+  const targets = [{ box: [1530, 1728 - 760, 60, 40], size: 36 }, { box: [300, 300, 60, 40], size: 36 }];
+  const symbols = await S.pageSymbols(planSource, 1, targets);
+  assert.deepEqual(symbols, Y.symbolsAround(lops, pdfjs.OPS, lview.transform, targets), "Tag symbols read on the server");
+  assert.ok(symbols[0].vectors, "The room tag's box is found around it");
+  // Gray pixels: the black block black, the paper white.
+  const gray = await S.pageGray(source, 1, [0, 0, 0.25, 0.25], 0.5);
+  assert.deepEqual([gray.width, gray.height], [Math.ceil(0.25 * 2592 * 0.5), Math.ceil(0.25 * 1728 * 0.5)]);
+  assert.ok(gray.data[Math.round(130 * 0.5) * gray.width + Math.round(200 * 0.5)] < 40 && gray.data[Math.round(20 * 0.5) * gray.width + Math.round(20 * 0.5)] > 240, "Gray pixels: the block dark, the paper white");
 }
 
 // A range the store won't give fails the request at once instead of leaving it waiting.
@@ -127,6 +165,11 @@ await S.closeServerPages();
     [{ ...good, op: "render", box: [0, 0, 1, 1], size: 1000, pageSize: 2000 }, "two sizes"],
     [{ ...good, op: "ocr", boxes: Array(9).fill([0, 0, 0.1, 0.1]), size: 2400 }, "more than 8 parts"],
     [{ ...good, op: "row", boxes: [], size: 2400 }, "no parts"],
+    [{ ...good, op: "symbols" }, "no tags"],
+    [{ ...good, op: "symbols", targets: [{ box: [0, 0, 1], size: 10 }] }, "a tag without a whole box"],
+    [{ ...good, op: "symbols", targets: Array(5001).fill({ box: [0, 0, 1, 1], size: 10 }) }, "too many tags"],
+    [{ ...good, op: "gray", box: [0, 0, 1, 1] }, "gray without a resolution"],
+    [{ ...good, op: "gray", box: [0, 0, 1, 1], pxPerPt: 9 }, "gray finer than 4 pixels a point"],
   ]) assert.equal((await ask(bad)).status, 400, `Refused: ${why}`);
 }
 

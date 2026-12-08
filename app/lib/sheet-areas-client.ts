@@ -1,13 +1,13 @@
 "use client";
 
 // The areas a scope item covers on a stored sheet (lib/sheet-areas), worked out in this browser when the item is clicked in
-// Drawing Flip: the sheet's linework and words from its PDF page, the finish legends from the set's stored text. No AI. A
+// Drawing Flip: the sheet's linework and words read on the server (9 Dec; the browser opened the whole drawing set for them
+// before), the finish legends from the set's stored text. No AI. A
 // sheet's linework grid is kept for the last few sheets, so clicking the next item on the same sheet is quick.
 
-import { pageTurn } from "./page-turns";
 import { drawingRegister, type StoredDocument } from "./project-files";
-import { openStoredPdf, readStoredText } from "./project-files-client";
-import { boundaryGrid, itemAreas, itemTags, legendRows, sheetEdges, type BoundaryGrid, type ItemAreas, type LegendRow, type PageSize } from "./sheet-areas";
+import { readPageDrawing, readStoredText } from "./project-files-client";
+import { boundaryGrid, itemAreas, itemTags, legendRows, type BoundaryGrid, type ItemAreas, type LegendRow, type PageSize } from "./sheet-areas";
 import { tagTextBoxes } from "./tag-search";
 import type { TextBox } from "./text-anchor";
 
@@ -20,16 +20,9 @@ function readSheet(doc: StoredDocument, pageNumber: number): Promise<Sheet> {
   const key = `${doc.id}:${pageNumber}`;
   if (!sheets.has(key)) {
     const job = (async () => {
-      const [pdfjs, pdf] = await Promise.all([import("pdfjs-dist"), openStoredPdf(doc)]);
-      const page = await pdf.getPage(pageNumber);
-      try {
-        const view = page.getViewport({ scale: 1 }), size = { width: view.width, height: view.height };
-        const { items } = await pageTurn<{ items: { str?: string; transform?: number[]; width?: number; height?: number }[] }>(() => page.getTextContent());
-        const boxes = tagTextBoxes(items.filter(item => "str" in item), view);
-        const ops = await pageTurn<{ fnArray: number[]; argsArray: unknown[] }>(() => page.getOperatorList()).catch(() => null);
-        const edges = ops ? sheetEdges(ops, pdfjs.OPS as unknown as Record<string, number>, view.transform) : [];
-        return { grid: edges.length ? boundaryGrid(edges, size) : null, boxes, page: size };
-      } finally { page.cleanup(); }
+      const { view, items, edges = [] } = await readPageDrawing(doc, pageNumber, { lines: false, edges: true });
+      const size = { width: view.width, height: view.height };
+      return { grid: edges.length ? boundaryGrid(edges, size) : null, boxes: tagTextBoxes(items, view), page: size };
     })();
     job.catch(() => sheets.delete(key));
     sheets.set(key, job);

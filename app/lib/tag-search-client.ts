@@ -8,12 +8,10 @@
 
 import { useMemo, useSyncExternalStore } from "react";
 import { drawingRegister, SCANNED_PAGE_TEXT, sheetKey, type RegisterRow, type StoredDocument } from "./project-files";
-import { openStoredPdf, readStoredText } from "./project-files-client";
-import { pageTurn } from "./page-turns";
+import { readPageDrawing, readStoredText, readTagSymbols } from "./project-files-client";
 import { readDraft, useLocalDraft, writeDraft } from "./use-local-draft";
 import type { SchematicModel } from "./schematic-model";
 import type { TextBox } from "./text-anchor";
-import { symbolsAround } from "./tag-symbols";
 import {
   definitionFamilies, EMPTY_TAG_SEARCH, findTags, measureHits, mergeDefinitions, modelDefinitions, notSheetNumbers, readDefinitions, sheetView, symbolTargets,
   TAG_SEARCH_KEY, TAG_SEARCH_VERSION, tagRows, tagTextBoxes, verifyTags, withResult,
@@ -70,15 +68,11 @@ async function runSearch(projectId: string, documents: StoredDocument[], signal:
   const textOf = (r: RegisterRow) => texts.get(r.doc.id)?.get(r.page);
   // A scanned sheet's words were read by OCR, without their places: nothing on it can be checked.
   const searchable = (r: RegisterRow) => { const t = textOf(r); return !!t && !t.ocr && t.text.trim().length >= SCANNED_PAGE_TEXT; };
-  const pdfjs = await import("pdfjs-dist");
-  const OPS = pdfjs.OPS as unknown as Record<string, number>;
   const failed: string[] = [];
+  // Each sheet's words, and below the symbols around its tags, read on the server (9 Dec; in this tab before).
   const words = async (r: RegisterRow): Promise<{ boxes: TextBox[]; size: PageSize }> => {
-    const page = await (await openStoredPdf(r.doc)).getPage(r.page);
-    try {
-      const view = page.getViewport({ scale: 1 });
-      return { boxes: tagTextBoxes((await page.getTextContent()).items, view), size: { width: view.width, height: view.height } };
-    } finally { page.cleanup(); }
+    const { view, items } = await readPageDrawing(r.doc, r.page, { lines: false });
+    return { boxes: tagTextBoxes(items, view), size: { width: view.width, height: view.height } };
   };
 
   // 1. The codes: every legend and schedule, and the wall types the 3D model's reading already found.
@@ -110,11 +104,7 @@ async function runSearch(projectId: string, documents: StoredDocument[], signal:
       const sheet = read.get(sheetKey(r.sheet)) ?? await words(r);
       const own = findTags(sheet.boxes, r.sheet, keys, sheet.size);
       if (!own.length) continue;
-      const page = await (await openStoredPdf(r.doc)).getPage(r.page);
-      try {
-        const ops = await pageTurn<{ fnArray: number[]; argsArray: unknown[] }>(() => page.getOperatorList(), true);
-        hits.push(...measureHits(own, symbolsAround(ops, OPS, page.getViewport({ scale: 1 }).transform, symbolTargets(own, sheet.size)), sheet.boxes, sheet.size));
-      } finally { page.cleanup(); }
+      hits.push(...measureHits(own, await readTagSymbols(r.doc, r.page, symbolTargets(own, sheet.size)), sheet.boxes, sheet.size));
     } catch (error) { if (signal.aborted) throw error; failed.push(r.sheet); }
   }
   set({ done: candidates.length, stage: "Checking what was found" });

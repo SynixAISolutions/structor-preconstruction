@@ -10,7 +10,11 @@
 import { tmpdir } from "node:os";
 import { createCanvas, type Canvas } from "@napi-rs/canvas";
 import { ocrWorkerLibraries } from "./ocr-worker-libraries";
-import { openServerPdf, type ReadRange } from "./server-pdfjs";
+import { openServerPdf, serverPdfjs, type ReadRange } from "./server-pdfjs";
+import { packDrawing, pageView, textItems, type PackedDrawing } from "./page-drawing";
+import { vectorsFromOperators } from "./plan-vectors";
+import { sheetEdges } from "./sheet-areas";
+import { symbolsAround, type SymbolRead, type SymbolTarget } from "./tag-symbols";
 import { painting } from "./paint-watchdog";
 import { collectGarbage, collectionsSince, memoryNow, rssMb } from "./server-gc";
 import { pageTextBoxes, type OcrTile, type TextBox } from "./text-anchor";
@@ -220,6 +224,58 @@ async function drawRow(page: Page, guard: Opened["guard"], boxes: Box[], size: n
 export const renderRow = (source: PdfSource, n: number, boxes: Box[], size: number) =>
   inTurn(() => withPage(source, n, async (page, guard) =>
     (await drawRow(page, guard, boxes, size)).map(p => ({ image: dataUrl(p.jpeg), width: p.width, height: p.height, box: p.box }))));
+
+/**
+ * A sheet's own text and lines (lib/page-drawing), read here for the readers that used to open the whole drawing set in the
+ * browser to get them (9 Dec): `lines: false` gives its text alone, `clips` adds its clip outlines, `edges` the lines
+ * lib/sheet-areas fills areas between. The
+ * same pdf.js calls the browser made (getTextContent, getOperatorList for display), so the readers get the same lines.
+ */
+export const pageDrawing = (source: PdfSource, n: number, options: { lines?: boolean; clips?: boolean; edges?: boolean } = {}): Promise<PackedDrawing> =>
+  inTurn(() => withPage(source, n, async (page, guard) => {
+    const pdfjs = await serverPdfjs(), OPS = pdfjs.OPS as unknown as Record<string, number>;
+    const view = page.getViewport({ scale: 1 });
+    step(`reading page ${n}'s text`);
+    const { items } = await guard(page.getTextContent());
+    const lines = options.lines !== false;
+    if (!lines && !options.edges) return packDrawing({ view: pageView(view.width, view.height, view.transform), items: textItems(items), segments: [], curves: [], fills: [] });
+    step(`reading page ${n}'s lines`);
+    const ops = await guard(page.getOperatorList());
+    step(`working out page ${n}'s ${ops.fnArray.length} drawing steps`);
+    const vectors = lines ? vectorsFromOperators(ops, OPS, view.transform, options.clips === true) : { segments: [], curves: [], fills: [], clips: [] };
+    return packDrawing({
+      view: pageView(view.width, view.height, view.transform), items: textItems(items),
+      segments: vectors.segments, curves: vectors.curves, fills: vectors.fills,
+      ...(options.clips ? { clips: vectors.clips ?? [] } : {}),
+      ...(options.edges ? { edges: sheetEdges(ops, OPS, view.transform) } : {}),
+    });
+  }));
+
+/** The symbols drawn around tags on a sheet (lib/tag-symbols symbolsAround, for Drawing Flip's tag search), read here. */
+export const pageSymbols = (source: PdfSource, n: number, targets: SymbolTarget[]): Promise<SymbolRead[]> =>
+  inTurn(() => withPage(source, n, async (page, guard) => {
+    const pdfjs = await serverPdfjs();
+    step(`reading page ${n}'s lines for ${targets.length} tag symbols`);
+    const ops = await guard(page.getOperatorList());
+    return symbolsAround(ops, pdfjs.OPS as unknown as Record<string, number>, page.getViewport({ scale: 1 }).transform, targets);
+  }));
+
+/**
+ * One part of a page as gray pixels, 0 black to 255 white, at `pxPerPt` pixels per page point (lib/project-files-client
+ * renderStoredGray, for the facade reader): the same drawing as the browser's, no JPEG in between.
+ */
+export const pageGray = (source: PdfSource, n: number, box: Box, pxPerPt: number): Promise<{ width: number; height: number; data: Uint8Array }> =>
+  inTurn(() => withPage(source, n, async (page, guard) => {
+    const original = page.getViewport({ scale: 1 });
+    const [x, y, w, h] = box;
+    const viewport = page.getViewport({ scale: pxPerPt, offsetX: -x * original.width * pxPerPt, offsetY: -y * original.height * pxPerPt });
+    const canvas = await paint(page, guard, Math.ceil(w * original.width * pxPerPt), Math.ceil(h * original.height * pxPerPt), viewport);
+    try {
+      const rgba = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data, data = new Uint8Array(canvas.width * canvas.height);
+      for (let i = 0; i < data.length; i++) data[i] = (rgba[i * 4] * 299 + rgba[i * 4 + 1] * 587 + rgba[i * 4 + 2] * 114) / 1000;
+      return { width: canvas.width, height: canvas.height, data };
+    } finally { canvas.width = canvas.height = 0; }
+  }));
 
 type OcrWorker = Awaited<ReturnType<typeof import("tesseract.js")["createWorker"]>>;
 let ocr: Promise<OcrWorker> | null = null;
