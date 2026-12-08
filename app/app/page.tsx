@@ -32,7 +32,7 @@ import { useSampleRefresh } from "../lib/use-sample-refresh";
 import { noteProjectsSaved, onSharedProjects, useSharedSync } from "../lib/shared-sync";
 import { canDeleteProject } from "../lib/project-delete";
 import { DeleteProjectModal } from "./ui/delete-project";
-import { pageHeldBy } from "../lib/stay-on-page";
+import { pageHold, type PageHold } from "../lib/stay-on-page";
 import { SharedStatus } from "./ui/shared-status";
 import { CompanyForms } from "./ui/company-forms";
 import { SampleDataSettings, SampleRefreshBanner } from "./ui/sample-data-settings";
@@ -72,11 +72,11 @@ export default function StructorApp(){
  const notify=useCallback((message:string)=>setToast(message),[]);
  // AI work running on this page stops if it is left (lib/stay-on-page, Marcel 7 Dec): moving away asks first.
  const shownRef=useRef(screen); shownRef.current=screen;
- const [leaving,setLeaving]=useState<{to:Screen;what:string}|null>(null);
+ const [leaving,setLeaving]=useState<{to:Screen;hold:PageHold}|null>(null);
  const leaveTo=useRef<string|null>(null);
  const navigate = useCallback((next: Screen, leave = false) => {
-   const what = leave ? null : pageHeldBy();
-   if (what && next !== shownRef.current) { setLeaving({ to: next, what }); return; }
+   const hold = leave ? null : pageHold();
+   if (hold && next !== shownRef.current) { setLeaving({ to: next, hold }); return; }
    leaveTo.current = leave ? next : null;
    const fromSidebar = document.getElementById("workspace-navigation")?.contains(document.activeElement);
    setScreen(next);
@@ -88,7 +88,7 @@ export default function StructorApp(){
    scrollRef.current?.scrollTo({ top: 0, behavior: "instant" });
    if (fromSidebar) scrollRef.current?.focus({ preventScroll: true });
  }, []);
- useEffect(()=>{const sync=()=>{const value=location.hash.slice(1);const next=resolveScreen(value);const what=leaveTo.current===value?(leaveTo.current=null):pageHeldBy();if(next&&what&&next!==shownRef.current){history.replaceState(null,"",`#${shownRef.current}`);setLeaving({to:next,what});return;}if(next){setScreen(next);if(value!==next)history.replaceState(null,"",`#${next}`);}};sync();window.addEventListener("hashchange",sync);const saved=loadProjects();if(saved)setProjects(saved);setReady(true);return()=>window.removeEventListener("hashchange",sync);},[]);
+ useEffect(()=>{const sync=()=>{const value=location.hash.slice(1);const next=resolveScreen(value);const hold=leaveTo.current===value?(leaveTo.current=null):pageHold();if(next&&hold&&next!==shownRef.current){history.replaceState(null,"",`#${shownRef.current}`);setLeaving({to:next,hold});return;}if(next){setScreen(next);if(value!==next)history.replaceState(null,"",`#${next}`);}};sync();window.addEventListener("hashchange",sync);const saved=loadProjects();if(saved)setProjects(saved);setReady(true);return()=>window.removeEventListener("hashchange",sync);},[]);
  // A screen this project doesn't offer (Ratings until it's built; the traced MEP, structural and exterior models off Project 1) opens its fallback, link and hash included.
  useEffect(()=>{if(requested!==screen){setScreen(screen);history.replaceState(null,"",`#${screen}`);}},[requested,screen]);
  useEffect(()=>{if(ready){saveProjects(projects);noteProjectsSaved(projects);}},[projects,ready]);
@@ -142,7 +142,7 @@ export default function StructorApp(){
   </div>
   {toast&&<div className="product-toast" role="status"><CheckCheck size={18}/><span>{toast}</span><button onClick={()=>setToast("")} aria-label="Dismiss notification"><X size={16}/></button></div>}
    {searchOpen&&<Modal title="Find your next step" subtitle="Find a screen or ask about this project." onClose={()=>setSearchOpen(false)}><SearchBox value={search} onChange={setSearch} placeholder="Search or ask Structor…"/><div className="command-list"><QuickFindAskResult query={search} onChoose={()=>setSearchOpen(false)}/>{searchScreens(search,sample).map(s=><button key={s.id} onClick={()=>navigate(s.id)}><NavIcon id={s.id} name={s.icon} size={19}/>{s.label}<ArrowRight size={15}/></button>)}</div></Modal>}
-  {leaving&&<Modal title="Stay on this page?" subtitle={`Structor AI is still working here: ${leaving.what}.`} onClose={()=>setLeaving(null)}><p className="stay-on-page-ask">Moving to another page now stops {leaving.what}. You can start it again when you come back.</p><div className="proc-form-actions"><Button onClick={()=>{const to=leaving.to;setLeaving(null);navigate(to,true);}}>Leave and stop it</Button><Button variant="primary" onClick={()=>setLeaving(null)}>Stay on this page</Button></div></Modal>}
+  {leaving&&<Modal title={leaving.hold.unsaved?"Leave without saving?":"Stay on this page?"} subtitle={leaving.hold.unsaved?`${leaving.hold.what[0].toUpperCase()}${leaving.hold.what.slice(1)} isn't saved yet.`:`Structor AI is still working here: ${leaving.hold.what}.`} onClose={()=>setLeaving(null)}><p className="stay-on-page-ask">{leaving.hold.unsaved?`Moving to another page now loses ${leaving.hold.what}. Save it first to keep it.`:`Moving to another page now stops ${leaving.hold.what}. You can start it again when you come back.`}</p><div className="proc-form-actions"><Button onClick={()=>{const to=leaving.to;setLeaving(null);navigate(to,true);}}>{leaving.hold.unsaved?"Leave without saving":"Leave and stop it"}</Button><Button variant="primary" onClick={()=>setLeaving(null)}>Stay on this page</Button></div></Modal>}
   {deleting&&<DeleteProjectModal project={deleting} by="Marcel Khoury" onClose={()=>setDeleting(null)} onDeleted={projectDeleted}/>}<div className="work-status"><UploadBanner onOpenFiles={id => { if (id && id !== activeId) selectProject(id); navigate("documents"); }}/><AiRunCard projectId={activeId}/><RfpAutoReader projectId={activeId}/><SheetTitleReader projectId={activeId}/></div><OrbGreeting screen={screen} reduced={reduced}/>
   <UserManual open={helpOpen} onOpen={()=>setHelpOpen(true)} onClose={()=>setHelpOpen(false)} currentScreen={screen} onNavigate={id=>{const next=resolveScreen(id);if(next&&next!==screen)navigate(next);}}/>
   <PageVoiceFeedback page={{screen,projectId:projectOpen?project.id:null,projectName:projectOpen?project.name:null}} notify={notify} onOpenPage={message=>{if(message.projectId){if(!projects.some(p=>p.id===message.projectId)){notify(`The message is for ${message.projectName}. That project is not saved in this browser.`);return false;}selectProject(message.projectId);}navigate(message.screen);return true;}}/>

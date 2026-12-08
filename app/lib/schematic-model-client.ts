@@ -264,7 +264,7 @@ export async function buildSchematicModel(args: { documents: StoredDocument[]; p
   const floorSheetKeys = new Set(floorSheets.map(row => row.sheet.toUpperCase().replace(/[^A-Z0-9]/g, "")));
   const areasOf = new Map<number, ReadFloorPlan[]>();
   const viewGeometry = new Map<PlanView, Awaited<ReturnType<typeof planVectorWalls>>>();
-  for (const { level, row, reading, page, scale, borrowed } of plansRead) {
+  const floorPlanOf = async ({ level, row, reading, page, scale, borrowed }: PlanRead): Promise<ReadFloorPlan> => {
     const sized = toFeet({ outline: reading.outline, rooms: reading.rooms, page, feetPerInch: scale, targetSf: args.project.squareFeet > 0 && !row.view && !splitLevels.has(level) ? args.project.squareFeet / plans.length : 0 });
     if (borrowed) { sized.sizing += ` (from ${borrowed}; this sheet's scale wasn't read)`; warnings.push(`${row.sheet}: no printed scale was read; ${borrowed}'s scale is used (same set and sheet size).`); }
     else if (!scale) warnings.push(`${row.sheet}: no printed scale was read; ${sized.sizing.toLowerCase()}.`);
@@ -293,17 +293,42 @@ export async function buildSchematicModel(args: { documents: StoredDocument[]; p
         columns: found.columns, openings: level === plansRead[0].level ? [] : found.openings, symbols: found.symbols,
       },
     };
-    const other = areasOf.get(level);
+    return area;
+  };
+  for (const read of plansRead) {
+    const area = await floorPlanOf(read);
+    const other = areasOf.get(read.level);
     if (other) other.push(area);
-    else areasOf.set(level, [area]);
+    else areasOf.set(read.level, [area]);
   }
+  /** A level's overall plan, read only when one of its area sheets couldn't be joined (lib/schematic-plan-areas `whole`). */
+  const readOverall = async (level: number, row: PlanRow): Promise<ReadFloorPlan | null> => {
+    args.onProgress?.(`Reading the ${levelName(level)} overall plan (${row.sheet})…`);
+    try { return { ...await floorPlanOf({ level, row, ...await readView(row) }), whole: true }; }
+    catch (error) {
+      if (args.signal?.aborted) throw error;
+      warnings.push(`${row.sheet}: the ${levelName(level)} overall plan could not be read.`);
+      return null;
+    }
+  };
   const placedLevels: SchematicLevel[] = [], flightsOf = new Map<number, LevelFlights>();
   const gridCandidates = [areasOf.get(1)?.[0], ...[...areasOf.values()].map(areas => areas[0])];
   const anchorGrid = alignStack ? gridCandidates.find(plan => plan && alignStackedPlan(plan.grid, plan.grid))?.grid : undefined;
   let previous: FloorPlanBuild["placement"] | undefined;
   for (const [order, areas] of areasOf) {
     const offset = anchorGrid ? alignStackedPlan(anchorGrid, areas[0].grid) : null;
-    const built = assembleFloorPlans(areas, alignStack ? undefined : previous, offset ?? undefined);
+    let built = assembleFloorPlans(areas, alignStack ? undefined : previous, offset ?? undefined);
+    // Marcel, 7 Dec: Whittier's model showed part of the building. An area sheet that couldn't be joined (A-110B prints no
+    // matchline) is taken from the level's overall plan instead, cut at the matchline of an area sheet that was joined.
+    const unjoined = built.level.unplacedPlans ?? [];
+    const overall = !alignStack && unjoined.length ? plans.find(plan => plan.level === order)?.overall : undefined;
+    const whole = overall ? await readOverall(order, overall) : null;
+    if (overall && whole) {
+      const joined = assembleFloorPlans([...built.placement.areas.map(area => area.plan), whole], previous, offset ?? undefined);
+      if (joined.placement.areas.some(area => area.plan === whole)) {
+        built = { ...joined, warnings: [...joined.warnings, `${joined.level.name}: ${unjoined.map(source => source.sheet).join(", ")} couldn't be joined to the other area sheets, so that part of the level comes from the overall plan on ${overall.sheet}, at its smaller scale.`] };
+      } else warnings.push(`${built.level.name}: the overall plan on ${overall.sheet} couldn't be matched to its area sheets either.`);
+    }
     if (alignStack && !offset) {
       built.level.alignmentUnverified = true;
       warnings.push(`${built.level.name} can be inspected separately. Its position needs review because the printed grids could not be matched.`);

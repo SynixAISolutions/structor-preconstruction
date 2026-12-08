@@ -87,10 +87,10 @@ html.new-look[data-structor-theme="dark"] {
 
 .new-look .product-sidebar { background: #1a1b24; border-color: #323443; }
 .new-look :is(.workspace-picker, .product-sidebar .nav-back) { background: #252735; border-color: #373a4a; }
-.new-look :is(.nav-group button, .product-sidebar .sidebar-footer > button):hover { background: #292c40; }
-.new-look .nav-group button.active { background: #2c3354; box-shadow: inset 0 0 0 1px #39446f; }
-.new-look .nav-group button.active::before { background: #8595ff; }
-.new-look .nav-group button.active svg { color: #a8b5ff; }
+.new-look :is(.nav-group :is(button, a), .product-sidebar .sidebar-footer > button):hover { background: #292c40; }
+.new-look .nav-group :is(button, a).active { background: #2c3354; box-shadow: inset 0 0 0 1px #39446f; }
+.new-look .nav-group :is(button, a).active::before { background: #8595ff; }
+.new-look .nav-group :is(button, a).active svg { color: #a8b5ff; }
 
 .new-look :is(
   .ui-panel, .ui-stat, .portfolio-card, .todo-status-summary > div, .todo-step,

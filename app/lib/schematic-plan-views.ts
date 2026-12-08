@@ -12,8 +12,9 @@ const right = (line: Segment) => Math.max(line.a[0], line.b[0]);
 
 /**
  * Locate individual plan views by the drawn caption rules under them. This handles a row of
- * side-by-side views, including one typical plan covering several levels. Leave ambiguous
- * layouts unread rather than estimating which of their linework belongs to a level.
+ * side-by-side views, including one typical plan covering several levels, and a column of views
+ * one above the other. Leave ambiguous layouts unread rather than estimating which of their
+ * linework belongs to a level.
  */
 export function separatedPlanViews(page: { width: number; height: number }, text: DrawingTextRun[], lines: Segment[]): PlanView[] {
   const horizontal = lines.filter(line => Math.abs(line.a[1] - line.b[1]) < .4 && right(line) - left(line) >= page.width * .12);
@@ -37,9 +38,20 @@ export function separatedPlanViews(page: { width: number; height: number }, text
   }).sort((a, b) => left(a.rule) - left(b.rule));
 
   if (!captions.length || captions.length > 6) return [];
+  if (new Set(captions.flatMap(caption => caption.levels)).size !== captions.reduce((sum, view) => sum + view.levels.length, 0)) return [];
+  // Views stacked one above the other, each caption under its own plan (Whittier's A-100: Level 01 over Level U1, Marcel 7 Dec).
+  const stacked = [...captions].sort((a, b) => a.rule.a[1] - b.rule.a[1]);
+  if (stacked.length > 1 && stacked.every((caption, i) => i === 0 || (left(caption.rule) < right(stacked[i - 1].rule) && right(caption.rule) > left(stacked[i - 1].rule) &&
+    caption.rule.a[1] - stacked[i - 1].rule.a[1] > .2 * page.height))) {
+    return stacked.map(({ title, levels, rule, height, scale }, i) => {
+      const previous = stacked[i - 1];
+      const startY = previous ? Math.min(page.height, previous.rule.a[1] + 2.5 * previous.height) : 0;
+      const endY = Math.min(page.height, rule.a[1] + 2.5 * height);
+      return { title, levels, scale, box: [0, startY / page.height, 1, (endY - startY) / page.height] };
+    });
+  }
   if (captions.some((caption, i) => i > 0 && (left(caption.rule) <= right(captions[i - 1].rule) ||
     Math.abs(caption.rule.a[1] - captions[i - 1].rule.a[1]) > .07 * page.height))) return [];
-  if (new Set(captions.flatMap(caption => caption.levels)).size !== captions.reduce((sum, view) => sum + view.levels.length, 0)) return [];
 
   return captions.map(({ title, levels, rule, height, scale }, i) => {
     const previous = captions[i - 1], next = captions[i + 1];

@@ -188,14 +188,20 @@ export function levelOfTitle(title: string): number | null {
   const t = title.toUpperCase();
   const basement = /^(?:BASEMENT\s+|LEVEL\s+)?B([1-9]\d?)(?:\s|$)/.exec(t);
   if (basement) return -Number(basement[1]);
+  // A lower level printed "LEVEL U1" or named "LOWER LEVEL" (Whittier, Marcel 7 Dec: "the U1 basement") is basement B1.
+  const lower = /\bLEVEL\s*U([1-9])\b/.exec(t) ?? /\bLOWER\s+LEVEL\b/.exec(t);
+  if (lower) return -Number(lower[1] ?? 1);
   const n = t.match(/\bLEVEL\s*0?(\d{1,2})\b/)?.[1] ?? t.match(/\b(\d{1,2})(?:ST|ND|RD|TH)\s+FLOOR\b/)?.[1];
   if (n !== undefined) return Number(n);
   const word = Object.keys(ORDINALS).find(w => new RegExp(`\\b${w}\\s+(FLOOR|LEVEL)\\b`).test(t));
   return word === undefined ? null : ORDINALS[word];
 }
 
-/** Multiple area sheets form a single floor. An overview is only used when no detail plan is listed. */
-export function levelPlanSheets<T extends Pick<RegisterRow, "sheet" | "title" | "discipline"> & { viewLevel?: number; typicalView?: boolean }>(register: T[]): { level: number; row: T; areas?: T[] }[] {
+/**
+ * Multiple area sheets form a single floor. An overview is only used when no detail plan is listed; with area sheets it is
+ * kept as `overall`, for a level whose areas can't all be joined (Whittier's A-110B prints no matchline).
+ */
+export function levelPlanSheets<T extends Pick<RegisterRow, "sheet" | "title" | "discipline"> & { viewLevel?: number; typicalView?: boolean }>(register: T[]): { level: number; row: T; areas?: T[]; overall?: T }[] {
   const byLevel = new Map<number, T[]>();
   for (const row of register) {
     const title = row.title.toUpperCase();
@@ -218,7 +224,8 @@ export function levelPlanSheets<T extends Pick<RegisterRow, "sheet" | "title" | 
     const detail = rows.find(row => !row.typicalView && !floorPlanArea(row.title) && !/\bOVERALL\b/i.test(row.title));
     if (detail) return { level, row: detail };
     const [row, ...areas] = [...parts.values()];
-    return areas.length ? { level, row, areas } : { level, row: row ?? rows.find(row => !row.typicalView) ?? rows[0] };
+    const overall = rows.find(row => !row.typicalView && !floorPlanArea(row.title) && /\bOVERALL\b/i.test(row.title));
+    return areas.length ? { level, row, areas, ...(overall ? { overall } : {}) } : { level, row: row ?? rows.find(row => !row.typicalView) ?? rows[0] };
   });
 }
 
