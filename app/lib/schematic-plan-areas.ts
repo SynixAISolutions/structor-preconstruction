@@ -2,7 +2,11 @@ import { alignPlanDrawings, type PlanRegistration } from "./schematic-plan-align
 import { footprintValid, openOutline, polygonArea, type LevelFlights, type Point, type SchematicLevel } from "./schematic-model";
 import type { PlanGrid } from "./schematic-stack-grid";
 
-export type ReadFloorPlan = { level: SchematicLevel; flights: LevelFlights; registration: PlanRegistration | null; area: string | null; grid: PlanGrid };
+/**
+ * `whole`: an overall plan of the level, standing in for an area sheet that couldn't be joined (Whittier's A-110B prints
+ * no matchline): joined at the matchline to an area already placed, it keeps the other side.
+ */
+export type ReadFloorPlan = { level: SchematicLevel; flights: LevelFlights; registration: PlanRegistration | null; area: string | null; grid: PlanGrid; whole?: boolean };
 type Limit = { axis: 0 | 1; at: number; keep: -1 | 1 };
 type Placed = { plan: ReadFloorPlan; offset: Point; limits: Limit[] };
 type Segment = { a: Point; b: Point };
@@ -47,7 +51,8 @@ function placeArea(anchor: Placed, plan: ReadFloorPlan): Placed | null {
   const { axis, at } = join.anchor;
   if (anchor.limits.some(limit => limit.axis === axis && Math.abs(limit.at - at) <= .15)) return null;
   const incomingAt = at - join.offset[axis];
-  const anchorSide = areaSide(anchor.plan, axis, at), incomingSide = areaSide(plan, axis, incomingAt);
+  const anchorSide = areaSide(anchor.plan, axis, at);
+  const incomingSide = plan.whole ? anchorSide && (-anchorSide as Limit["keep"]) : areaSide(plan, axis, incomingAt);
   if (!anchorSide || !incomingSide || anchorSide === incomingSide) return null;
   const limits = [...anchor.limits, { axis, at, keep: anchorSide }];
   const incoming: Limit = { axis, at: incomingAt, keep: incomingSide };

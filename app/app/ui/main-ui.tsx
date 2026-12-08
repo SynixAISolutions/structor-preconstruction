@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowDown, ArrowRight, ArrowUp, CalendarDays, ChevronDown, Flag, Inbox, ListChecks, PanelLeftClose, PanelLeftOpen, Plus, Search, Sparkles, Trash2, Users, Wallet } from "lucide-react";
 import { SCREEN_GROUPS, SETTINGS_SCREEN, inMenu, menuScreen, offeredScreen, screenOffered, type Screen, type ScreenDef } from "../../lib/screens";
+import { ScreenLink } from "./screen-link";
 import { PROJECT_TABS, filterProjects, type Project } from "../../lib/projects";
 import { projectOverview } from "../../lib/project-overview";
 import { useSubmissions } from "../../lib/use-submissions";
@@ -60,9 +61,9 @@ export function GroupNav({ variant, ...props }: NavProps & { variant: "rail" | "
 
 function WorkspaceRail({ screen, navigate, icon: Icon, sample = false, railFolded = false, onRailFold }: NavProps) {
   const tools = SCREEN_GROUPS.filter(g => g.scope === "global").flatMap(g => g.items).filter(t => screenOffered(t, sample));
-  const item = (id: Screen, label: string, icon: string) => <button key={id} className={`mu-rail-item${id === screen ? " is-active" : ""}`}
-    aria-label={railFolded ? label : undefined} data-tip={railFolded ? label : undefined} aria-current={id === screen ? "page" : undefined} onClick={() => navigate(id)}>
-    <span className="mu-rail-icon"><Icon id={id} name={icon} size={18}/></span><span className="mu-rail-label">{label}</span></button>;
+  const item = (id: Screen, label: string, icon: string) => <ScreenLink key={id} screen={id} className={`mu-rail-item${id === screen ? " is-active" : ""}`}
+    aria-label={railFolded ? label : undefined} data-tip={railFolded ? label : undefined} aria-current={id === screen ? "page" : undefined} onOpen={() => navigate(id)}>
+    <span className="mu-rail-icon"><Icon id={id} name={icon} size={18}/></span><span className="mu-rail-label">{label}</span></ScreenLink>;
   return <nav className={`mu-nav mu-nav-rail${railFolded ? " is-folded" : ""}`} aria-label="Workspace">
     {tools.map(t => item(t.id, t.label, RAIL_ICON[t.id] ?? t.icon))}
     <span className="mu-rail-sep" aria-hidden="true"/>
@@ -90,7 +91,7 @@ function ProjectPills({ screen, navigate, icon: Icon, projectName, sample = fals
   const current = (items: ScreenDef[]) => items.some(i => i.id === screen);
   const home = SCREEN_GROUPS.flatMap(g => g.items).find(i => i.id === "turnover");
   return <nav ref={root} className="mu-nav mu-nav-pills" aria-label="Project">
-    {home && screenOffered(home, sample) && <button className={`mu-pill${screen === "turnover" ? " is-on" : ""}`} aria-current={screen === "turnover" ? "page" : undefined} onClick={() => go("turnover")}><Icon name="Building2" size={15}/>Home</button>}
+    {home && screenOffered(home, sample) && <ScreenLink screen="turnover" className={`mu-pill${screen === "turnover" ? " is-on" : ""}`} aria-current={screen === "turnover" ? "page" : undefined} onOpen={() => go("turnover")}><Icon name="Building2" size={15}/>Home</ScreenLink>}
     {groups.map(g => {
       const isOpen = open === g.label, project = g.scope === "project";
       return <div className="mu-nav-item" key={g.label}>
@@ -102,7 +103,7 @@ function ProjectPills({ screen, navigate, icon: Icon, projectName, sample = fals
           <h4>{g.label}{project && projectName ? ` · ${projectName.toUpperCase()}` : ""}</h4>
           {g.items.filter(inMenu).map((item, i, shown) => <div key={item.id}>
             {item.section && item.section !== shown[i - 1]?.section && <h5>{item.section}</h5>}
-            <button role="menuitem" className={item.id === menuScreen(screen) ? "is-current" : ""} onClick={() => go(item.id)}><Icon id={item.id} name={item.icon} size={15}/>{item.label}</button>
+            <ScreenLink role="menuitem" screen={item.id} className={item.id === menuScreen(screen) ? "is-current" : ""} onOpen={() => go(item.id)}><Icon id={item.id} name={item.icon} size={15}/>{item.label}</ScreenLink>
           </div>)}
         </div>}
       </div>;

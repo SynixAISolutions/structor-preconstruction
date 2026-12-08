@@ -4,6 +4,7 @@ import { Fragment, type ComponentType } from "react";
 import { ArrowLeft } from "lucide-react";
 import { SidebarGroup } from "./sidebar-controls";
 import { ARCHITECT_VIEW, PORTAL_PREVIEW_SCREEN, SCREEN_GROUPS, inMenu, menuScreen, screenOffered, type Screen, type ScreenDef } from "../../lib/screens";
+import { ScreenLink } from "./screen-link";
 
 export function SidebarNavigation({ screen, projectOpen, sample = false, navigate, icon: Icon }: {
   screen: Screen;
@@ -16,9 +17,9 @@ export function SidebarNavigation({ screen, projectOpen, sample = false, navigat
   // A screen shown as a tab of another page (Contract comparison in Contracts) marks that page's entry.
   const current = menuScreen(screen);
   function entry(item: ScreenDef) {
-    return <button key={item.id} className={current === item.id ? "active" : ""} onClick={() => navigate(item.id)} aria-current={current === item.id ? "page" : undefined}>
+    return <ScreenLink key={item.id} screen={item.id} className={current === item.id ? "active" : ""} onOpen={() => navigate(item.id)} aria-current={current === item.id ? "page" : undefined}>
       <Icon id={item.id} name={item.icon} size={17}/><span>{item.label}</span>{item.count && <small>{item.count}</small>}
-    </button>;
+    </ScreenLink>;
   }
   if (screen === "architect") return <nav aria-label="Main navigation"><button className="nav-back" onClick={()=>navigate("specs")}><ArrowLeft size={16}/>Return to contractor view</button><SidebarGroup label="ARCHITECT VIEW">{entry(ARCHITECT_VIEW.items[0])}</SidebarGroup></nav>;
   return <nav aria-label="Main navigation">

@@ -9,7 +9,9 @@ const render = (screen: Screen, projectOpen: boolean, sample = false) => renderT
 
 test("workspace navigation shows only the global tools, without Ratings until it is built", () => {
   const html = render("projects", false);
-  assert.equal((html.match(/<button/g) ?? []).length, 6);
+  // Each a link to its screen, so it can be opened in a new tab (Marcel, 7 Dec).
+  assert.equal((html.match(/<a href="#/g) ?? []).length, 6);
+  assert.ok(html.includes('href="#projects"'));
   for (const label of ["All projects", "Subcontractor directory", "Subcontractor aggregate limits", "Estimator workload", "Unit cost database", "AI memory"]) assert.ok(html.includes(label));
   assert.ok(!html.includes("Subcontractor ratings"), "Hidden until the rating rules are agreed (25 Nov)");
   assert.ok(!html.includes("PRECONSTRUCTION"));

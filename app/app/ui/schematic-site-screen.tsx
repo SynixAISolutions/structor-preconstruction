@@ -34,7 +34,7 @@ export function SiteRenderStudio({ project, navigate, site }: { project: Project
     {buildSiteModel ? <SchematicSiteRender site={site[0]} projectAddress={project.location} buildModel={buildSiteModel} onSiteAddress={() => {
       sitePanel.current?.scrollIntoView({ block: "start" });
       sitePanel.current?.focus({ preventScroll: true });
-    }}/> : <Panel><Empty title="No model from the drawings yet" description="Site render places the model the app builds from the floor plans. Build it on Interior finishes first." action={<Button variant="primary" onClick={() => navigate("model")}>Open Interior finishes</Button>}/></Panel>}
+    }}/> : <Panel><Empty title="No model from the drawings yet" description="Site render places the model the app builds from the floor plans. Build it on Interior finishes and choose Use this schematic model to save it: a preview that isn't saved isn't shown here." action={<Button variant="primary" onClick={() => navigate("model")}>Open Interior finishes</Button>}/></Panel>}
     <div ref={sitePanel} className="sm-site-panel" tabIndex={-1}><SiteContext project={project} draft={site}/></div>
   </div>;
 }

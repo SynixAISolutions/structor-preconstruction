@@ -171,6 +171,15 @@ const unresolved = assembleFloorPlans([A, { ...D, registration: null }]);
 assert.deepEqual(unresolved.level.walls, A.level.walls, "Unproven positioning leaves the primary plan untouched");
 assert.equal(unresolved.level.unplacedPlans[0].sheet, "A-111B");
 assert.match(unresolved.warnings[0], /needs plan alignment/);
+// Marcel, 7 Dec: Whittier's A-110B prints no matchline. The level's overall plan, which draws both areas, stands in for it:
+// joined at the matchline of the area sheet already placed, it keeps only the other side.
+const overallPlan = makeArea("", right, [[-21, 4], [32, 4], [32, 48], [-21, 48]], [{ a: [-15, 29], b: [28, 29], thickness: .5 }]);
+assert.equal(assembleFloorPlans([A, { ...overallPlan, area: null }]).level.unplacedPlans?.length, 1, "An overall plan straddles the matchline: as an area sheet it can't be placed");
+const withOverall = assembleFloorPlans([A, { ...overallPlan, area: null, whole: true }]);
+assert.equal(withOverall.level.unplacedPlans, undefined, "As the whole level, it is joined");
+assert.ok(Math.abs(M.levelFootprints(withOverall.level).reduce((n, ring) => n + M.polygonArea(ring), 0) - 52 * 44) < .001,
+  "The area sheet keeps its side, the overall plan gives the rest");
+assert.ok(withOverall.level.walls.filter(w => w.planArea === 1).every(w => Math.min(w.a[0], w.b[0]) >= 25 - 1e-6), "The overall plan's walls on the area sheet's side are left out");
 
 assert.equal(M.heightSheet(reg).sheet, "A5.1", "Building sections before exterior elevations");
 assert.equal(M.heightSheet(reg.filter(r => r.sheet !== "A5.1")).sheet, "A4.1");
@@ -241,10 +250,15 @@ const nativeDatums = printedSectionDatums(datumText);
 assert.deepEqual(nativeDatums.map(row => row.name), ["LEVEL 01", "LEVEL 01 - NEW ADDITION", "LEVEL 02", "LEVEL 03"]);
 const provenance = (quote, sheet = "A-301") => ({ documentId: "drawing-set", page: 5, sheet, quote });
 const resolved = resolveSectionDatums(nativeDatums.map(({ quote, ...datum }) => ({ ...datum, source: provenance(quote) })));
-assert.equal(resolved.markers.length, 2);
-assert.match(resolved.warnings[0], /Level 01 has different printed elevations/);
+// Marcel, 7 Dec: the level printed by its plain name is the level; the new addition's lower floor is reported, not modeled.
+assert.equal(resolved.markers.length, 3);
+assert.deepEqual(resolved.markers.map(m => [m.name, m.elevation]), [["LEVEL 01", 249 + 5.375 / 12], ["LEVEL 02", 262 + 5.375 / 12], ["LEVEL 03", 276.56]]);
+assert.match(resolved.warnings[0], /^Level 01 is at 249'-5 3\/8", as printed for the level; LEVEL 01 - NEW ADDITION at 248'-5 3\/8" differs/);
+const onlyParts = resolveSectionDatums([{ name: "LEVEL 01 - EXISTING", elevation: 100, source: provenance("100'") }, { name: "LEVEL 01 - NEW ADDITION", elevation: 99, source: provenance("99'") }]);
+assert.deepEqual([onlyParts.markers.length, /different printed elevations/.test(onlyParts.warnings[0])], [0, true], "Only parts, no plain level: still unresolved");
+assert.equal(sectionDatumLevel("NEW LOWER LEVEL"), -1, "Whittier's new lower level is the level below Level 01");
 const withSources = M.levelHeights([1, 2, 3], resolved.markers);
-assert.equal(withSources.vertical.get(1).basis, "estimated");
+assert.equal(withSources.vertical.get(1).basis, "printed");
 assert.equal(withSources.vertical.get(2).basis, "printed");
 assert.equal(withSources.vertical.get(2).datum.quote, `262'-5 3/8"`);
 const missingMiddle = M.levelHeights([1, 2, 3], [{ name: "Level 01", elevation: 100 }, { name: "Level 03", elevation: 130 }]);
@@ -574,6 +588,38 @@ for (const text of ["REFLECTED CEILING PLAN- LEVEL 01\nFINISH PLAN- LEVEL 01", "
 {
   const rows = ["LEVEL B1 AREA PLAN", "AREA PLAN - LEVEL 01", "AREA PLAN - LEVEL 02", "FLOOR PLAN-OVERALL- LEVEL 02", "AREA PLAN - LEVEL 03"].map((title, i) => ({ sheet: `A-11${i}`, title, discipline: "Architectural" }));
   assert.deepEqual(M.levelPlanSheets(rows).map(p => [p.level, p.row.title]), [[-1, "LEVEL B1 AREA PLAN"], [1, "AREA PLAN - LEVEL 01"], [2, "AREA PLAN - LEVEL 02"], [3, "AREA PLAN - LEVEL 03"]], "Each captioned level is a floor, the area plan before the overall one");
+}
+
+// Marcel, 7 Dec: Whittier's model was part of the building. Its titles as read now, and its overall sheets' view captions.
+{
+  assert.equal(M.levelOfTitle("AREA PLAN- LEVEL U1 - AREA A"), -1, "Level U1 is the lower level, below Level 01");
+  assert.equal(M.levelOfTitle("NEW LOWER LEVEL"), -1);
+  assert.deepEqual(printedPlanLevels("OVERALL PLANS - LOWER LEVEL AND LEVEL 01"), [-1, 1], "A sheet title naming two levels");
+  assert.deepEqual(printedPlanLevels("OVERALL PLANS - LEVEL 02 AND LEVEL 03"), [2, 3]);
+  assert.deepEqual(printedPlanLevels("FLOOR PLAN-OVERALL- LEVEL U1"), [-1], "A view caption naming its level after the plan");
+  assert.deepEqual(printedPlanLevels("FLOOR PLAN - LEVEL 01 - AREA A"), [], "An area plan is no multi-level view");
+  assert.deepEqual(printedPlanLevels("OVERALL REFLECTED CEILING PLANS - LOWER LEVEL AND LEVEL 01"), []);
+  assert.equal(printedPlanCaption("AREA PLAN - LEVEL 01\n- AREA A\nA1 FLOOR PLAN - LEVEL 01 - AREA A\nKEY PLAN:"), "FLOOR PLAN - LEVEL 01 - AREA A", "The view's caption names its area; the broken title block line doesn't");
+  const whittier = [
+    ["A-100", "FLOOR PLAN-OVERALL- LEVEL 01", 1], ["A-100", "FLOOR PLAN-OVERALL- LEVEL U1", -1],
+    ["A-101", "FLOOR PLAN-OVERALL- LEVEL 03", 3], ["A-101", "FLOOR PLAN-OVERALL- LEVEL 02", 2],
+    ["A-110A", "AREA PLAN- LEVEL U1 - AREA A"], ["A-110B", "AREA PLAN - LEVEL U1 - AREA B"],
+    ["A-111A", "AREA PLAN - LEVEL 01 - AREA A"], ["A-111B", "AREA PLAN - LEVEL 01 - AREA B"],
+    ["A-112A", "AREA PLAN - LEVEL 02 - AREA A"], ["A-112B", "AREA PLAN - LEVEL 02 - AREA B"],
+    ["A-113A", "AREA PLAN - LEVEL 03 - AREA A"], ["A-113B", "AREA PLAN - LEVEL 03 - AREA B"],
+    ["A-114A", "AREA PLAN - ROOF PLAN - AREA A"], ["AC-111A", "REFLECTED CEILING PLAN- LEVEL 01- AREA A"],
+    ["AG101", "FINISH PLAN- LEVEL 01"], ["AF-111A", "FURNITURE PLAN- LEVEL 01- AREA A"],
+  ].map(([sheet, title, viewLevel]) => ({ sheet, title, discipline: "Architectural", ...(viewLevel === undefined ? {} : { viewLevel }) }));
+  assert.deepEqual(M.levelPlanSheets(whittier).map(({ level, row, areas, overall }) => [level, row.sheet, ...(areas ?? []).map(a => a.sheet), overall?.sheet]),
+    [[-1, "A-110A", "A-110B", "A-100"], [1, "A-111A", "A-111B", "A-100"], [2, "A-112A", "A-112B", "A-101"], [3, "A-113A", "A-113B", "A-101"]],
+    "Every level from the lower level to Level 03, each from its two area sheets, its overall view kept for an area that won't join");
+  // A-100 draws Level 01 above Level U1, each over its caption and rule.
+  const sheet = { width: 3024, height: 2160 };
+  const caption = (text, y) => ({ text, a: [361, y], b: [361 + text.length * 9.5, y], height: 18.9 });
+  const stack = separatedPlanViews(sheet, [caption("FLOOR PLAN-OVERALL- LEVEL 01", 1019), caption("FLOOR PLAN-OVERALL- LEVEL U1", 2052), caption('1/16" = 1\'-0"', 1040), caption('1/16" = 1\'-0"', 2073)],
+    [line([355, 1023], [1100, 1023]), line([355, 2056], [1100, 2056])]);
+  assert.deepEqual(stack.map(view => [view.levels, view.scale]), [[[1], 16], [[-1], 16]], "Views one above the other are read, top first");
+  assert.ok(Math.abs(stack[0].box[3] - stack[1].box[1]) < 1e-9 && stack[0].box[0] === 0 && stack[0].box[2] === 1, "Each takes the full width, down to its caption");
 }
 
 // Danial, 7 Dec: a crossing outline no longer stops the save (Site render needs the saved model); a collapsed one still does.
