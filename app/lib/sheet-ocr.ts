@@ -12,7 +12,7 @@
 // OCR engine and its English model are downloaded once, from jsDelivr.
 
 import type { StoredDocument } from "./project-files";
-import { askPageServer, drawingOnServer, drawnHere, openStoredPdf, pagesOnServer, renderStoredRow, slowOnServer, type RowPart } from "./project-files-client";
+import { askPageServer, drawingOnServer, openStoredPdf, pagesOnServer, renderStoredRow, type RowPart } from "./project-files-client";
 import { findOnSheet, MAX_TAG_MARKS, ocrStrips, ocrTiles, sheetWords, type Box, type OcrTile, type TextBox } from "./text-anchor";
 import { workerPool } from "./worker-pool";
 import { memoryTier, type MemoryTier } from "./device-memory";
@@ -51,11 +51,10 @@ const workers = workerPool<Worker>(async () => {
 
 /**
  * Sheets read by OCR on the server at once (6 Dec; lib/server-pages ocrRow), each a strip of up to SERVER_OCR_PARTS tiles a
- * request (about 16 s on a local PC for six tiles of Whittier's CIV0707). Tiles bigger than the server draws are read here.
+ * request (about 16 s on a local PC for six tiles of Whittier's CIV0707). Tiles are about 2,500 px, within what the server draws.
  */
 export const SERVER_OCR_AT_ONCE = 3;
 const SERVER_OCR_PARTS = 8;
-const SERVER_OCR_MAX_PX = 3000;
 let serverOcrOpen = 0;
 const serverOcrWaiting: (() => void)[] = [];
 async function serverStrips(read: () => Promise<void>): Promise<void> {
@@ -119,12 +118,9 @@ async function readTiles(doc: StoredDocument, page: number, enough: (words: Text
   let readHere = 0;
   const run = read.queue.then(async () => {
     if (enough(sheetWords(read.tiles))) return;
-    if (drawingOnServer() && read.size <= SERVER_OCR_MAX_PX && !slowOnServer(doc, page)) {
-      // A sheet the server is too slow to draw is read by OCR here, from the tile it got to.
-      try { await serverStrips(() => readOnServer()); return; }
-      catch (error) { if (!drawnHere(error)) throw error; }
-      if (enough(sheetWords(read.tiles)) || read.tiles.length >= read.boxes.length) return;
-    }
+    // On the server only (8 Dec, Danial: the AI does nothing on the estimator's computer): a sheet the server can't read
+    // fails here and is read again on a later run, never by OCR workers in this tab.
+    if (drawingOnServer()) { await serverStrips(() => readOnServer()); return; }
     const { slot, worker } = workers.claim();
     try {
       const ocr = await worker;

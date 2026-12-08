@@ -82,6 +82,17 @@ const pixels = async dataUrl => {
   let calls = 0;
   const broken = { key: "broken", size: bigBytes.length, read: async (b, e) => { if (calls++) throw new Error("The stored file could not be read (403)."); return bigBytes.slice(b, e); } };
   await assert.rejects(Promise.race([S.renderRegion(broken, 1, [0, 0, 1, 1], { size: 200 }), new Promise((_, reject) => setTimeout(() => reject(new Error("still waiting")), 10_000))]), /could not be read \(403\)/);
+
+  // A job that never settles (its bytes never come) fails as too slow once its time is up, and the page asked after it is
+  // drawn (8 Dec on Vercel: requests waited 290 s behind one that never finished).
+  const limit = S.jobLimits.ms;
+  S.jobLimits.ms = 300;
+  const stuck = { key: "stuck", size: bigBytes.length, read: () => new Promise(() => {}) };
+  const hanging = S.renderRegion(stuck, 1, [0, 0, 1, 1], { size: 200 });
+  const next = S.renderRegion(source, 1, [0, 0, 1, 1], { size: 200 });
+  await assert.rejects(hanging, error => error instanceof S.SlowPage && /took over 0.3 s/.test(error.message));
+  assert.match((await Promise.race([next, new Promise((_, reject) => setTimeout(() => reject(new Error("still behind the stuck page")), 10_000))])).image, /^data:image\/jpeg;base64,/, "The next page isn't held behind it");
+  S.jobLimits.ms = limit;
 }
 
 if (process.env.STRUCTOR_CHECK_OCR === "1") {
@@ -128,26 +139,27 @@ await S.closeServerPages();
   const slow = async (_url, init) => { most = Math.max(most, ++open); await new Promise(r => setTimeout(r, 5)); open--; return Response.json(JSON.parse(init.body)); };
   const answers = await Promise.all(Array.from({ length: 11 }, (_, i) => C.askPageServer(doc, i + 1, "words", {}, [], slow)));
   assert.equal(most, C.PAGE_CALLS_AT_ONCE, "Never more page requests at once than the limit");
-  // A page the server was too slow to draw (422, drawHere): not asked again, and drawn in this browser from then on.
+  // A page the server gave up on as too slow (422): asked once more on the server, then it fails; never drawn here.
   let slowAsked = 0;
   const tooSlow = async () => { slowAsked++; return Response.json({ error: "Page 7 was too slow to draw on the server.", drawHere: true }, { status: 422 }); };
   const failed = await C.askPageServer(doc, 7, "render", {}, [0, 0, 0], tooSlow).catch(error => error);
-  assert.ok(C.drawnHere(failed) && slowAsked === 1, "A slow page fails at once, marked for the browser");
-  assert.ok(C.slowOnServer(doc, 7) && !C.slowOnServer(doc, 8), "Only that page is drawn here from now on");
+  assert.ok(failed instanceof Error && /too slow/.test(failed.message) && slowAsked === 2, "A slow page is asked once more, then fails");
+  let slowOnce = 0;
+  assert.deepEqual(await C.askPageServer(doc, 7, "render", {}, [0, 0, 0], async () => (++slowOnce === 1 ? Response.json({ error: "too slow", drawHere: true }, { status: 422 }) : Response.json({ image: "x" }))), { image: "x" }, "Another instance may draw it");
 
-  // A drawing that never comes back (6 Dec, live: A-506 hung on Vercel past the server's own limit): the browser stops
-  // waiting, draws that page, and draws every page itself for a while, still asking the server for word boxes.
+  // A drawing that never comes back (6 and 8 Dec, live: requests hung on Vercel until the function's 290 s): the browser
+  // stops waiting and asks the server again. Nothing is drawn in this tab, and later drawings still go to the server
+  // (8 Dec: the 6 Dec rule, draw everything here for ten minutes, ran Marcel's tab out of memory).
   C.pageServerLimits.drawMs = 50;
   let hung = 0;
   const never = async (_url, init) => { hung++; return new Promise((_, reject) => init.signal?.addEventListener("abort", () => reject(init.signal.reason))); };
   const stalled = await C.askPageServer(doc, 9, "render", {}, [0, 0, 0], never).catch(error => error);
-  assert.ok(C.drawnHere(stalled) && hung === 1 && C.slowOnServer(doc, 9), "No answer in time: drawn here, not asked again");
-  assert.equal(C.drawingOnServer(), false, "Drawing paused on the server after a page that didn't come back");
-  const paused = await C.askPageServer(doc, 10, "ocr", {}, [0, 0, 0], never).catch(error => error);
-  assert.ok(C.drawnHere(paused) && hung === 1, "While paused, a drawing isn't sent at all");
+  assert.ok(stalled instanceof Error && /took over/.test(stalled.message) && hung === 4, "No answer in time: asked again on the server after each wait, then it fails");
+  assert.equal(C.drawingOnServer(), true, "Drawing stays on the server after a page that didn't come back");
+  let late = 0;
+  const thenAnswers = async (_url, init) => (++late === 1 ? never(_url, init) : Response.json({ image: "y" }));
+  assert.deepEqual(await C.askPageServer(doc, 10, "ocr", {}, [0, 0, 0], thenAnswers), { image: "y" }, "A request that hung is answered when asked again");
   assert.deepEqual(await C.askPageServer(doc, 10, "size", {}, [], async () => Response.json({ width: 1, height: 1 })), { width: 1, height: 1 }, "Word boxes and sizes still come from the server");
-  C.resumeServerDrawing();
-  assert.equal(C.drawingOnServer(), true);
   assert.deepEqual(answers.map(a => [a.page, a.op, a.projectId, a.docId]), Array.from({ length: 11 }, (_, i) => [i + 1, "words", "p1", "d1"]), "Every request answered, each with its own page");
 }
 
