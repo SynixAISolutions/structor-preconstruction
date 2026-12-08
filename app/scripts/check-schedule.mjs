@@ -245,4 +245,32 @@ const begun = { ...bars, activities: bars.activities.map(a => a.name === "Earthw
 assert.deepEqual(S.pendingProjectMilestones(begun, longerPlan), { add: 0, update: 0 }, "Started work keeps its dates");
 assert.equal(S.addProjectMilestones(begun, longerPlan, "Victor", at), begun);
 
+// ── Dragging a bar on the timeline (Danial, 8 Dec: "make these draggable"), on the 6-day week ──
+{
+  S.setWorkweek(6);
+  let s = S.addActivity(S.EMPTY_SCHEDULE, { name: "Excavation", start: "2026-10-05", duration: 5 }, "Victor", at);
+  s = S.addActivity(s, { name: "Footings", start: "2026-10-05", duration: 3 }, "Victor", at);
+  const [ex, ft] = s.activities.map(a => a.id);
+  s = S.addDependency(s, ft, { activityId: ex, type: "FS", lag: 0 }, "Victor", at);
+  assert.deepEqual(dates(s), { A1010: ["2026-10-05", "2026-10-09"], A1020: ["2026-10-10", "2026-10-13"] }, "Footings follow Excavation: Saturday the 10th");
+  const patch = (id, mode, days) => S.dragPatch(s, id, mode, days);
+  assert.deepEqual(patch(ex, "move", 7), { start: "2026-10-12", duration: 5, held: null }, "A week later, same working days");
+  assert.equal(patch(ex, "move", 6).start, "2026-10-12", "Dropped on a Sunday: the Monday after, dragging later");
+  assert.equal(patch(ex, "move", -1).start, "2026-10-03", "Dropped on a Sunday: the Saturday before, dragging earlier");
+  assert.deepEqual(patch(ft, "move", -3), { start: "2026-10-10", duration: 3, held: { start: "2026-10-10", after: "A1010 (FS)" } }, "Not before its link allows: it stops there, and says why");
+  assert.deepEqual(patch(ex, "finish", 2), { start: "2026-10-05", duration: 7, held: null }, "The end dragged to Sunday: on to Monday, 7 working days");
+  assert.equal(patch(ex, "finish", -1).duration, 4, "The end a day earlier: 4 working days");
+  assert.equal(patch(ex, "finish", -20).duration, 1, "Never shorter than one working day");
+  const begun = S.setProgress(s, ft, 40, "Victor", at);
+  assert.equal(S.dragPatch(begun, ft, "move", -3).held, null, "Started work can be put where it happened");
+  const moved = S.editActivity(s, ex, { start: patch(ex, "move", 7).start }, "Victor", at);
+  assert.deepEqual(dates(moved), { A1010: ["2026-10-12", "2026-10-16"], A1020: ["2026-10-17", "2026-10-20"] }, "Saved: the linked work after it is pushed too");
+  assert.equal(moved.log.at(-1).shifted.length, 1);
+  const longer = S.editActivity(s, ex, { duration: patch(ex, "finish", 2).duration }, "Victor", at);
+  assert.deepEqual(dates(longer).A1020, ["2026-10-13", "2026-10-15"], "A longer activity pushes what follows it");
+  let m = S.addActivity(S.EMPTY_SCHEDULE, { name: "GMP approved", start: "2026-10-05", duration: 0 }, "Victor", at);
+  assert.deepEqual(S.dragPatch(m, m.activities[0].id, "finish", 3), { start: "2026-10-08", duration: 0, held: null }, "A milestone has no end to drag: it moves");
+  assert.deepEqual(S.earliestAllowed(s, ex), null, "No links: nothing holds it");
+  S.setWorkweek(5);
+}
 console.log(`Schedule checked: ${base.activities.length} sample activities; working days, FS/SS/FF/SF and lags, push-only date shift, critical path and float, progress, look-ahead, phases, MS Project XML in and out, CSV.`);

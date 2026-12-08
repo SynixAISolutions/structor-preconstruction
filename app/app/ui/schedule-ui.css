@@ -2,3 +2,5 @@
 .sched-import-confirm p{font-size:12px;line-height:1.6;color:#52665b}.sched-import-confirm>div{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:18px}
 
 .sched-source{display:flex!important;align-items:center;gap:6px;color:#64839a!important;margin-top:6px}.sched-field-note{display:block;color:#7a8a82;font-size:11px;line-height:1.5;margin-top:4px}
+/* Dragging a bar (Danial, 8 Dec): the bar moves its activity, its right end changes how long it takes. */
+.sched-bar.draggable{cursor:grab;touch-action:none}.sched-bar.dragging{cursor:grabbing;box-shadow:0 0 0 2px #e9703e;z-index:2}.sched-bar-end{position:absolute;top:0;right:0;width:9px;height:100%;cursor:ew-resize}.sched-bar-end::after{content:"";position:absolute;top:5px;bottom:5px;right:3px;width:2px;border-radius:1px;background:#ffffffb0;opacity:0;transition:opacity .15s}.sched-row:hover .sched-bar-end::after,.sched-bar.dragging .sched-bar-end::after{opacity:1}.sched-drag-tip{position:absolute;top:1px;z-index:3;padding:1px 6px;border-radius:4px;background:#1f2a24;color:#fff;font-size:9px;line-height:14px;white-space:nowrap;pointer-events:none}

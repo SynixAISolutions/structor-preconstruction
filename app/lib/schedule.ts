@@ -231,6 +231,45 @@ export function editActivity(state: ScheduleState, id: string, patch: Partial<Ac
   return commit(state, state.activities.map(x => x.id === id ? next : x), `Changed ${next.code} ${next.name}`, by, at);
 }
 
+// ── Dragging on the timeline ────────────────────────────────────────────────
+
+/** The working day on `date` or, when it is a day off, the next one (or the one before, dragging back). */
+const workdayFrom = (date: string, back: boolean): string => isWorkday(date) ? date : addWorkdays(date, back ? -1 : 0);
+const plusDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
+
+/** The earliest start an activity's links allow it (with `duration`), and the link that sets it; null with no links. */
+export function earliestAllowed(state: ScheduleState, id: string, duration?: number): { start: string; after: string } | null {
+  const a = findActivity(state, id);
+  let best: { start: string; after: string } | null = null;
+  for (const link of a.predecessors) {
+    const pred = state.activities.find(x => x.id === link.activityId);
+    if (!pred) continue;
+    const start = earliestStart(pred, link, { duration: duration ?? a.duration });
+    if (!best || start > best.start) best = { start, after: `${pred.code} (${link.type}${link.lag ? (link.lag > 0 ? "+" : "") + link.lag : ""})` };
+  }
+  return best;
+}
+
+export type DragMode = "move" | "finish";
+/**
+ * Where a bar dragged on the timeline lands (Danial, 8 Dec: "make these draggable"). `move`: the bar moves `days` calendar
+ * days and keeps its working days; `finish`: its right end moves, so it takes more or fewer working days (at least one; a
+ * milestone only moves). A day off is passed over in the direction of the drag. An activity not started yet can't be moved
+ * before its links allow: it stops there, and `held` says where and why. The patch goes to editActivity, which pushes the
+ * linked work after it.
+ */
+export function dragPatch(state: ScheduleState, id: string, mode: DragMode, days: number): { start: string; duration: number; held: { start: string; after: string } | null } {
+  const a = findActivity(state, id);
+  const back = days < 0;
+  if (mode === "finish" && a.duration > 0) {
+    const finish = workdayFrom(plusDays(finishOf(a), days), back);
+    return { start: a.start, duration: Math.min(MAX_DURATION, Math.max(1, workdaysBetween(a.start, finish) + 1)), held: null };
+  }
+  const start = workdayFrom(plusDays(a.start, days), back);
+  const allowed = a.progress === 0 ? earliestAllowed(state, id) : null;
+  return allowed && allowed.start > start ? { start: allowed.start, duration: a.duration, held: allowed } : { start, duration: a.duration, held: null };
+}
+
 /** Records progress (0–100). */
 export function setProgress(state: ScheduleState, id: string, progress: number, by: string, at = now()): ScheduleState {
   needBy(by);
