@@ -645,8 +645,9 @@ export function DrawingFlipWorkspace({ projectName, notify, navigate }: ViewProp
     .map(pkg => ({ packageId: pkg.id, name: pkg.name, regions: (regionLegend.find(item => item.packageId === pkg.id)?.regions ?? 0) + (pageLines?.get(pkg.id)?.length ?? 0) }));
   const textMarks = [...shownLines]
     .map(([id, lines]) => ({ packageId: id, label: procurement.packages.find(pkg => pkg.id === id)?.name ?? id, color: colors.get(id) ?? "#697b8c", quotes: lines }))
-    // A code opened from Tags on sheets (app/ui/tag-search), marked wherever it is printed on its sheet.
-    .concat(tagMark?.pageId === page?.id && tagMark.codes.length ? [{ packageId: TAG_MARK, label: "Tag", color: "#e9703e", quotes: tagMark.codes }] : []);
+    // A code opened from Tags on sheets (app/ui/tag-search), marked wherever it is printed on its sheet. A project with no
+    // sheet in Drawing Flip yet has no page (9 Dec: no mark and no page compared equal, and the screen crashed on load).
+    .concat(tagMark && page && tagMark.pageId === page.id && tagMark.codes.length ? [{ packageId: TAG_MARK, label: "Tag", color: "#e9703e", quotes: tagMark.codes }] : []);
   const missing = unlocatedScopes(state, procurement);
   const correctionLog = corrections(state);
   const selectedPackage = selected ? procurement.packages.find(pkg => pkg.id === selected.packageId) : undefined;
