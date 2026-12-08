@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { createCanvas, type Canvas } from "@napi-rs/canvas";
 import { ocrWorkerLibraries } from "./ocr-worker-libraries";
 import { openServerPdf, type ReadRange } from "./server-pdfjs";
+import { painting } from "./paint-watchdog";
 import { pageTextBoxes, type OcrTile, type TextBox } from "./text-anchor";
 
 type Box = [number, number, number, number];
@@ -162,7 +163,9 @@ async function paint(page: Page, guard: Opened["guard"], width: number, height: 
   const canvas = createCanvas(Math.max(1, width), Math.max(1, height));
   // The print intent, as the browser drew (lib/pdf-paint).
   const task = page.render({ canvas: canvas as unknown as HTMLCanvasElement, canvasContext: canvas.getContext("2d") as unknown as CanvasRenderingContext2D, viewport, intent: "print" });
-  await limit(guard(task.promise), PAINT_MS, `painting its ${steps.fnArray.length} drawing steps (read in ${(read / 1000).toFixed(1)} s) took over ${PAINT_MS / 1000} s`, () => task.cancel());
+  painting(true);
+  try { await limit(guard(task.promise), PAINT_MS, `painting its ${steps.fnArray.length} drawing steps (read in ${(read / 1000).toFixed(1)} s) took over ${PAINT_MS / 1000} s`, () => task.cancel()); }
+  finally { painting(false); }
   console.log(`page ${page.pageNumber}: ${steps.fnArray.length} steps read in ${(read / 1000).toFixed(1)} s, painted at ${width}x${height} in ${((Date.now() - started - read) / 1000).toFixed(1)} s`);
   return canvas;
 }

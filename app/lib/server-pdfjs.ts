@@ -8,6 +8,7 @@ import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { createCanvas, DOMMatrix, ImageData, Path2D } from "@napi-rs/canvas";
 import { fetchRange } from "./range-fetch";
+import { watchCanvasCalls } from "./paint-watchdog";
 
 type PdfJs = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
 
@@ -21,6 +22,7 @@ export function serverPdfjs(): Promise<PdfJs> {
   loading ??= (async () => {
     const g = globalThis as Record<string, unknown>;
     g.DOMMatrix ??= DOMMatrix; g.Path2D ??= Path2D; g.ImageData ??= ImageData;
+    watchCanvasCalls();
     const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
     // @ts-expect-error pdf.js ships no types for its worker module
     g.pdfjsWorker ??= await import("pdfjs-dist/legacy/build/pdf.worker.mjs");
