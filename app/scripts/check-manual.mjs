@@ -128,7 +128,7 @@ for (const [former, id] of [["prequalification", "prequalification"], ["Subcontr
   assert(searchScreens("clash", true, false).some(s => s.id === "model-mep") && !searchScreens("clash", false, false).length, "Quick find follows the project");
   assert.equal(shownScreen("budget", false, false), "budget", "Every other screen is shown as it is");
   // MCN's beta test (Marcel, 6 Dec): only the pages they test, and links to the rest open Project information.
-  assert.deepEqual(offered(false, true), ["projects", "information", "documents", "rfp-requirements", "scopes", "drawing-flip", "checks", "model", "model-exterior", "model-site"], "The clean site offers the MCN test's pages only");
+  assert.deepEqual(offered(false, true), ["projects", "information", "documents", "rfp-requirements", "scopes", "drawing-flip", "checks", "model", "model-exterior", "model-site", "schedule"], "The clean site offers the MCN test's pages only, and the project schedule (Marcel, 7 Dec)");
   assert.deepEqual(offered(true, true).filter(id => id.startsWith("model")), ["model", "model-mep", "model-structural", "model-exterior", "model-site"], "Project 1 keeps its five 3D pages");
   for (const [id, shown] of [["turnover", "information"], ["budget", "information"], ["contracts", "information"], ["portal", "information"], ["architect", "information"], ["bidders", "projects"], ["ratings", "projects"], ["memory", "projects"], ["model-mep", "model"], ["scopes", "scopes"], ["settings", "settings"]])
     assert.equal(shownScreen(id, false, true), shown, `On the clean site ${id} opens ${shown}`);

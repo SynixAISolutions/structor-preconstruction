@@ -5,6 +5,8 @@ register("./ts-resolver.mjs", import.meta.url);
 globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {}, clear() {} };
 
 const S = await import("../lib/schedule.ts");
+// The rules below were written on a Monday–Friday week; the site's Monday–Saturday week is checked at the end.
+S.setWorkweek(5);
 const { procurementSchedule, addProcurementActivities, packagesWithoutBuyout } = await import("../lib/schedule-procurement.ts");
 const { deriveTodo } = await import("../lib/todo.ts");
 const { sampleSchedule } = await import("../lib/data/schedule.ts");

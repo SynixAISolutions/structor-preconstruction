@@ -181,6 +181,18 @@ assert.deepEqual(planned.milestones, [{ name: "Earthwork", start: "2027-03-10" }
 assert.match(parseProjectForm(form({ ...valid, start: "2027-03-01", milestoneName: ["Earthwork", "Site demolition"], milestoneStart: ["2027-02-20", "2027-02-25"] })).errors.milestones, /^Earthwork, Site demolition can't start before the construction start, Mar 1, 2027\.$/);
 assert.equal(parseProjectForm(form({ ...valid, milestoneName: ["Earthwork"], milestoneStart: ["2027-02-20"] })).errors.milestones, undefined, "Without a construction start there's nothing to be early for");
 assert.deepEqual(parseProjectForm(form({ ...valid }), { ...jel, milestones: [{ name: "Raze", start: "2026-05-01" }] }).project.milestones, [{ name: "Raze", start: "2026-05-01" }], "A form without milestone inputs keeps the saved ones");
+// Work days beside each start (Marcel, 7 Dec), counted Monday to Saturday; never past the expected completion.
+{
+  const { milestoneEnd } = await import("../lib/projects.ts");
+  const timed = parseProjectForm(form({ ...valid, start: "2027-01-04", finish: "2027-12-31", milestoneName: ["Earthwork", "Steel erection"], milestoneStart: ["2027-01-04", ""], milestoneDays: ["45", ""] }));
+  assert.equal(timed.errors.milestones, undefined);
+  assert.deepEqual(timed.project.milestones, [{ name: "Earthwork", start: "2027-01-04", days: 45 }, { name: "Steel erection", start: "" }]);
+  assert.equal(milestoneEnd(timed.project.milestones[0]), "2027-02-24", "45 work days, Sundays off");
+  assert.equal(milestoneEnd({ name: "x", start: "", days: 5 }), "", "No start: no end yet");
+  assert.match(parseProjectForm(form({ ...valid, start: "2027-01-04", finish: "2027-12-31", milestoneName: ["Earthwork"], milestoneStart: ["2027-01-04"], milestoneDays: ["4.5"] })).errors.milestones, /Give Earthwork a whole number of work days, from 1 to 2000/);
+  assert.match(parseProjectForm(form({ ...valid, start: "2027-01-04", finish: "2027-02-01", milestoneName: ["Earthwork"], milestoneStart: ["2027-01-04"], milestoneDays: ["45"] })).errors.milestones, /^Earthwork would end Feb 24, 2027, after the expected completion, Feb 1, 2027/);
+  assert.deepEqual(normalizeProject({ id: "d", name: "D", milestones: [{ name: "A", start: "2027-01-04", days: 10 }, { name: "B", start: "", days: -2 }, { name: "C", start: "", days: 2.5 }] }).milestones, [{ name: "A", start: "2027-01-04", days: 10 }, { name: "B", start: "" }, { name: "C", start: "" }], "Saved days kept when they are whole and positive");
+}
 // 9. An empty RFP file input keeps the RFP already recorded.
 const emptyFile = new File([], "");
 assert.equal(parseProjectForm(form({ ...valid, rfp: emptyFile }), { ...jel, rfpFileName: "RFP.pdf" }).project.rfpFileName, "RFP.pdf");

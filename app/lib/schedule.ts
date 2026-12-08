@@ -5,8 +5,9 @@
 // working-day durations, logic links between them, the date-shift rule, the critical path, and
 // Microsoft Project XML in and out (P6 imports and exports the same format), plus CSV out.
 //
-// CALENDAR: Monday–Friday working days, no holidays. Dates are yyyy-mm-dd. A duration counts
-// working days including the start day; 0 makes a milestone (finish = start).
+// CALENDAR: Monday–Saturday working days, Sundays off, no holidays (Marcel, 7 Dec: "make sure ... it's work days. So
+// six days a week, not seven. The Sundays they don't work"; it was Monday–Friday). Dates are yyyy-mm-dd. A duration
+// counts working days including the start day; 0 makes a milestone (finish = start).
 //
 // DATE-SHIFT RULE (push only): when an activity moves later or gets longer, every successor that
 // would now break its link moves later just enough to satisfy it, and so on down the chain.
@@ -85,18 +86,25 @@ const ISO = /^\d{4}-\d{2}-\d{2}$/;
 /** A real calendar date (Date.parse rolls 2026-02-30 over to March, so it must round-trip). */
 export const isDate = (d: unknown): d is string =>
   typeof d === "string" && ISO.test(d) && !Number.isNaN(Date.parse(d)) && new Date(Date.parse(d)).toISOString().slice(0, 10) === d;
-/** Working-day number; a Saturday or Sunday counts as the following Monday. */
+/**
+ * Working days in a week, from Monday: 6, Monday to Saturday. The rule checks (scripts/check-schedule) also run on a
+ * Monday–Friday week, which their sample dates were written for (setWorkweek).
+ */
+let workweek: 5 | 6 = 6;
+export const workdaysPerWeek = () => workweek;
+export function setWorkweek(days: 5 | 6) { workweek = days; }
+/** Working-day number; a day off (Sunday, and Saturday on a 5-day week) counts as the following Monday. */
 function index(date: string): number {
   const days = Math.round((Date.parse(`${date}T00:00:00Z`) - EPOCH) / DAY);
   const week = Math.floor(days / 7), weekday = days - week * 7;
-  return week * 5 + Math.min(weekday, 5);
+  return week * workweek + Math.min(weekday, workweek);
 }
 function dateOf(i: number): string {
-  const week = Math.floor(i / 5);
-  return new Date(EPOCH + (week * 7 + (i - week * 5)) * DAY).toISOString().slice(0, 10);
+  const week = Math.floor(i / workweek);
+  return new Date(EPOCH + (week * 7 + (i - week * workweek)) * DAY).toISOString().slice(0, 10);
 }
-export const isWorkday = (date: string): boolean => { const d = new Date(`${date}T00:00:00Z`).getUTCDay(); return d !== 0 && d !== 6; };
-/** The date `n` working days after (or before, if negative) `date`. A weekend date counts from the next Monday. */
+export const isWorkday = (date: string): boolean => { const d = new Date(`${date}T00:00:00Z`).getUTCDay(); return d !== 0 && (workweek === 6 || d !== 6); };
+/** The date `n` working days after (or before, if negative) `date`. A Sunday counts from the next Monday. */
 export const addWorkdays = (date: string, n: number): string => dateOf(index(date) + n);
 /** Working days from `a` to `b` (positive when b is later). */
 export const workdaysBetween = (a: string, b: string): number => index(b) - index(a);
@@ -269,29 +277,54 @@ export function addBuyoutActivities(state: ScheduleState, packages: { id: string
   return commit(state, activities, `Added ${added} bids-due and buyout activit${added === 1 ? "y" : "ies"} from the bid packages`, by, at);
 }
 
+type ProjectMilestone = { name: string; start: string; days?: number };
+/** The schedule activity a project milestone became: same name, in Milestones (or a milestone, from before phases). */
+const milestoneActivity = (activities: Activity[], name: string) =>
+  activities.find(a => a.name.trim().toLowerCase() === name.trim().toLowerCase() && (a.phase === "Milestones" || a.duration === 0));
+const wanted = (m: ProjectMilestone) => ({ start: addWorkdays(m.start, 0), duration: m.days && m.days > 0 ? Math.min(m.days, MAX_DURATION) : 0 });
+
+/** The project's dated milestones the schedule doesn't show as they are now: new ones, and ones whose dates or days changed. */
+export function pendingProjectMilestones(state: ScheduleState, milestones: ProjectMilestone[]): { add: number; update: number } {
+  let add = 0, update = 0;
+  for (const m of milestones) {
+    if (!m.name.trim() || !isDate(m.start)) continue;
+    const a = milestoneActivity(state.activities, m.name), want = wanted(m);
+    if (!a) add++;
+    else if (a.progress === 0 && !a.procurement && (a.start !== want.start || a.duration !== want.duration)) update++;
+  }
+  return { add, update };
+}
+
 /**
- * The project's dated milestones (Project information, Marcel's feedback log 7 Nov) as schedule milestones, phase
- * "Milestones", each on its start date. One already in the schedule under the same name is left as it is, so this can
- * be run again after more dates are set; undated milestones wait for a date. The state comes back unchanged when there
- * is nothing to add.
+ * The project's dated milestones (Project information, Marcel's feedback log 7 Nov) in the schedule, phase "Milestones":
+ * each from its start date for its work days, a bar (Marcel, 7 Dec: "it was just dots"), or a milestone without days.
+ * Run again after dates or days change, it moves or resizes the ones not started yet, and the work linked after them
+ * follows (the date-shift rule); started ones and undated milestones are left as they are. The state comes back
+ * unchanged when there is nothing to do.
  */
-export function addProjectMilestones(state: ScheduleState, milestones: { name: string; start: string }[], by: string, at = now()): ScheduleState {
+export function addProjectMilestones(state: ScheduleState, milestones: ProjectMilestone[], by: string, at = now()): ScheduleState {
   needBy(by);
   const activities = [...state.activities];
-  const have = new Set(activities.filter(a => a.duration === 0).map(a => a.name.trim().toLowerCase()));
-  let added = 0, number = Math.max(1000, ...activities.map(a => Number(a.code.replace(/\D/g, "")) || 0));
+  let added = 0, updated = 0, number = Math.max(1000, ...activities.map(a => Number(a.code.replace(/\D/g, "")) || 0));
   for (const m of milestones) {
     const name = m.name.trim();
-    if (!name || !isDate(m.start) || have.has(name.toLowerCase())) continue;
+    if (!name || !isDate(m.start)) continue;
+    const want = wanted(m), there = milestoneActivity(activities, name);
+    if (there) {
+      if (there.progress !== 0 || there.procurement || (there.start === want.start && there.duration === want.duration)) continue;
+      activities[activities.indexOf(there)] = { ...there, ...want };
+      updated++;
+      continue;
+    }
     number += 10;
     while (activities.some(a => a.code === `A${number}`)) number += 10;
-    activities.push({ id: newId(), code: `A${number}`, name, phase: "Milestones", owner: "", packageId: null, start: addWorkdays(m.start, 0), duration: 0, progress: 0, predecessors: [] });
-    have.add(name.toLowerCase());
+    activities.push({ id: newId(), code: `A${number}`, name, phase: "Milestones", owner: "", packageId: null, ...want, progress: 0, predecessors: [] });
     added++;
   }
-  if (!added) return state;
+  if (!added && !updated) return state;
   if (activities.length > MAX_ACTIVITIES) fail({ activity: `A schedule holds at most ${MAX_ACTIVITIES} activities.` });
-  return commit(state, activities, `Added ${added} project milestone${added === 1 ? "" : "s"}`, by, at);
+  const said = [added && `added ${added}`, updated && `updated ${updated}`].filter(Boolean).join(" and ");
+  return commit(state, activities, `Project milestones: ${said}`, by, at);
 }
 
 /** Deletes an activity and every link to it. */
@@ -431,6 +464,13 @@ const unescapeXml = (s: string) => s.replace(/&#x([0-9a-f]+);/gi, (_, h) => Stri
 const tag = (xml: string, name: string): string | null => { const m = xml.match(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`)); return m ? unescapeXml(m[1].trim()) : null; };
 
 /** The schedule as Microsoft Project XML (MSPDI): phases become summary tasks; owners go in Notes. */
+/** The schedule's calendar for MS Project and P6: Sunday off (DayType 1), the working days 08:00–12:00 and 13:00–17:00. */
+const weekCalendar = () => `<Calendars><Calendar><UID>1</UID><Name>Structor ${workweek}-day week</Name><IsBaseCalendar>1</IsBaseCalendar><WeekDays>`
+  + [1, 2, 3, 4, 5, 6, 7].map(day => day === 1 || day - 1 > workweek
+    ? `<WeekDay><DayType>${day}</DayType><DayWorking>0</DayWorking></WeekDay>`
+    : `<WeekDay><DayType>${day}</DayType><DayWorking>1</DayWorking><WorkingTimes><WorkingTime><FromTime>08:00:00</FromTime><ToTime>12:00:00</ToTime></WorkingTime><WorkingTime><FromTime>13:00:00</FromTime><ToTime>17:00:00</ToTime></WorkingTime></WorkingTimes></WeekDay>`).join("")
+  + `</WeekDays></Calendar></Calendars>`;
+
 export function toMsProjectXml(state: ScheduleState, projectName: string): string {
   const rows = [...state.activities].sort((a, b) => a.start.localeCompare(b.start) || a.code.localeCompare(b.code));
   const phases = [...new Set(rows.map(a => a.phase))];
@@ -454,7 +494,7 @@ export function toMsProjectXml(state: ScheduleState, projectName: string): strin
   });
   const start = rows.length ? rows.map(a => a.start).sort()[0] : "";
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Project xmlns="http://schemas.microsoft.com/project"><Name>${escapeXml(projectName)}</Name>`
-    + `${start ? `<StartDate>${start}T08:00:00</StartDate>` : ""}<MinutesPerDay>480</MinutesPerDay><MinutesPerWeek>2400</MinutesPerWeek><DaysPerMonth>20</DaysPerMonth><Tasks>\n${tasks.join("\n")}\n</Tasks></Project>\n`;
+    + `${start ? `<StartDate>${start}T08:00:00</StartDate>` : ""}<CalendarUID>1</CalendarUID><MinutesPerDay>480</MinutesPerDay><MinutesPerWeek>${480 * workweek}</MinutesPerWeek><DaysPerMonth>${workweek === 6 ? 26 : 20}</DaysPerMonth>${weekCalendar()}<Tasks>\n${tasks.join("\n")}\n</Tasks></Project>\n`;
 }
 
 export type ImportResult = { activities: Activity[]; warnings: string[] };

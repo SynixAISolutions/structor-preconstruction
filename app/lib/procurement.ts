@@ -276,6 +276,20 @@ export function addPackage(state: Procurement, input: { name: string; code: stri
 }
 
 /** Renames a trade or changes its main section, owner or due date. A published bid form keeps the name it was published under until republished. */
+/**
+ * The trades one person owns (Marcel, 7 Dec: "I should be able to assign those ... a circle here where you can assign"):
+ * they own exactly `packageIds`; a trade they owned and isn't chosen is left without an owner.
+ */
+export function assignTrades(state: Procurement, owner: string, packageIds: string[]): Procurement {
+  const name = owner.trim() || fail("Name the person who owns the trades.");
+  const chosen = new Set(packageIds);
+  for (const id of chosen) findPackage(state, id);
+  return { ...state, packages: state.packages.map(p => chosen.has(p.id) ? { ...p, owner: name } : p.owner.trim().toLowerCase() === name.toLowerCase() ? { ...p, owner: "" } : p) };
+}
+/** The trades a person owns, in CSI order. */
+export const tradesOwnedBy = (state: Pick<Procurement, "packages">, owner: string) =>
+  state.packages.filter(p => owner.trim() && p.owner.trim().toLowerCase() === owner.trim().toLowerCase()).sort((a, b) => a.code.localeCompare(b.code));
+
 export function editPackage(state: Procurement, id: string, changes: { name?: string; code?: string; owner?: string; due?: string }): Procurement {
   const pkg = findPackage(state, id);
   const name = changes.name === undefined ? pkg.name : changes.name.trim() || fail("Name the trade.");

@@ -65,7 +65,31 @@ const KICKOFF_DATES = ["scopesDue", "rfiResponses", "drawingFlip", "jobWalk"] as
  * - that would help the AI build the schedule"). `start` is yyyy-mm-dd or "" until known, and never before the
  * project's construction start.
  */
-export type Milestone = { name: string; start: string };
+export type Milestone = {
+  name: string; start: string;
+  /**
+   * How many work days it takes, Monday to Saturday (Marcel, 7 Dec: "when we add here starts, and then a duration next to
+   * it ... 45 days, 50 days ... make sure ... it's work days. So six days a week"), so the schedule shows it as a bar, not
+   * a dot. Absent until known.
+   */
+  days?: number;
+};
+/** The most work days a milestone can take (the schedule's longest activity). */
+export const MILESTONE_MAX_DAYS = 2000;
+/**
+ * The last work day of a milestone that has a start and a duration, or "": counted on lib/schedule's Monday–Saturday
+ * week (a Sunday start counts from the Monday), here rather than imported, as this module is loaded without imports.
+ */
+export function milestoneEnd(m: Milestone): string {
+  if (!m.start || !m.days || !ISO_DATE.test(m.start)) return "";
+  const day = new Date(`${m.start}T00:00:00Z`);
+  if (day.getUTCDay() === 0) day.setUTCDate(day.getUTCDate() + 1);
+  for (let left = m.days - 1; left > 0;) {
+    day.setUTCDate(day.getUTCDate() + 1);
+    if (day.getUTCDay() !== 0) left--;
+  }
+  return day.toISOString().slice(0, 10);
+}
 /** The milestones every project starts with, in build order (Marcel's list). Any can be removed, and others added. */
 export const STANDARD_MILESTONES = [
   "Interior gut or selective demolition", "Full building raze", "Erosion and sediment control", "Site demolition", "Earthwork",
@@ -145,7 +169,7 @@ export const PROJECT_FORM_FIELDS = {
   due: "due", rfi: "rfi", start: "start", finish: "finish", teamName: "teamName", teamLast: "teamLast", teamRole: "teamRole",
   scopesDue: "scopesDue", rfiResponses: "rfiResponses", drawingFlip: "drawingFlip",
   jobWalk: "jobWalk", jobWalkNote: "jobWalkNote", minBidders: "minBidders", wageScale: "wageScale", wageScaleType: "wageScaleType",
-  milestoneName: "milestoneName", milestoneStart: "milestoneStart", milestones: "milestones",
+  milestoneName: "milestoneName", milestoneStart: "milestoneStart", milestoneDays: "milestoneDays", milestones: "milestones",
 } as const;
 
 export type ProjectFormField = keyof typeof PROJECT_FORM_FIELDS;
@@ -198,7 +222,10 @@ export function normalizeKickoff(raw: unknown): Kickoff {
 export function normalizeMilestones(raw: unknown, kickoff?: unknown): Milestone[] {
   if (Array.isArray(raw)) return raw
     .filter((m): m is { name: string; start?: unknown } => !!m && typeof m.name === "string" && !!m.name.trim())
-    .slice(0, 60).map(m => ({ name: m.name.trim().slice(0, 120), start: typeof m.start === "string" && ISO_DATE.test(m.start) ? m.start : "" }));
+    .slice(0, 60).map(m => {
+      const days = (m as { days?: unknown }).days;
+      return { name: m.name.trim().slice(0, 120), start: typeof m.start === "string" && ISO_DATE.test(m.start) ? m.start : "", ...(Number.isInteger(days) && (days as number) >= 1 && (days as number) <= MILESTONE_MAX_DAYS ? { days: days as number } : {}) };
+    });
   const demolition = kickoff && typeof kickoff === "object" ? (kickoff as Record<string, unknown>).demolitionStart : undefined;
   const list = standardMilestones();
   if (typeof demolition === "string" && ISO_DATE.test(demolition)) list[0].start = demolition;
@@ -389,15 +416,22 @@ export function parseProjectForm(form: FormData, existing?: Project): { project?
   let milestones = existing?.milestones ?? standardMilestones();
   if (form.has(f.milestoneName)) {
     const starts = form.getAll(f.milestoneStart).map(v => String(v).trim());
-    milestones = form.getAll(f.milestoneName).map((n, i) => ({ name: String(n).trim().slice(0, 120), start: starts[i] ?? "" })).filter(m => m.name);
+    const durations = form.getAll(f.milestoneDays).map(v => String(v).trim());
+    const rows = form.getAll(f.milestoneName).map((n, i) => ({ name: String(n).trim().slice(0, 120), start: starts[i] ?? "", days: durations[i] ?? "" })).filter(m => m.name);
+    const badDays = rows.find(m => m.days && !(/^\d+$/.test(m.days) && Number(m.days) >= 1 && Number(m.days) <= MILESTONE_MAX_DAYS));
+    milestones = rows.map(({ days, ...m }) => days && !badDays ? { ...m, days: Number(days) } : m);
     const badDate = milestones.find(m => m.start && !ISO_DATE.test(m.start));
     // Feedback log, 7 Nov: "make sure that these milestones can not start before project start date initially set".
     const early = !errors.start && dates.start ? milestones.filter(m => m.start && ISO_DATE.test(m.start) && m.start < dates.start) : [];
     // Marcel, 6 Dec: "don't let any user input a date after the project completion".
     const late = !errors.finish && dates.finish ? milestones.filter(m => m.start && ISO_DATE.test(m.start) && m.start > dates.finish) : [];
+    // A milestone with a duration can't run past the expected completion either.
+    const over = !late.length && !errors.finish && dates.finish ? milestones.filter(m => m.start && ISO_DATE.test(m.start) && milestoneEnd(m) > dates.finish) : [];
     if (badDate) errors.milestones = `Use a valid date for ${badDate.name}.`;
+    else if (badDays) errors.milestones = `Give ${badDays.name} a whole number of work days, from 1 to ${MILESTONE_MAX_DAYS}.`;
     else if (early.length) errors.milestones = `${early.map(m => m.name).join(", ")} can't start before the construction start, ${displayDate(dates.start)}.`;
     else if (late.length) errors.milestones = `${late.map(m => m.name).join(", ")} can't start after the expected completion, ${displayDate(dates.finish)}.`;
+    else if (over.length) errors.milestones = `${over.map(m => `${m.name} would end ${displayDate(milestoneEnd(m))}`).join(", ")}, after the expected completion, ${displayDate(dates.finish)}. Shorten ${over.length === 1 ? "it" : "them"} or start ${over.length === 1 ? "it" : "them"} earlier.`;
   }
   // Marcel, 6 Dec: each person's first and last name. The first name is sent as teamName and the last as teamLast; a
   // form without last-name inputs (an older one) sends the whole name as teamName.
