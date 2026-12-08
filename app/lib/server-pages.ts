@@ -12,6 +12,7 @@ import { createCanvas, type Canvas } from "@napi-rs/canvas";
 import { ocrWorkerLibraries } from "./ocr-worker-libraries";
 import { openServerPdf, type ReadRange } from "./server-pdfjs";
 import { painting } from "./paint-watchdog";
+import { collectGarbage, collectionsSince, memoryNow, rssMb } from "./server-gc";
 import { pageTextBoxes, type OcrTile, type TextBox } from "./text-anchor";
 
 type Box = [number, number, number, number];
@@ -44,10 +45,9 @@ function closeIdle(force = false) {
  * 3 s; no timer fired, so the last step logged before the beats stop is where it froze).
  */
 let doing = "", jobNo = 0, jobStarted = 0, waiting = 0;
-const rssMb = () => Math.round(process.memoryUsage().rss / 1e6);
 const step = (what: string) => {
   doing = what;
-  if (jobStarted) console.log(`page job ${jobNo} at ${((Date.now() - jobStarted) / 1000).toFixed(1)} s: ${what} (rss ${rssMb()} MB)`);
+  if (jobStarted) console.log(`page job ${jobNo} at ${((Date.now() - jobStarted) / 1000).toFixed(1)} s: ${what} (${memoryNow()})`);
 };
 
 async function withPage<T>(source: PdfSource, n: number, use: (page: Page, guard: Opened["guard"]) => Promise<T>): Promise<T> {
@@ -105,7 +105,10 @@ function inTurn<T>(job: () => Promise<T>): Promise<T> {
     }, jobLimits.ms); });
     return Promise.race([job(), late]).finally(() => {
       clearTimeout(timer); clearInterval(beat);
-      console.log(`page job ${n} ended at ${((Date.now() - jobStarted) / 1000).toFixed(1)} s (rss ${rssMb()} MB)`);
+      const during = collectionsSince(), before = rssMb();
+      // What the job left behind is collected before the next one starts (its canvas buffers sit outside JavaScript's heap).
+      const after = before >= 400 && collectGarbage() ? rssMb() : before;
+      console.log(`page job ${n} ended at ${((Date.now() - jobStarted) / 1000).toFixed(1)} s; ${during.times} collections while painting gave back ${during.freedMb} MB; ${before} MB at the end, ${after} MB after collecting (${memoryNow()})`);
       jobStarted = 0;
     });
   }).finally(giveBack);
