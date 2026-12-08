@@ -37,7 +37,12 @@ function closeIdle(force = false) {
   sweeper?.unref?.();
 }
 
+/** What the job in turn is doing now, named in the log when it runs out of time (8 Dec: jobs hung on Vercel, not on a PC). */
+let doing = "";
+const step = (what: string) => { doing = what; };
+
 async function withPage<T>(source: PdfSource, n: number, use: (page: Page, guard: Opened["guard"]) => Promise<T>): Promise<T> {
+  step(`opening ${source.key.split("?")[0].split("/").pop()}`);
   let entry = open.get(source.key);
   if (!entry) {
     entry = { opening: openServerPdf(source.size, source.read), users: 0, used: Date.now() };
@@ -46,9 +51,11 @@ async function withPage<T>(source: PdfSource, n: number, use: (page: Page, guard
   }
   entry.users++;
   try {
-    const { pdf, guard } = await entry.opening;
+    // Opening the file and finding the page have their own limits: a document stuck opening would hold every later page of it.
+    const { pdf, guard } = await limit(entry.opening, OPEN_MS, `opening the file took over ${OPEN_MS / 1000} s`, () => { if (open.get(source.key) === entry) open.delete(source.key); });
     if (!Number.isInteger(n) || n < 1 || n > pdf.numPages) throw new Error(`The file has no page ${n}.`);
-    const page = await guard(pdf.getPage(n));
+    step(`finding page ${n}`);
+    const page = await limit(guard(pdf.getPage(n)), OPEN_MS, `finding the page took over ${OPEN_MS / 1000} s`, () => {});
     try { return await use(page, guard); }
     catch (error) {
       // A page that stalled may leave pdf.js busy with it: the document is closed so the next page starts clean.
@@ -62,10 +69,26 @@ async function withPage<T>(source: PdfSource, n: number, use: (page: Page, guard
   }
 }
 
-/** Drawing and OCR one at a time in this server: each can take a gigabyte for a dense sheet. */
+/**
+ * Drawing and OCR one at a time in this server: each can take a gigabyte for a dense sheet. A job that hasn't finished
+ * `jobLimits.ms` after its turn came fails as too slow, and the next job takes the turn (8 Dec on Vercel: two requests waited
+ * the function's whole 290 s behind one that never settled, and the browser waiting on them gave up).
+ */
+export const jobLimits = { ms: 100_000 };
+/** Longest the file may take to open, and a page to be found in it. */
+const OPEN_MS = 45_000;
 let turn: Promise<unknown> = Promise.resolve();
 function inTurn<T>(job: () => Promise<T>): Promise<T> {
-  const run = turn.then(job, job).finally(giveBack);
+  const run = turn.then(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => { timer = setTimeout(() => {
+      console.error(`page job stuck for ${jobLimits.ms / 1000} s while ${doing || "starting"}; rss ${Math.round(process.memoryUsage().rss / 1e6)} MB`);
+      // The documents it may have left busy are let go, so the next job opens its file afresh.
+      for (const [key, o] of open) { open.delete(key); void o.opening.then(d => d.destroy(), () => {}); }
+      reject(new SlowPage(`it took over ${jobLimits.ms / 1000} s, ${doing || "starting"}`));
+    }, jobLimits.ms); });
+    return Promise.race([job(), late]).finally(() => clearTimeout(timer));
+  }).finally(giveBack);
   turn = run.catch(() => {});
   return run;
 }
@@ -112,9 +135,11 @@ function limit<T>(work: Promise<T>, ms: number, message: string, onLate: () => v
 
 async function paint(page: Page, guard: Opened["guard"], width: number, height: number, viewport: ReturnType<Page["getViewport"]>): Promise<Canvas> {
   const started = Date.now();
+  step(`reading page ${page.pageNumber}'s drawing steps`);
   // The page's drawing steps first, on their own, so a page that stalls says whether reading or painting stalled.
   const steps = await limit(guard(page.getOperatorList({ intent: "print" })), READ_STEPS_MS, `reading its drawing steps took over ${READ_STEPS_MS / 1000} s`, () => {});
   const read = Date.now() - started;
+  step(`painting page ${page.pageNumber}'s ${steps.fnArray.length} drawing steps`);
   const canvas = createCanvas(Math.max(1, width), Math.max(1, height));
   // The print intent, as the browser drew (lib/pdf-paint).
   const task = page.render({ canvas: canvas as unknown as HTMLCanvasElement, canvasContext: canvas.getContext("2d") as unknown as CanvasRenderingContext2D, viewport, intent: "print" });
@@ -123,7 +148,7 @@ async function paint(page: Page, guard: Opened["guard"], width: number, height: 
   return canvas;
 }
 
-const jpeg = (canvas: Canvas) => canvas.encode("jpeg", 82);
+const jpeg = (canvas: Canvas) => { step(`making a ${canvas.width}x${canvas.height} JPEG`); return canvas.encode("jpeg", 82); };
 const dataUrl = (bytes: Buffer) => `data:image/jpeg;base64,${bytes.toString("base64")}`;
 
 /**
@@ -213,9 +238,11 @@ export const ocrRow = (source: PdfSource, n: number, boxes: Box[], size: number)
   inTurn(async () => {
     try {
       const parts = await withPage(source, n, (page, guard) => drawRow(page, guard, boxes, size));
+      step(`starting OCR on page ${n}`);
       const worker = await ocrWorker();
       const tiles: OcrTile[] = [];
-      for (const part of parts) {
+      for (const [k, part] of parts.entries()) {
+        step(`reading part ${k + 1} of ${parts.length} of page ${n} by OCR`);
         const { data } = await within(worker.recognize(part.jpeg, {}, { blocks: true }), OCR_TILE_MS, "OCR took too long on a tile.").catch(error => {
           // A worker that stopped answering is ended, so the next request starts a fresh one.
           if (ocr) { const ending = ocr; ocr = null; void ending.then(w => w.terminate(), () => {}); }
