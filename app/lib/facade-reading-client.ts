@@ -4,7 +4,6 @@
 // each sheet's elevation views and legend, then reads each view's level lines and material notes; the views are drawn and
 // split into areas by lib/facade-reading. About two AI readings per view (Haiku), a cent or two per sheet.
 
-import type { PDFPageProxy } from "pdfjs-dist";
 import { aiJob } from "./ai-more-client";
 import type { ElevationLegendRead, ElevationLevelRead, ElevationNoteRead, ElevationViewRead } from "./ai-jobs-more";
 import { drawingTextRuns } from "./drawing-dimensions";
@@ -16,9 +15,8 @@ import { textLegend, viewTextTags } from "./facade-text-tags";
 import { legendTypeSizes, typeKey } from "./facade-window-types";
 import { glazingDetailSheets, printedGlazingElevations, printedWindowSizes } from "./glazing-detail-references";
 import { pageTurn } from "./page-turns";
-import { vectorsFromOperators } from "./plan-vectors";
 import { drawingRegister, type StoredDocument } from "./project-files";
-import { openStoredPdf, readPageTextBoxes, renderStoredGray, renderStoredPage, renderStoredRegion } from "./project-files-client";
+import { readPageDrawing, readPageTextBoxes, renderStoredGray, renderStoredPage, renderStoredRegion, storedPageSize } from "./project-files-client";
 import { feetPerInch, type SchematicModel } from "./schematic-model";
 import { pageTextBoxes } from "./text-anchor";
 
@@ -86,12 +84,10 @@ export async function readFacade(args: { documents: StoredDocument[]; model: Sch
       continue;
     }
     if (!views.length) { warnings.push(`${row.sheet}: no exterior elevation views were found on it.`); continue; }
-    const pdfjs = await import("pdfjs-dist"), pdf = await openStoredPdf(row.doc), pdfPage: PDFPageProxy = await pdf.getPage(row.page);
-    const viewport = pdfPage.getViewport({ scale: 1 }), page = { width: viewport.width, height: viewport.height };
-    const operators = await pageTurn(() => pdfPage.getOperatorList(), true).catch(() => null);
-    const vectors = operators ? vectorsFromOperators(operators, pdfjs.OPS as unknown as Record<string, number>, viewport.transform) : null;
-    const strokes = vectors?.segments ?? [], fills = vectors?.fills ?? [];
-    pdfPage.cleanup();
+    // The sheet's lines, read on the server (9 Dec; read in this tab before): without them the views are read from the image alone.
+    const drawing = await readPageDrawing(row.doc, row.page).catch(() => null);
+    const size = drawing?.view ?? await storedPageSize(row.doc, row.page), page = { width: size.width, height: size.height };
+    const strokes = drawing?.segments ?? [], fills = drawing?.fills ?? [];
     const boxes = await pageTurn(() => readPageTextBoxes(row.doc, row.page), true).catch(() => []);
     const sheetScale = views.map(v => feetPerInch(v.scale)).find(scale => scale) ?? null;
     const padded = separateViews(views.map(v => [Math.max(0, v.box[0] - .01), Math.max(0, v.box[1] - .01), Math.min(1, v.box[2] + .01), Math.min(1, v.box[3] + .01)]));
@@ -150,14 +146,8 @@ export async function readFacade(args: { documents: StoredDocument[]; model: Sch
 
 /** A sheet's own text and lines, for reading its dimensions. */
 async function readSheetDrawing(doc: StoredDocument, pageNumber: number) {
-  const [pdfjs, pdf] = await Promise.all([import("pdfjs-dist"), openStoredPdf(doc)]);
-  const page: PDFPageProxy = await pdf.getPage(pageNumber), view = page.getViewport({ scale: 1 });
-  const { items } = await pageTurn(() => page.getTextContent(), true);
-  const words = items.filter(item => "str" in item);
-  const operators = await pageTurn(() => page.getOperatorList(), true).catch(() => null);
-  const segments = operators ? vectorsFromOperators(operators, pdfjs.OPS as unknown as Record<string, number>, view.transform).segments : [];
-  page.cleanup();
-  return { text: drawingTextRuns(words, view), boxes: pageTextBoxes(words, view), segments };
+  const { view, items, segments } = await readPageDrawing(doc, pageNumber);
+  return { text: drawingTextRuns(items, view), boxes: pageTextBoxes(items, view), segments };
 }
 
 /**

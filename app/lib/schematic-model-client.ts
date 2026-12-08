@@ -4,7 +4,6 @@
 // section sheets in Project files, has the AI read their images, and turns the readings into levels.
 
 import { useCallback, useRef } from "react";
-import type { PDFPageProxy } from "pdfjs-dist";
 import { aiJob } from "./ai-more-client";
 import type { PartitionKeyRead, PartitionTypeRead, PlanReading, PlanTag } from "./ai-jobs-more";
 import { doorNumber, doorScheduleSheets, matchDoorSizes, printedDoorSizes, type SourcedDoorSize } from "./door-schedule-dimensions";
@@ -13,10 +12,10 @@ import { glazingDetailSheets, glazingDetailSource, glazingSizeForTag, printedGla
 import type { WallLayer } from "./wall-assemblies";
 import { mergePartitionTypes, scheduleRow, tagKey, type PartitionType } from "./tag-placement";
 import { drawingRegister, type RegisterRow, type StoredDocument } from "./project-files";
-import { openStoredPdf, readPageTextBoxes, readStoredText, renderStoredPage, renderStoredRegion, renderStoredRow, renderStoredTiles } from "./project-files-client";
+import { readPageDrawing, readPageTextBoxes, readStoredText, renderStoredPage, renderStoredRegion, renderStoredRow, renderStoredTiles, storedPageSize } from "./project-files-client";
 import { pageTurn } from "./page-turns";
 import type { Project } from "./projects";
-import { vectorsFromOperators, type Point } from "./plan-vectors";
+import type { Point } from "./plan-vectors";
 import { mergeLegends, sheetSymbols, storedSymbolTypes, type LegendSymbol } from "./plan-symbols";
 import { readSymbolLegends } from "./plan-symbols-client";
 import { drawingLengthFeet, drawingTextRuns } from "./drawing-dimensions";
@@ -39,25 +38,21 @@ import { exteriorElevationSheets, type FacadeReading } from "./facade-materials"
 import { readFacade } from "./facade-reading-client";
 
 async function pageSize(doc: StoredDocument, page: number) {
-  const viewport = (await (await openStoredPdf(doc)).getPage(page)).getViewport({ scale: 1 });
-  return { widthIn: viewport.width / 72, heightIn: viewport.height / 72 };
+  const size = await storedPageSize(doc, page);
+  return { widthIn: size.width / 72, heightIn: size.height / 72 };
 }
 
+/** A sheet's text and lines, read on the server (lib/project-files-client readPageDrawing; 9 Dec: read in this tab before). */
 async function readDetailDrawing(doc: StoredDocument, pageNumber: number, signal?: AbortSignal, readClipRings = false) {
-  const [pdfjs, pdf] = await Promise.all([import("pdfjs-dist"), openStoredPdf(doc)]);
-  const page: PDFPageProxy = await pdf.getPage(pageNumber);
-  const view = page.getViewport({ scale: 1 });
-  const { items } = await pageTurn(() => page.getTextContent(), true);
-  const words = items.filter(item => "str" in item);
-  const operators = await pageTurn(() => page.getOperatorList(), true).catch(() => null);
+  const drawing = await readPageDrawing(doc, pageNumber, { clips: readClipRings });
   signal?.throwIfAborted();
-  const vectors = operators ? vectorsFromOperators(operators, pdfjs.OPS as unknown as Record<string, number>, view.transform, readClipRings) : null;
+  const view = drawing.view, words = drawing.items;
   return {
     boxes: pageTextBoxes(words, view),
     text: drawingTextRuns(words, view),
-    segments: vectors?.segments ?? [],
-    curves: vectors?.curves ?? [],
-    clips: vectors?.clips ?? [],
+    segments: drawing.segments,
+    curves: drawing.curves,
+    clips: drawing.clips ?? [],
     page: { width: view.width, height: view.height },
   };
 }
@@ -607,9 +602,7 @@ async function readModelWallTypes(register: RegisterRow[], warnings: string[], s
  * text-only reading). Without layers the types still come back: the schedule alone describes them.
  */
 async function readPartitionTypes(doc: StoredDocument, pageNumber: number, sheetName: string, signal?: AbortSignal): Promise<PartitionType[]> {
-  const [pdfjs, pdf] = await Promise.all([import("pdfjs-dist"), openStoredPdf(doc)]);
-  const page = await pdf.getPage(pageNumber), viewport = page.getViewport({ scale: 1 });
-  const { segments } = vectorsFromOperators(await pageTurn(() => page.getOperatorList(), true), pdfjs.OPS as unknown as Record<string, number>, viewport.transform);
+  const { view: viewport, segments } = await readPageDrawing(doc, pageNumber);
   const rows: PartitionType[] = [], legend: string[] = [], sections: PartitionKeyRead["sections"] = [];
   const tiles = contentTiles(segments, { widthPt: viewport.width, heightPt: viewport.height });
   for (let i = 0; i < tiles.length; i += 3) await Promise.all(tiles.slice(i, i + 3).map(async tile => {
@@ -636,16 +629,14 @@ async function planVectorWalls(doc: StoredDocument, pageNumber: number, sheetNam
   { scaled, printedScale, alignAreas, alignStack, readSlabGrid, view, partitionTypes, floorSheetKeys, symbolLegend, signal, onProgress }: {
     scaled: boolean; printedScale: boolean; alignAreas: boolean; alignStack: boolean; readSlabGrid: boolean; view?: PlanView; partitionTypes: PartitionType[]; floorSheetKeys: ReadonlySet<string>; symbolLegend: LegendSymbol[]; signal?: AbortSignal; onProgress?: (text: string) => void;
   }) {
-  const [pdfjs, pdf] = await Promise.all([import("pdfjs-dist"), openStoredPdf(doc)]);
-  const page = await pdf.getPage(pageNumber);
-  const viewport = page.getViewport({ scale: 1 }), sheet = { widthPt: viewport.width, heightPt: viewport.height };
-  const drawing = vectorsFromOperators(await pageTurn(() => page.getOperatorList(), true), pdfjs.OPS as unknown as Record<string, number>, viewport.transform);
+  const drawing = await readPageDrawing(doc, pageNumber);
+  const viewport = drawing.view, sheet = { widthPt: viewport.width, heightPt: viewport.height };
   const inView = ([x, y]: Point) => !view || containsPlanPoint([x / sheet.widthPt, y / sheet.heightPt], view.box);
   const segments = view ? drawing.segments.filter(line => inView(line.a) && inView(line.b)) : drawing.segments;
   const curves = view ? drawing.curves.filter(line => [line.from, line.to, line.c1, line.c2].every(inView)) : drawing.curves;
   const fills = view ? drawing.fills.filter(fill => fill.every(inView)) : drawing.fills;
   // Every plan's words are read now: the symbols' letters, and a legend printed on the plan itself, are found in them (lib/plan-symbols).
-  const printed = await pageTurn((): Promise<{ items: Parameters<typeof printedDoorTags>[0] }> => page.getTextContent(), true).catch(() => null);
+  const printed: { items: Parameters<typeof printedDoorTags>[0] } = { items: drawing.items };
   signal?.throwIfAborted();
   const text = printed && (alignAreas || alignStack || readSlabGrid) ? drawingTextRuns(printed.items, viewport).filter(run => inView(run.a) && inView(run.b)) : null;
   const registration = alignAreas && text ? planRegistration(segments, text, frame.widthFeet * 72 / viewport.width) : null;

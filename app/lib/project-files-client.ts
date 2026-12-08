@@ -22,6 +22,10 @@ import { documentKeeper, SWEEP_EVERY_MS } from "./pdf-keeper";
 import { keepPageImage, keepPageWords, keptPageImage, keptPageWords, pageImageKey, pageWordsKey } from "./page-image-cache";
 import { fetchWholeRange } from "./range-fetch";
 import { sha256OfBlob } from "./sha256";
+import { pageView, textItems, unpackDrawing, type PackedDrawing, type PageDrawing } from "./page-drawing";
+import { vectorsFromOperators } from "./plan-vectors";
+import { sheetEdges } from "./sheet-areas";
+import { symbolsAround, type SymbolRead, type SymbolTarget } from "./tag-symbols";
 import {
   chunkFor, emptyIndex, kindForCategory, MAX_RANGE_BYTES, READ_BATCH_PAGES, sourcePath, TEXT_CHUNK,
   textSource, type PageText, type ProjectFileIndex, type StoredDocument, type StoredSheet,
@@ -53,13 +57,13 @@ export function pagesOnServer(): boolean {
   try { return typeof localStorage === "undefined" || localStorage.getItem("structor-pages") !== "browser"; } catch { return true; }
 }
 
-/** Largest picture the server draws, in pixels on its longest side (app/api/project-files/page); bigger ones are drawn here. */
-const SERVER_MAX_SIZE = 3000;
+/** Largest picture the server draws, in pixels on its longest side (app/api/project-files/page): bigger ones are asked at this size. */
+const SERVER_MAX_SIZE = 4000;
 /** Page requests this tab keeps going at once: each is a sheet drawn or read on the server, a few seconds to half a minute. */
 export const PAGE_CALLS_AT_ONCE = 4;
 /** Waits before asking again when the server fails, is busy or ran out of time: about 40 seconds in all. */
 export const PAGE_RETRY_MS = [2_000, 8_000, 30_000];
-type PageOp = "size" | "words" | "render" | "row" | "ocr";
+type PageOp = "size" | "words" | "render" | "row" | "ocr" | "drawing" | "symbols" | "gray";
 let pageCallsOpen = 0;
 const pageCallsWaiting: (() => void)[] = [];
 
@@ -75,7 +79,7 @@ const pageCallsWaiting: (() => void)[] = [];
  * time he opened the project). Danial, 8 Dec: the AI does nothing on the estimator's computer, all of it on the servers.
  */
 export const pageServerLimits = { drawMs: 120_000 };
-const DRAW_OPS = new Set<PageOp>(["render", "row", "ocr"]);
+const DRAW_OPS = new Set<PageOp>(["render", "row", "ocr", "drawing", "symbols", "gray"]);
 /** Whether this tab's sheets are drawn on the server: always, unless the browser is set to draw them itself (pagesOnServer). */
 export const drawingOnServer = () => pagesOnServer();
 
@@ -669,8 +673,9 @@ export const coolStoredPage = (doc: StoredDocument, pageNumber: number, size = 2
 
 /** Draws a page of a stored PDF in its turn (lib/page-turns): the PDF's bytes for it are fetched, then it is painted. */
 async function drawStoredPage(doc: StoredDocument, pageNumber: number, size: number, behind: boolean): Promise<{ image: string; aspect: number }> {
-  // The AI's sheets (drawn behind) on the server only, never here (8 Dec); the sheet someone opens to look at, here.
-  if (behind && drawingOnServer()) return askPageServer(doc, pageNumber, "render", { box: [0, 0, 1, 1], size: Math.min(size, SERVER_MAX_SIZE) });
+  // On the server, the AI's sheets (8 Dec) and, since 9 Dec, the sheet someone opens to look at too (Danial: "move the 3D
+  // model and Drawing Flip to servers too"): a dense Whittier sheet drawn here took over a gigabyte. Never here instead.
+  if (drawingOnServer()) return askPageServer(doc, pageNumber, "render", { box: [0, 0, 1, 1], size: Math.min(size, SERVER_MAX_SIZE) });
   {
     return openStoredPdf(doc).then(pdf => pageTurn(async () => {
       const page = await pdf.getPage(pageNumber);
@@ -696,12 +701,8 @@ type Box = [number, number, number, number];
  * its turn like a whole page (lib/page-turns): drawing a part still reads the whole page. `behind` as in renderStoredPage.
  */
 export async function renderStoredRegion(doc: StoredDocument, pageNumber: number, box: Box, size = 2000, behind = false): Promise<string> {
-  // Drawn for the AI or another job (behind): on the server only (8 Dec). Asked for by someone looking: here if the server fails.
-  if (behind && drawingOnServer()) return (await askPageServer<{ image: string }>(doc, pageNumber, "render", { box, size: Math.min(size, SERVER_MAX_SIZE) })).image;
-  if (drawingOnServer() && size <= SERVER_MAX_SIZE) {
-    try { return (await askPageServer<{ image: string }>(doc, pageNumber, "render", { box, size })).image; }
-    catch { /* drawn here below */ }
-  }
+  // On the server only, for the AI and for someone looking (8-9 Dec); here only when the browser is set to draw.
+  if (drawingOnServer()) return (await askPageServer<{ image: string }>(doc, pageNumber, "render", { box, size: Math.min(size, SERVER_MAX_SIZE) })).image;
   const pdf = await openStoredPdf(doc);
   return pageTurn(async () => {
     const page = await pdf.getPage(pageNumber);
@@ -727,6 +728,11 @@ export async function renderStoredRegion(doc: StoredDocument, pageNumber: number
  * like renderStoredRegion; nothing is kept.
  */
 export async function renderStoredGray(doc: StoredDocument, pageNumber: number, box: Box, pxPerPt: number, behind = false): Promise<{ width: number; height: number; data: Uint8Array }> {
+  // On the server (9 Dec), sent gzipped: an elevation's gray pixels are mostly white.
+  if (drawingOnServer()) {
+    const gray = await askPageServer<{ width: number; height: number; data: string }>(doc, pageNumber, "gray", { box, pxPerPt });
+    return { width: gray.width, height: gray.height, data: Uint8Array.from(atob(gray.data), c => c.charCodeAt(0)) };
+  }
   const pdf = await openStoredPdf(doc);
   return pageTurn(async () => {
     const page = await pdf.getPage(pageNumber);
@@ -759,15 +765,11 @@ export type RowPart = { image: string; width: number; height: number; box: Box }
  * `size` is the longest side of the first part, as in renderStoredRegion; `behind` as in renderStoredPage.
  */
 export async function renderStoredRow(doc: StoredDocument, pageNumber: number, boxes: Box[], size = 2000, behind = false): Promise<RowPart[]> {
-  // Drawn for the AI (behind): on the server only (8 Dec), eight parts a request.
-  if (behind && drawingOnServer()) {
+  // On the server only (8-9 Dec), eight parts a request.
+  if (drawingOnServer()) {
     const parts: RowPart[] = [];
     for (let i = 0; i < boxes.length; i += 8) parts.push(...await askPageServer<RowPart[]>(doc, pageNumber, "row", { boxes: boxes.slice(i, i + 8), size: Math.min(size, SERVER_MAX_SIZE) }));
     return parts;
-  }
-  if (drawingOnServer() && size <= SERVER_MAX_SIZE && boxes.length <= 8) {
-    try { return await askPageServer<RowPart[]>(doc, pageNumber, "row", { boxes, size }); }
-    catch { /* drawn here below */ }
   }
   const pdf = await openStoredPdf(doc);
   return pageTurn(async () => {
@@ -807,6 +809,71 @@ export async function renderStoredTiles(doc: StoredDocument, pageNumber: number,
   const tiles: { image: string; box: Box }[] = [];
   for (const box of boxes) tiles.push({ image: await renderStoredRegion(doc, pageNumber, box, size, behind), box });
   return tiles;
+}
+
+// ── A sheet's own text and lines, for the readers that work them out ────────────────────────────────────────────────
+
+const drawings = new Map<string, Promise<PageDrawing>>();
+const DRAWINGS_KEPT = 4;
+
+/**
+ * A stored sheet's own text and lines (lib/page-drawing) for the 3D model's, the facade's and Drawing Flip's readers: read
+ * on the server (9 Dec: each of them opened the whole drawing set in this tab to read one sheet), or here when the browser
+ * is set to draw (pagesOnServer). `lines: false` gives its text alone (tag search: a 207,000-line sheet's lines are 1.9 MB
+ * gzipped), `clips` adds the sheet's clip outlines, `edges` the lines its areas are filled between.
+ * The last few are kept: a reader often asks for the same sheet twice.
+ */
+export function readPageDrawing(doc: StoredDocument, pageNumber: number, options: DrawingOptions = {}): Promise<PageDrawing> {
+  const key = `${doc.id}:${pageNumber}:${options.lines === false ? "t" : "l"}${options.clips ? "c" : ""}${options.edges ? "e" : ""}`;
+  if (!drawings.has(key)) {
+    const job = drawingOnServer()
+      ? askPageServer<PackedDrawing>(doc, pageNumber, "drawing", { lines: options.lines !== false, clips: options.clips === true, edges: options.edges === true }).then(unpackDrawing)
+      : pageDrawingHere(doc, pageNumber, options);
+    job.catch(() => drawings.delete(key));
+    drawings.set(key, job);
+    while (drawings.size > DRAWINGS_KEPT) drawings.delete(drawings.keys().next().value!);
+  }
+  return drawings.get(key)!;
+}
+
+type DrawingOptions = { lines?: boolean; clips?: boolean; edges?: boolean };
+
+async function pageDrawingHere(doc: StoredDocument, pageNumber: number, options: DrawingOptions): Promise<PageDrawing> {
+  const [pdfjs, pdf] = await Promise.all([import("pdfjs-dist"), openStoredPdf(doc)]);
+  const page = await pdf.getPage(pageNumber);
+  try {
+    const view = page.getViewport({ scale: 1 }), OPS = pdfjs.OPS as unknown as Record<string, number>;
+    const { items } = await pageTurn<{ items: unknown[] }>(() => page.getTextContent(), true);
+    const lines = options.lines !== false;
+    if (!lines && !options.edges) return { view: pageView(view.width, view.height, view.transform), items: textItems(items), segments: [], curves: [], fills: [] };
+    const ops = await pageTurn<{ fnArray: number[]; argsArray: unknown[] }>(() => page.getOperatorList(), true);
+    const vectors = lines ? vectorsFromOperators(ops, OPS, view.transform, options.clips === true) : { segments: [], curves: [], fills: [], clips: [] };
+    return {
+      view: pageView(view.width, view.height, view.transform), items: textItems(items),
+      segments: vectors.segments, curves: vectors.curves, fills: vectors.fills,
+      ...(options.clips ? { clips: vectors.clips ?? [] } : {}),
+      ...(options.edges ? { edges: sheetEdges(ops, OPS, view.transform) } : {}),
+    };
+  } finally { page.cleanup(); }
+}
+
+/** The symbols drawn around tags on a stored sheet (lib/tag-symbols), read on the server, or here when the browser draws. */
+export async function readTagSymbols(doc: StoredDocument, pageNumber: number, targets: SymbolTarget[]): Promise<SymbolRead[]> {
+  if (!targets.length) return [];
+  if (drawingOnServer()) return askPageServer<SymbolRead[]>(doc, pageNumber, "symbols", { targets });
+  const [pdfjs, pdf] = await Promise.all([import("pdfjs-dist"), openStoredPdf(doc)]);
+  const page = await pdf.getPage(pageNumber);
+  try {
+    const ops = await pageTurn<{ fnArray: number[]; argsArray: unknown[] }>(() => page.getOperatorList(), true);
+    return symbolsAround(ops, pdfjs.OPS as unknown as Record<string, number>, page.getViewport({ scale: 1 }).transform, targets);
+  } finally { page.cleanup(); }
+}
+
+/** A stored sheet's size in points, as drawn (turned sheets turned): from the server, or here when the browser draws. */
+export async function storedPageSize(doc: StoredDocument, pageNumber: number): Promise<{ width: number; height: number }> {
+  if (pagesOnServer()) return askPageServer<{ width: number; height: number }>(doc, pageNumber, "size");
+  const view = (await (await openStoredPdf(doc)).getPage(pageNumber)).getViewport({ scale: 1 });
+  return { width: view.width, height: view.height };
 }
 
 /** Reads the owner's budget or an earlier estimate (the first 40 pages) and returns its cost lines, each with its page

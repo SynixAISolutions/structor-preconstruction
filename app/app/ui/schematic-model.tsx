@@ -7,7 +7,7 @@ import { buildSchematicModel, readWallLayers, useSchematicModel } from "../../li
 import { editColumn, editDoorNumber, editGlazing, editPartition, editStair, editWall, setFacade, heightSheet, keptWalls, levelFootprints, repairFootprints, levelSpaces, longestWallOfType, moveOutlinePoint, partitionTypeSheet, planSource, polygonArea, setLevelHeight, setOpenToBelow, setPartitionTypes, setUntaggedWallType, stairRise, type Point, type SchematicLevel, type SchematicModel } from "../../lib/schematic-model";
 import { glazingTotals, scheduleRow, wallTypeTotals, type PartitionType } from "../../lib/tag-placement";
 import { dimensionedWallLayers, inchesLabel, layerColor, layersFit, parseInches } from "../../lib/wall-assemblies";
-import { openStoredPdf, renderStoredPage, useProjectDocuments } from "../../lib/project-files-client";
+import { renderStoredPage, storedPageSize, useProjectDocuments } from "../../lib/project-files-client";
 import { drawingRegister, type StoredDocument } from "../../lib/project-files";
 import type { Project } from "../../lib/projects";
 import { useLocalDraft } from "../../lib/use-local-draft";
@@ -496,8 +496,8 @@ function OutlineSheet({ focus, onPickWall, level, areaIndex, spaces, doc, frameK
   }, [focus?.at, page, zoom, originX, originY]);
   useEffect(() => {
     let live = true; setPage(null); setError(""); setAligning(false); setDrag(null); setCorner(0);
-    Promise.all([renderStoredPage(doc, source.page, 2400), openStoredPdf(doc).then(pdf => pdf.getPage(source.page))]).then(([render, pdfPage]) => {
-      const viewport = pdfPage.getViewport({ scale: 1 });
+    // The sheet's picture and size from the server (9 Dec; this tab opened the whole drawing set for them before).
+    Promise.all([renderStoredPage(doc, source.page, 2400), storedPageSize(doc, source.page)]).then(([render, viewport]) => {
       if (live) setPage({ image: render.image, frame: width && height ? { width, height } : printedSheetFrame(level.sizing, viewport.width / 72, viewport.height / 72) });
     }, failure => { if (live) setError(failure instanceof Error ? failure.message : "The source sheet could not be opened."); });
     return () => { live = false; };
