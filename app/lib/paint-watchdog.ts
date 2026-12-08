@@ -7,6 +7,7 @@
 import { writeSync } from "node:fs";
 import { Worker } from "node:worker_threads";
 import { createCanvas } from "@napi-rs/canvas";
+import { afterCanvasCalls } from "./server-gc";
 
 /** Slots: 0 the canvas method being called (1-based, 0 none), 1 calls made, 2-3 its first two numbers, 4 painting (1). */
 let state: Int32Array | null = null;
@@ -24,6 +25,7 @@ export function watchCanvasCalls(): void {
       proto[name] = function (this: unknown, ...args: unknown[]) {
         const sized = args.find((a): a is { width: number; height: number } => !!a && typeof a === "object" && "width" in a && "height" in a);
         s[0] = id; s[1]++;
+        afterCanvasCalls(s[1]);
         s[2] = sized ? sized.width : typeof args[0] === "number" ? args[0] : 0;
         s[3] = sized ? sized.height : typeof args[1] === "number" ? args[1] : 0;
         try { return original.apply(this, args); } finally { s[0] = 0; }
