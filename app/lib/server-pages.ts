@@ -37,9 +37,17 @@ function closeIdle(force = false) {
   sweeper?.unref?.();
 }
 
-/** What the job in turn is doing now, named in the log when it runs out of time (8 Dec: jobs hung on Vercel, not on a PC). */
-let doing = "";
-const step = (what: string) => { doing = what; };
+/**
+ * What the job in turn is doing now. Each step is logged with the job's time and the server's memory, and a beat every 5 s
+ * while a job runs (8 Dec: Whittier Vol 1 jobs froze Vercel servers for the full 290 s, while a PC drew the same sheets in
+ * 3 s; no timer fired, so the last step logged before the beats stop is where it froze).
+ */
+let doing = "", jobNo = 0, jobStarted = 0, waiting = 0;
+const rssMb = () => Math.round(process.memoryUsage().rss / 1e6);
+const step = (what: string) => {
+  doing = what;
+  if (jobStarted) console.log(`page job ${jobNo} at ${((Date.now() - jobStarted) / 1000).toFixed(1)} s: ${what} (rss ${rssMb()} MB)`);
+};
 
 async function withPage<T>(source: PdfSource, n: number, use: (page: Page, guard: Opened["guard"]) => Promise<T>): Promise<T> {
   step(`opening ${source.key.split("?")[0].split("/").pop()}`);
@@ -79,7 +87,14 @@ export const jobLimits = { ms: 100_000 };
 const OPEN_MS = 45_000;
 let turn: Promise<unknown> = Promise.resolve();
 function inTurn<T>(job: () => Promise<T>): Promise<T> {
+  const asked = Date.now();
+  waiting++;
   const run = turn.then(() => {
+    waiting--;
+    jobNo++; jobStarted = Date.now(); doing = "";
+    console.log(`page job ${jobNo} starts after ${((jobStarted - asked) / 1000).toFixed(1)} s in line (${waiting} behind it, rss ${rssMb()} MB)`);
+    const n = jobNo, beat = setInterval(() => console.log(`page job ${n} still ${doing || "starting"} at ${((Date.now() - jobStarted) / 1000).toFixed(0)} s (rss ${rssMb()} MB)`), 5_000);
+    beat.unref?.();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<never>((_, reject) => { timer = setTimeout(() => {
       console.error(`page job stuck for ${jobLimits.ms / 1000} s while ${doing || "starting"}; rss ${Math.round(process.memoryUsage().rss / 1e6)} MB`);
@@ -87,7 +102,11 @@ function inTurn<T>(job: () => Promise<T>): Promise<T> {
       for (const [key, o] of open) { open.delete(key); void o.opening.then(d => d.destroy(), () => {}); }
       reject(new SlowPage(`it took over ${jobLimits.ms / 1000} s, ${doing || "starting"}`));
     }, jobLimits.ms); });
-    return Promise.race([job(), late]).finally(() => clearTimeout(timer));
+    return Promise.race([job(), late]).finally(() => {
+      clearTimeout(timer); clearInterval(beat);
+      console.log(`page job ${n} ended at ${((Date.now() - jobStarted) / 1000).toFixed(1)} s (rss ${rssMb()} MB)`);
+      jobStarted = 0;
+    });
   }).finally(giveBack);
   turn = run.catch(() => {});
   return run;
