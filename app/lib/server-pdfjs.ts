@@ -32,11 +32,31 @@ export function serverPdfjs(): Promise<PdfJs> {
   return loading;
 }
 
-/** The canvases pdf.js makes for itself while drawing (masks, patterns), from @napi-rs/canvas. */
+type Made = { canvas: ReturnType<typeof createCanvas>; context: ReturnType<ReturnType<typeof createCanvas>["getContext"]> };
+/** Canvases pdf.js has finished with, kept to be handed out again, and how many were made new or handed out again. */
+const spare: Made[] = [];
+const SPARE_MAX = 32;
+export const scratchCanvases = { made: 0, reused: 0 };
+
+/**
+ * The canvases pdf.js makes for itself while drawing (masks, images, patterns), from @napi-rs/canvas. A Whittier Vol 1 title
+ * strip asked for 13,406 new ones (3 megapixels in all), one or more for each of its title block's ~4,500 small images, and
+ * on Vercel each new canvas left memory JavaScript doesn't count: a strip took a server from 253 MB to 1.35 GB, and its
+ * canvas calls slowed to one every 10-40 s before the function's 2 GB ran out (8 Dec). A canvas pdf.js is done with is now
+ * kept and handed out again, resized and reset to a fresh canvas's state, so a sheet makes a handful instead of thousands.
+ */
 class ServerCanvasFactory {
   constructor(_options: unknown) {}
   create(width: number, height: number) {
     if (width <= 0 || height <= 0) throw new Error("Invalid canvas size");
+    const kept = spare.pop();
+    if (kept) {
+      kept.canvas.width = width; kept.canvas.height = height;
+      kept.context.reset();
+      scratchCanvases.reused++;
+      return { canvas: kept.canvas, context: kept.context };
+    }
+    scratchCanvases.made++;
     const canvas = createCanvas(width, height);
     return { canvas, context: canvas.getContext("2d") };
   }
@@ -44,8 +64,12 @@ class ServerCanvasFactory {
     if (width <= 0 || height <= 0) throw new Error("Invalid canvas size");
     made.canvas.width = width; made.canvas.height = height;
   }
-  destroy(made: { canvas: { width: number; height: number } | null; context: unknown }) {
-    if (made.canvas) made.canvas.width = made.canvas.height = 0;
+  destroy(made: { canvas: Made["canvas"] | null; context: Made["context"] | null }) {
+    if (made.canvas && made.context && spare.length < SPARE_MAX && !spare.some(s => s.canvas === made.canvas)) {
+      // Kept small until it is handed out again.
+      made.canvas.width = made.canvas.height = 1;
+      spare.push({ canvas: made.canvas, context: made.context });
+    } else if (made.canvas) made.canvas.width = made.canvas.height = 0;
     made.canvas = null; made.context = null;
   }
 }
