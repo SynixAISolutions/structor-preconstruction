@@ -76,6 +76,19 @@ const crowded = new Map(many.map(s => [s.section, [{ id: "dw", name: "Drywall" }
 const big = M.tradeMemory(Array.from({ length: 200 }, (_, i) => entry({ kind: "example", text: `Line ${i} `.repeat(12), trades: drywallTags })), named[1], "p1", many, crowded);
 assert(big.includes("(more not shown)") && big.length <= M.MEMORY_REQUEST_CHARS, "Many shared sections and a full memory still fit the request");
 
+// ── Each trade is told the project's other trades (Marcel, 7 Dec: geothermal well field piping read into Wet utilities) ──
+const wet = M.otherTradesNote("Wet utilities", ["Geothermal", "Earthwork", "Wet utilities", " Geothermal "]);
+assert.equal(wet, "The other trades on this project, each with its own bid form: Geothermal; Earthwork. Leave out work that is plainly one of theirs (a geothermal well field and its piping is Geothermal's, not Wet utilities'). Wet utilities' own work stays with Wet utilities, even where another trade's name is printed beside it.");
+assert.ok(!M.otherTradesNote("Wet utilities", ["Earthwork"]).includes("geothermal"), "No Geothermal trade on the project: no geothermal example");
+assert.ok(!M.otherTradesNote("Geothermal", ["Wet utilities"]).includes("well field"), "Geothermal's own reading isn't told to leave its own work");
+assert.equal(M.otherTradesNote("Drywall", []), "", "No other trades: nothing");
+const longList = Array.from({ length: 120 }, (_, i) => `Trade package number ${i}`);
+const capped = M.otherTradesNote("Drywall", longList);
+assert.ok(capped.length <= 700 && / and \d+ more\. Leave out/.test(capped), "A long trade list is cut short with how many more, within its room");
+const withTrades = M.tradeMemory(Array.from({ length: 200 }, (_, i) => entry({ kind: "example", text: `Line ${i} `.repeat(12), trades: drywallTags })), named[1], "p1", many, crowded, [], [], longList);
+assert.ok(withTrades.includes("The other trades on this project") && withTrades.length <= M.MEMORY_REQUEST_CHARS, "The trade list, the shared sections and a full memory still fit the request");
+assert.equal(M.tradeMemory([], named[0], "p1", [], readers, [], [], ["Drywall"]).startsWith("The other trades on this project, each with its own bid form: Drywall."), true, "A trade with nothing else to say still hears the others");
+
 // ── What the AI reads ──
 const pack = M.contextPack(split, { projectId: "p1", code: "09 29 00", name: "Drywall" });
 assert(pack.includes("Specification sections Drywall carries on this contractor's bid forms:\n- Drywall carries 06 16 00 Sheathing. [06 16 00]"), "A trade's scan is told the sections it carries");

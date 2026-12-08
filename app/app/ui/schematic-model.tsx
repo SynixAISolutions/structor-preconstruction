@@ -15,6 +15,7 @@ import { floorAssemblyForSurface, floorPlanAreaAt, floorSurfaces, type FloorSurf
 import { AssemblyLayerList, FloorLayersCard } from "./schematic-assembly-card";
 import { addSchematicPlanGeometry, disposeSchematicGroup as disposeGroup, floorLayerGroup, alignSheetFrame, footprintValid, openOutline, printedSheetFrame, wallLayerGroup, schematicGeometry, sheetPoint, wallTotals, type SheetFrame } from "./schematic-geometry";
 import { Badge, Button, Empty, Modal, PageHeader, Panel, PreviewNote, type ViewProps } from "./shared";
+import { StayOnPageNote, useStayOnPage } from "./stay-on-page";
 import { SchematicObjectInspector } from "./schematic-object-inspector";
 import { SchematicHeightEvidence } from "./schematic-height-evidence";
 import type { DimensionSource } from "../../lib/section-datums";
@@ -673,6 +674,7 @@ export function SchematicModelStudio({ project, navigate, notify }: { project: P
   const floorPlan = floorLevel && floorRoom ? (floorRoom.structural ? floorLevel.structuralSlab?.source : undefined) ??
     planSource(floorLevel, floorPlanAreaAt(floorLevel, floorRoom.at) ?? 0) : null;
   useEffect(() => () => { abort.current?.abort(); layersAbort.current?.abort(); }, []);
+  useStayOnPage(busy || readingLayers, busy ? "the 3D model build" : "the reading of the wall layers");
   useEffect(() => { setSelection(null); setPlanFocus(null); setPlanChoice(null); }, [current?.builtAt]);
   useEffect(() => { if (planFocus) outlinePanel.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [planFocus]);
   function inspect(pick: SchematicPick) {
@@ -744,6 +746,7 @@ export function SchematicModelStudio({ project, navigate, notify }: { project: P
   }
   return <div className="sm-studio"><PageHeader eyebrow={`${project.name} / Model studio`} title="Schematic model" description="Inspect the rooms, openings and levels read from your floor plans." actions={<><Button onClick={() => navigate("documents")}>Project files</Button>{busy ? <Button onClick={() => { abort.current?.abort(); setProgress("Build stopped. The saved model is retained."); }}>Stop building</Button> : <Button disabled={!ready || !documents.length} variant="primary" onClick={build}>{model || pending ? "Rebuild schematic model" : "Build a schematic model from the drawings"}</Button>}</>}/>
     <PreviewNote><strong>Schematic: not measured</strong> · Check the footprint, scale and heights. Room names are read by AI; check them.</PreviewNote>
+    {(busy || readingLayers) && <StayOnPageNote what={busy ? "the 3D model build" : "the reading of the wall layers"}/>}
     {(busy || progress) && <p role="status">{progress}</p>}{error && <p role="alert">{error}</p>}
     {pending && <div className="sm-review"><Badge tone="amber">AI preview · Not saved</Badge><Button disabled={busy} variant="primary" onClick={() => { const { model: ready, repaired } = repairFootprints(pending); if (ready.levels.some(l => levelFootprints(l).some(outline => !footprintValid(outline)) || !Number.isFinite(l.height) || l.height < 6 || l.height > 60)) { setError("Correct collapsed outlines and heights outside 6 to 60 ft before saving."); return; } const message = run(m => ready.facade || !m?.facade ? ready : setFacade(ready, m.facade)); if (message) setError(message); else { setPending(null); setProgress(""); setError(""); notify(repaired ? `Schematic saved. ${repaired} outline${repaired === 1 ? "" : "s"} crossed ${repaired === 1 ? "itself and was" : "themselves and were"} redrawn around ${repaired === 1 ? "its" : "their"} corners: check the shape against the sheet.` : "Schematic saved. Check its source sheets and correct the outline or heights as needed."); } }}>Use this schematic model</Button><Button onClick={() => { setPending(null); setProgress(""); }}>Discard preview</Button></div>}
     {!current ? <Panel><Empty title={documents.length ? "Ready to read your floor plans" : "Upload floor plans and building sections"} description="Architectural floor-plan titles identify levels. A section or elevation sheet provides floor heights. Missing scales or heights are labelled as assumptions." action={<Button onClick={() => navigate("documents")}>Open project files</Button>}/></Panel> : <>

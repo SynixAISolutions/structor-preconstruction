@@ -28,6 +28,7 @@ import { getActiveProjectId, useActiveProject } from "../../lib/project-scope";
 import { projectCheckPages, SEARCH_REST_OF_PROJECT } from "../../lib/project-pages-client";
 import type { useExtraction } from "../../lib/use-extraction";
 import { Button, Modal } from "./shared";
+import { StayOnPageNote, useStayOnPage } from "./stay-on-page";
 import { AI_DETAILS, aiName, costNote } from "../../lib/clean-demo";
 
 type TradeState = { status: "queued" | "reading" | "done" | "failed" | "skipped"; done: number; total: number; found: number; note: string };
@@ -117,6 +118,7 @@ export function AiScopeWriter({ review, notify, onOpenFiles, onReview }: { revie
   const latest = useRef(review);
   latest.current = review;
   useEffect(() => () => controller.current?.abort(), []);
+  useStayOnPage(busy, "the scope reading");
   // Every trade starts ticked on DeepSeek; with Claude, which costs money per page, the estimator picks the trades.
   useEffect(() => { if (open && !busy && !chosen.length && reader && reader.reader !== "claude") setChosen(packages.filter(p => (assigned.get(p.id)?.length ?? 0) > 0 || sheetsFor(p.id).length > 0).map(p => p.id)); }, [open, assigned, reader]);
   const [confirming, setConfirming] = useState(false);
@@ -138,7 +140,7 @@ export function AiScopeWriter({ review, notify, onOpenFiles, onReview }: { revie
     const pkg = packages.find(p => p.id === id)!;
     update(id, { status: "reading" });
     const sections = assigned.get(id) ?? [];
-    const tradeText = tradeMemory(memory, pkg, projectId, sections, readers, split.partial.get(id), withDrawings ? sheetSplit.handed.get(id) : []);
+    const tradeText = tradeMemory(memory, pkg, projectId, sections, readers, split.partial.get(id), withDrawings ? sheetSplit.handed.get(id) : [], packages.filter(p => p.id !== id).map(p => p.name));
     const onProgress = (p: { done: number; total: number; note: string }) => update(id, { status: "reading", done: p.done, total: p.total, note: p.note });
     const outcome = toolsOn
       // The AI finds and reads what the trade needs itself, one request a turn, and checks its lines (lib/scope-agent).
@@ -235,6 +237,7 @@ export function AiScopeWriter({ review, notify, onOpenFiles, onReview }: { revie
         </div>
         {uncovered.length > 0 && <details><summary>{uncovered.length} section{uncovered.length === 1 ? "" : "s"} have no trade package yet</summary><p>{uncovered.map(s => `${s.section} ${s.title}`).join(" · ")}</p></details>}
         <p className="ai-privacy">{toolsOn ? "With tools, Structor's AI (Claude) asks for the pages and sheet text it needs, one request a turn; no sheet images are sent." : <>Selected section text goes to Structor's AI (Claude when it is set up on the server), about five pages per request ({Math.ceil(totalPages / 5) + greenRead.requests} requests for {totalPages + greenRead.pages} pages{greenRead.pages ? ", green-building pages included" : ""}){totalSheets ? `, and ${totalSheets} drawing sheets, one image each` : ""}.</>} Every proposal keeps its page and the exact words it relied on.{cost !== null && <> <strong>{toolsOn ? `Reading with tools with ${toolsModel || reader!.model}: up to ${dollars(toolsCap)} a trade, up to ${dollars(cost)} in all.` : `Estimated cost with ${reader!.model}: about ${dollars(cost)}.`}</strong> Pick fewer trades to spend less.</>}</p>
+        {busy && <StayOnPageNote what="the scope reading"/>}
         <div className="proc-form-actions">{busy ? <Button onClick={() => controller.current?.abort()}>Stop and keep finished trades</Button> : <Button onClick={() => setOpen(false)}>Close</Button>}{!busy && finished.length > 0 && <Button disabled={!chosen.length || confirming} onClick={() => { if (cost !== null && cost > CONFIRM_ABOVE) setConfirming(true); else void start(); }}>{`Read again${costNote(cost !== null ? ` · ${about} ${dollars(cost)}` : "")}`}</Button>}<Button variant="primary" disabled={busy || !chosen.length || confirming} onClick={() => { if (!busy && finished.length && onReview) { openTrade(finished[0]); return; } if (cost !== null && cost > CONFIRM_ABOVE) setConfirming(true); else void start(); }}>{busy ? "Reading…" : finished.length && onReview ? `Review ${proposals} proposal${proposals === 1 ? "" : "s"}` : `Read ${chosen.length} trade${chosen.length === 1 ? "" : "s"}${costNote(cost !== null ? ` · ${about} ${dollars(cost)}` : "")}`}</Button></div>
         {confirming && !busy && <div className="ai-cost-confirm" role="alertdialog" aria-label="Confirm the AI reading">
           <p>{AI_DETAILS ? <><strong>This reading costs {about} {dollars(cost ?? 0)} of Claude credits</strong> for {chosen.length} trade{chosen.length === 1 ? "" : "s"}.</> : <><strong>Structor AI will read {chosen.length} trade{chosen.length === 1 ? "" : "s"}.</strong> It takes a few minutes.</>} Read them?</p>

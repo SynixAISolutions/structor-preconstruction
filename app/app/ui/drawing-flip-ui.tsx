@@ -48,7 +48,7 @@ import {
   type FlipRegion,
   type Point,
   type RegionOrigin,
-  type RegionStatus, onPrintedWords } from "../../lib/drawing-flip";
+  type RegionStatus, onPrintedWords, sheetsByTrade } from "../../lib/drawing-flip";
 import { displayDate } from "../../lib/format";
 import { useExtraction } from "../../lib/use-extraction";
 import type { useProcurement } from "../../lib/use-procurement";
@@ -68,6 +68,7 @@ import type { ItemAreas } from "../../lib/sheet-areas";
 import { findItemAreas } from "../../lib/sheet-areas-client";
 import { Badge, Button, Empty, Modal, PageHeader, Panel, PreviewNote, Stats, type ViewProps } from "./shared";
 import "./drawing-flip-ui.css";
+import { StayOnPageNote, useStayOnPage } from "./stay-on-page";
 
 const CURRENT_USER = "Marcel Khoury";
 /** The text mark of a code opened from Tags on sheets: not a trade's, so clicking it filters nothing. */
@@ -507,6 +508,7 @@ export function DrawingFlipWorkspace({ projectName, notify, navigate }: ViewProp
   const [sheetQuery,setSheetQuery] = useState("");
   const [locateTrade,setLocateTrade] = useState("");
   const [locating,setLocating] = useState(false);
+  useStayOnPage(locating, "the search of the drawings");
   const [progress,setProgress] = useState("");
   const [result,setResult] = useState<Awaited<ReturnType<typeof locateScopes>>|null>(null);
   const abort = useRef<AbortController|null>(null);
@@ -557,7 +559,12 @@ export function DrawingFlipWorkspace({ projectName, notify, navigate }: ViewProp
   const linesOn = (p: { documentId: string; pageNumber: number }) => linesByPage.get(`${p.documentId}:${p.pageNumber}`);
   const lineCount = (p: { documentId: string; pageNumber: number }) => showLines ? [...(linesOn(p)?.values() ?? [])].reduce((n, lines) => n + lines.length, 0) : 0;
   const marked = useMemo(() => new Set([...state.regions.filter(r => showGuesses || onPrintedWords(r)).map(r => r.pageId), ...(showLines ? state.pages.filter(p => linesOn(p)?.size).map(p => p.id) : [])]), [state.regions, state.pages, showGuesses, showLines, linesByPage]); // eslint-disable-line react-hooks/exhaustive-deps
-  const flipPages = onlyMarked && marked.size ? state.pages.filter(p => marked.has(p.id)) : state.pages;
+  // Every sheet each trade is on (Marcel, 7 Dec: choose Demolition and step through its sheets in a meeting with the sub).
+  const tradeSheets = useMemo(() => sheetsByTrade(state.pages, state.regions.filter(r => showGuesses || onPrintedWords(r)), p => showLines ? linesOn(p)?.keys() : undefined), [state.regions, state.pages, showGuesses, showLines, linesByPage]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** The trade chosen in the trade filter: Previous and Next then step through its sheets only. */
+  const stepTrade = filters.packageId, stepIds = stepTrade ? tradeSheets.get(stepTrade) ?? [] : [];
+  const stepSet = new Set(stepIds);
+  const flipPages = stepIds.length ? state.pages.filter(p => stepSet.has(p.id)) : onlyMarked && marked.size ? state.pages.filter(p => marked.has(p.id)) : state.pages;
   const page = state.pages.find(item => item.id === pageId) ?? flipPages[0] ?? state.pages[0];
   const activePageId = page?.id ?? "";
   const guesses = state.regions.filter(r => r.pageId === activePageId && !onPrintedWords(r)).length;
@@ -587,7 +594,8 @@ export function DrawingFlipWorkspace({ projectName, notify, navigate }: ViewProp
   const colors = useMemo(() => new Map([...slots].map(([id, slot]) => [id, TRADE_PALETTE[slot][0]])), [slots]);
   const colourName = (packageId: string) => TRADE_PALETTE[slots.get(packageId) ?? 0][1];
   const panelHere = panel.pageId === activePageId ? panel : { trade: "", item: "" };
-  const openTrade = panelHere.trade, tradeOnSheet = onSheet.find(t => t.packageId === openTrade);
+  // Stepping through a trade's sheets opens its items on each one.
+  const openTrade = panelHere.trade || stepTrade, tradeOnSheet = onSheet.find(t => t.packageId === openTrade);
   const openItem: SheetItem | null = tradeOnSheet?.items.find(item => item.key === panelHere.item) ?? (selected ? tradeOnSheet?.items.find(item => item.regionIds.includes(selected.id)) : undefined) ?? null;
   const openScope = openItem?.scopeId ? procurement.scopes.find(scope => scope.id === openItem.scopeId) : undefined;
   const nameOf = (packageId: string) => procurement.packages.find(pkg => pkg.id === packageId)?.name ?? "Trade";
@@ -713,6 +721,17 @@ export function DrawingFlipWorkspace({ projectName, notify, navigate }: ViewProp
     }catch(error){setProgress(error instanceof Error?error.message:"Finding scopes failed. Try again.");}finally{setLocating(false);}
   }
   function movePage(next: number) { const target = flipPages[(next + flipPages.length) % flipPages.length]; if (target) { setPageId(target.id); setRegionId(""); } }
+  /** Chooses the trade to step through: its first sheet opens unless the open sheet is one of its own. */
+  function stepThrough(packageId: string) {
+    setFilters(current => ({ ...current, packageId }));
+    setRegionId(""); setPanel({ pageId: "", trade: "", item: "" }); setMode("regions");
+    const ids = packageId ? tradeSheets.get(packageId) ?? [] : [];
+    if (ids.length && !ids.includes(activePageId)) setPageId(ids[0]);
+  }
+  /** A sheet's marks for the trade being stepped through, or every trade's. */
+  const marksOn = (p: DrawingPage) => stepTrade
+    ? state.regions.filter(r => r.pageId === p.id && r.packageId === stepTrade && (showGuesses || onPrintedWords(r))).length + (showLines ? linesOn(p)?.get(stepTrade)?.length ?? 0 : 0)
+    : state.regions.filter(r => r.pageId === p.id).length + lineCount(p);
   function saveMark() {
     if (!markBox || !page) return;
     if (markBox.width < 0.005 || markBox.height < 0.005) { notify("Drag the box over the area first: it is too small to see."); return; }
@@ -746,11 +765,12 @@ export function DrawingFlipWorkspace({ projectName, notify, navigate }: ViewProp
     {waiting > 0 && <Panel className="flip-place-panel" title={`${waiting} highlight${waiting === 1 ? "" : "s"} from the AI's scope readings ${waiting === 1 ? "isn't" : "aren't"} on the drawings yet`} subtitle="Each one marks the printed words a bid-form line was read from, in its trade's colour, linked to that line. They go on as Structor proposals for you to approve or correct here."><Button variant="primary" onClick={placeHighlights}><LocateFixed size={16}/>Show them on the drawings</Button></Panel>}
     <Stats items={[{ label: "Drawing pages", value: state.pages.length, detail: `${summary.regions} mapped regions` }, { label: "Approved regions", value: summary.approved, detail: `${summary.corrected} trade correction${summary.corrected === 1 ? "" : "s"} retained`, tone: "green" }, { label: "Awaiting review", value: summary.pendingReview, detail: "Contractor decision required", tone: summary.pendingReview ? "orange" : "green" }, { label: "Unlocated scope", value: missing.length, detail: "Items without a drawing region", tone: missing.length ? "orange" : "green" }]}/>
 
-    <Panel className="flip-find-panel" title="Find scope on drawings" subtitle="Choose a trade. Marks are AI proposals; check their confidence and position on the original sheet."><div className="flip-ai-controls"><label className="ui-field">Trade<select value={locateTrade} disabled={locating} onChange={e=>{setLocateTrade(e.target.value);setResult(null);setProgress("");}}><option value="">Choose trade…</option>{procurement.packages.map(p=><option key={p.id} value={p.id}>{p.name} · {missing.filter(s=>s.packageId===p.id||s.allTrades).length} unlocated</option>)}</select></label><Button variant="primary" disabled={locating||!locateTrade||!missing.some(s=>s.packageId===locateTrade||s.allTrades)} onClick={()=>void findOnDrawings()}>Find on drawings</Button>{locating&&<Button onClick={()=>abort.current?.abort()}>Stop reading</Button>}</div>{progress&&<p role="status">{progress}</p>}{result&&<div className="flip-ai-results">{!result.regions.length&&<p>No usable marks found. Check the sheet yourself.</p>}{result.regions.map((r,i)=><p key={i}>{state.pages.find(p=>p.id===r.pageId)?.sheet} · {r.label} · {Math.round((r.confidence??0)*100)}% · Awaiting review</p>)}{result.dropped.map((d,i)=><p key={`d-${i}`}>Not marked: {d.what} · {d.reason}</p>)}{result.failures.map((f,i)=><p role="alert" key={`f-${i}`}>{f.sheet}: {f.error}</p>)}</div>}</Panel>
+    <Panel className="flip-find-panel" title="Find scope on drawings" subtitle="Choose a trade. Marks are AI proposals; check their confidence and position on the original sheet."><div className="flip-ai-controls"><label className="ui-field">Trade<select value={locateTrade} disabled={locating} onChange={e=>{setLocateTrade(e.target.value);setResult(null);setProgress("");}}><option value="">Choose trade…</option>{procurement.packages.map(p=><option key={p.id} value={p.id}>{p.name} · {missing.filter(s=>s.packageId===p.id||s.allTrades).length} unlocated</option>)}</select></label><Button variant="primary" disabled={locating||!locateTrade||!missing.some(s=>s.packageId===locateTrade||s.allTrades)} onClick={()=>void findOnDrawings()}>Find on drawings</Button>{locating&&<Button onClick={()=>abort.current?.abort()}>Stop reading</Button>}</div>{locating&&<StayOnPageNote what="the search of the drawings"/>}{progress&&<p role="status">{progress}</p>}{result&&<div className="flip-ai-results">{!result.regions.length&&<p>No usable marks found. Check the sheet yourself.</p>}{result.regions.map((r,i)=><p key={i}>{state.pages.find(p=>p.id===r.pageId)?.sheet} · {r.label} · {Math.round((r.confidence??0)*100)}% · Awaiting review</p>)}{result.dropped.map((d,i)=><p key={`d-${i}`}>Not marked: {d.what} · {d.reason}</p>)}{result.failures.map((f,i)=><p role="alert" key={`f-${i}`}>{f.sheet}: {f.error}</p>)}</div>}</Panel>
     <div className="flip-toolbar ui-panel">
       <label className="flip-sheet-select flip-sheet-search"><span>Search sheets</span><input type="search" value={sheetQuery} onChange={e=>setSheetQuery(e.target.value)} placeholder="Number or title"/></label>
-      {marked.size > 0 && <label className="flip-corrected flip-only-marked"><input type="checkbox" checked={onlyMarked} onChange={event => { setOnlyMarked(event.target.checked); setRegionId(""); }}/>Only sheets with highlights ({marked.size})</label>}
-      <label className="flip-sheet-select"><span>Drawing sheet · {pickerPages.length} of {state.pages.length}</span><select value={activePageId} onChange={event=>{setPageId(event.target.value);setRegionId("");}}>{!pickerPages.some(p=>p.id===activePageId)&&<option value={activePageId}>{page.sheet} · Current sheet</option>}{disciplines.map(d=><optgroup key={d} label={`${d} (${pickerPages.filter(p=>(p.discipline||"Other")===d).length})`}>{pickerPages.filter(p=>(p.discipline||"Other")===d).map(p=><option key={p.id} value={p.id}>{p.sheet} · {p.title} · {state.regions.filter(r=>r.pageId===p.id).length+lineCount(p)} highlights</option>)}</optgroup>)}</select>{!pickerPages.length&&<small role="status">No sheets match.</small>}</label>
+      <label className="flip-sheet-select flip-step-trade"><span>Step through a trade</span><select value={stepTrade} onChange={event => stepThrough(event.target.value)}><option value="">Every trade</option>{procurement.packages.map(pkg => { const n = tradeSheets.get(pkg.id)?.length ?? 0; return <option value={pkg.id} key={pkg.id}>{pkg.name} · {n ? count(n, "sheet") : "no sheets yet"}</option>; })}</select></label>
+      {marked.size > 0 && !stepTrade && <label className="flip-corrected flip-only-marked"><input type="checkbox" checked={onlyMarked} onChange={event => { setOnlyMarked(event.target.checked); setRegionId(""); }}/>Only sheets with highlights ({marked.size})</label>}
+      <label className="flip-sheet-select"><span>{stepIds.length ? `${nameOf(stepTrade)}'s sheets` : "Drawing sheet"} · {pickerPages.length} of {state.pages.length}</span><select value={activePageId} onChange={event=>{setPageId(event.target.value);setRegionId("");}}>{!pickerPages.some(p=>p.id===activePageId)&&<option value={activePageId}>{page.sheet} · Current sheet</option>}{disciplines.map(d=><optgroup key={d} label={`${d} (${pickerPages.filter(p=>(p.discipline||"Other")===d).length})`}>{pickerPages.filter(p=>(p.discipline||"Other")===d).map(p=><option key={p.id} value={p.id}>{p.sheet} · {p.title} · {count(marksOn(p), "highlight")}</option>)}</optgroup>)}</select>{!pickerPages.length&&<small role="status">No sheets match.</small>}</label>
       <div className="flip-page-nav"><button aria-label="Previous drawing" onClick={() => movePage(pageIndex - 1)}><ArrowLeft size={16}/></button><span>{pageIndex + 1} / {flipPages.length}</span><button aria-label="Next drawing" onClick={() => movePage(pageIndex + 1)}><ArrowRight size={16}/></button></div>
       <div className="flip-page-meta"><strong>{page.discipline} · Revision {page.revision || "—"}</strong><span>{page.documentName} · PDF page {page.pageNumber}</span></div>
       <Badge tone={pageSummary.pendingReview ? "orange" : "green"}>{pageSummary.pendingReview ? `${pageSummary.pendingReview} to review` : !pageSummary.regions ? "No regions" : "Page reviewed"}</Badge>
@@ -760,7 +780,6 @@ export function DrawingFlipWorkspace({ projectName, notify, navigate }: ViewProp
       <section className="ui-panel flip-viewer-panel">
         <div className="flip-filterbar">
           <label className="flip-search"><Search size={15}/><input aria-label="Search drawing regions" value={filters.query} onChange={event => setFilters({ ...filters, query: event.target.value })} placeholder="Search regions…"/></label>
-          <select aria-label="Filter by trade" value={filters.packageId} onChange={event => setFilters({ ...filters, packageId: event.target.value })}><option value="">All trades</option>{procurement.packages.map(pkg => <option value={pkg.id} key={pkg.id}>{pkg.division} · {pkg.name} ({legend.find(item => item.packageId === pkg.id)?.regions ?? 0})</option>)}</select>
           <select aria-label="Filter by person" value={owner} onChange={event => setOwner(event.target.value)}><option value="">All owners</option>{owners.map(name => <option key={name} value={name}>{name}'s trades</option>)}</select>
           <select aria-label="Filter by review status" value={filters.status} onChange={event => setFilters({ ...filters, status: event.target.value as Filters["status"] })}><option value="">All review states</option><option value="pending-review">Awaiting review</option><option value="approved">Approved</option></select>
           <select aria-label="Filter by origin" value={filters.origin} onChange={event => setFilters({ ...filters, origin: event.target.value as Filters["origin"] })}><option value="">All origins</option><option value="ai">Structor AI</option><option value="estimator">Estimator</option></select>
@@ -780,20 +799,24 @@ export function DrawingFlipWorkspace({ projectName, notify, navigate }: ViewProp
                 ? "AI area guesses are hidden."
                 : "No highlights yet. Review AI scope proposals or use Mark region to add one."}
           </div>}
-          <DrawingCanvas expandable={false} page={page} regions={visible} selectedId={selected?.id ?? ""} colors={colors} onSelect={selectRegion} focusTrade={openTrade || undefined} areas={shownAreas} navigation={{ label: `${page.sheet} · ${pageIndex + 1} / ${flipPages.length}`, onPrev: () => movePage(pageIndex - 1), onNext: () => movePage(pageIndex + 1) }} markScope={{ box: markBox, onBox: setMarkBox, form: markForm }} textMarks={textMarks} onTextMark={(id, quote) => { if (id !== TAG_MARK) selectLine(id, quote); }} fullPage={fullPage} onFullPage={setFullPage} regionDetail={fullDetail} trace={trace} traceActions={traceActions} comparison={comparedEvent && selected ? { regionId: selected.id, from: comparedEvent.from } : null} focus={focus} describe={describe} onClearComparison={() => setComparison(null)}/>
+          <DrawingCanvas expandable={false} page={page} regions={visible} selectedId={selected?.id ?? ""} colors={colors} onSelect={selectRegion} focusTrade={openTrade || undefined} areas={shownAreas} navigation={{ label: `${stepIds.length ? `${nameOf(stepTrade)} · ` : ""}${page.sheet} · ${pageIndex + 1} / ${flipPages.length}`, onPrev: () => movePage(pageIndex - 1), onNext: () => movePage(pageIndex + 1) }} markScope={{ box: markBox, onBox: setMarkBox, form: markForm }} textMarks={textMarks} onTextMark={(id, quote) => { if (id !== TAG_MARK) selectLine(id, quote); }} fullPage={fullPage} onFullPage={setFullPage} regionDetail={fullDetail} trace={trace} traceActions={traceActions} comparison={comparedEvent && selected ? { regionId: selected.id, from: comparedEvent.from } : null} focus={focus} describe={describe} onClearComparison={() => setComparison(null)}/>
         </div>
         <div className="flip-region-strip">{visible.map(region => <button key={region.id} className={selected?.id === region.id ? "selected" : ""} onClick={() => selectRegion(region.id)}><i style={{ background: colors.get(region.packageId) }}/><span><strong>{region.number} · {region.label}</strong><small>{procurement.packages.find(pkg => pkg.id === region.packageId)?.name} · {region.status === "pending-review" ? "Awaiting contractor" : "Approved"}</small></span><ChevronRight size={15}/></button>)}</div>
       </section>
 
       <aside className="flip-inspector">
         <div className="flip-side-tabs" role="group" aria-label="Drawing inspector"><button aria-pressed={mode === "regions"} className={mode === "regions" ? "active" : ""} onClick={() => setMode("regions")}><MousePointer2 size={14}/>Trades</button><button aria-pressed={mode === "corrections"} className={mode === "corrections" ? "active" : ""} onClick={() => setMode("corrections")}><History size={14}/>Corrections</button><button aria-pressed={mode === "unlocated"} className={mode === "unlocated" ? "active" : ""} onClick={() => setMode("unlocated")}><LocateFixed size={14}/>Unlocated</button></div>
+        {mode === "regions" && stepTrade && <Panel className="flip-trades flip-step-sheets" title={stepIds.length ? `${nameOf(stepTrade)} is on ${count(stepIds.length, "sheet")}` : `No sheet shows ${nameOf(stepTrade)} yet`} subtitle={stepIds.length ? "Previous and Next step through these sheets only. Choose one to open it." : "None of its highlights or printed lines are on the drawings yet. Find its scope on the drawings above, or choose Every trade."}>
+          {stepIds.length > 0 && <div className="flip-item-list">{flipPages.map((p, i) => <button key={p.id} aria-current={p.id === activePageId ? "page" : undefined} className={p.id === activePageId ? "active" : undefined} onClick={() => { setPageId(p.id); setRegionId(""); }}><span><strong>{i + 1}. {p.sheet}{p.title ? ` · ${p.title}` : ""}</strong><small>{count(marksOn(p), "highlight")}</small></span><ChevronRight size={14}/></button>)}</div>}
+          <button className="flip-back" onClick={() => stepThrough("")}><ArrowLeft size={14}/>Every trade</button>
+        </Panel>}
         {mode === "regions" && !openTrade && <Panel className="flip-trades" title={`Trades on ${page.sheet}`} subtitle="Each colour is one trade's scope on this sheet. Choose a colour to see its items.">
           {onSheet.length ? <div className="flip-item-list">{onSheet.map(t => <button key={t.packageId} onClick={() => showTrade(t.packageId)}><i style={{ background: colors.get(t.packageId) }}/><span><strong>{colourName(t.packageId)} – {nameOf(t.packageId)}</strong><small>{count(t.items.length, "item")} · {count(t.marks, "mark")} on the sheet{ownerOf(t.packageId) ? ` · ${ownerOf(t.packageId)}` : ""}</small></span><ChevronRight size={14}/></button>)}</div>
             : <Empty title="No trade scope on this sheet" description="Highlights and the lines the read of every sheet found here appear as trade colours."/>}
         </Panel>}
         {mode === "regions" && openTrade && !openItem && <Panel className="flip-trades">
-          <button className="flip-back" onClick={showAllTrades}><ArrowLeft size={14}/>All trades</button>
-          <div className="flip-trade-head"><i style={{ background: colors.get(openTrade) }}/><div><h2>{colourName(openTrade)} – {nameOf(openTrade)}</h2><small>{count(tradeOnSheet?.items.length ?? 0, "item")} on {page.sheet}{ownerOf(openTrade) ? ` · ${ownerOf(openTrade)}` : ""} · the other trades are dimmed</small></div></div>
+          {!stepTrade && <button className="flip-back" onClick={showAllTrades}><ArrowLeft size={14}/>All trades</button>}
+          <div className="flip-trade-head"><i style={{ background: colors.get(openTrade) }}/><div><h2>{colourName(openTrade)} – {nameOf(openTrade)}</h2><small>{count(tradeOnSheet?.items.length ?? 0, "item")} on {page.sheet}{ownerOf(openTrade) ? ` · ${ownerOf(openTrade)}` : ""} · {stepTrade ? "the other trades are hidden" : "the other trades are dimmed"}</small></div></div>
           {tradeOnSheet ? <div className="flip-item-list">{tradeOnSheet.items.map(item => { const scope = item.scopeId ? procurement.scopes.find(x => x.id === item.scopeId) : undefined; return <button key={item.key} onClick={() => showItem(item)}><span><strong>{item.title}</strong><small>{scope ? `${scope.source || "No source"} · ${scope.status === "approved" ? "Approved" : "Needs review"}` : "Not in the bid form yet"} · {count(item.regionIds.length + item.lines.length, "mark")}</small></span><ChevronRight size={14}/></button>; })}</div>
             : <p className="flip-item-note">No {nameOf(openTrade)} scope is shown on this sheet with the current filters.</p>}
         </Panel>}

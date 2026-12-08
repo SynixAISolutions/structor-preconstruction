@@ -1,8 +1,16 @@
-import { acceptDraft, ExtractionRuleError, type Draft, type ExtractionRun, type ExtractionState, type RegionDraft, type ReviewRecords } from "./extraction";
+import { acceptDraft, AI_ACTOR, ExtractionRuleError, type Draft, type ExtractionRun, type ExtractionState, type RegionDraft, type ReviewRecords } from "./extraction";
 import { addRegion, approveRegion, linkScope, type Point } from "./drawing-flip";
 import { addScope, applyScopeToAllTrades, approveScope, combinePackages, type Procurement } from "./procurement";
 
 export type GeneralScope = { id: string; title: string; detail: string; source: string };
+/**
+ * A finding the automatic reading set aside because its line was already in the bid form (lib/extraction addRunToBidForms):
+ * nobody rejected it, so it isn't listed as Rejected in the trade (Marcel, 7 Dec: "Why is it rejected? ... It automatically
+ * rejected it by itself"). It stays in the run's audit in AI scope review.
+ */
+export const setAside = (d: Pick<Draft, "status" | "reviewedBy"> & { rejection?: { reason: string } | null }): boolean =>
+  d.status === "rejected" && d.reviewedBy === AI_ACTOR && d.rejection?.reason === "duplicate";
+
 /**
  * The AI's proposals still to review in a trade's bid form: an accepted line or highlight now lives in the bid form or on
  * Drawing Flip. With the runs, the ones waiting come before the rejected ones and the newest reading's first, in the
@@ -10,7 +18,7 @@ export type GeneralScope = { id: string; title: string; detail: string; source: 
  * it scanned": a new reading's lines sat below the older ones).
  */
 export function inlineDrafts(drafts: Draft[], packageId: string, runs?: Pick<ExtractionRun, "id" | "finishedAt">[]): Draft[] {
-  const shown = drafts.filter(d => d.packageId === packageId && !d.removed && !(d.kind !== "quantity" && d.status === "accepted"));
+  const shown = drafts.filter(d => d.packageId === packageId && !d.removed && !(d.kind !== "quantity" && d.status === "accepted") && !setAside(d));
   if (!runs) return shown;
   const finished = new Map(runs.map(r => [r.id, r.finishedAt]));
   const at = (d: Draft) => finished.get(d.runId) ?? "";

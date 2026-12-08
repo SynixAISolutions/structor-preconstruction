@@ -31,6 +31,7 @@
 @media (max-width:640px){.scope-open-source{padding:6px}.scope-open-source span{display:none}}
 /* Where a trade is on the drawings, by printed text (drawing-references.tsx). */
 .pkg-drawing-refs{display:grid;gap:8px;margin:0 16px 12px;padding:10px 12px;border:1px solid #e3e8e3;border-radius:9px;background:#fbfcfa}
+.pkg-drawing-notice{margin:0}
 .pkg-drawing-refs header{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px;color:#3c4d5c}
 .pkg-drawing-refs header svg{color:#16a34a}
 .pkg-drawing-refs header small{color:#7d8a92;font-size:11px}

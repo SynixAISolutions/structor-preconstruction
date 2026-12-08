@@ -371,7 +371,7 @@ async function start(projectId: string, documents: StoredDocument[], target: { k
         const register = drawingRegister(storedDocuments(projectId) ?? documents);
         const sheetNotes = tradeNotes(readDraft<AiReferences | null>(projectId, AI_REFERENCES_KEY, null), register.map(r => `${r.doc.id}:${r.page}`).join("|"), register, pkg.id, new Set(sheets.map(r => `${r.doc.id}:${r.page}`)));
         const outcome = await readTradeScope({
-          pkg, sections, sheets, notes: sheetNotes, partOnly: split.partial.get(pkg.id) ?? [], signal: controller.signal, memory: tradeMemory(memory.entries, pkg, projectId, sections, readers, split.partial.get(pkg.id), handed.get(pkg.id)),
+          pkg, sections, sheets, notes: sheetNotes, partOnly: split.partial.get(pkg.id) ?? [], signal: controller.signal, memory: tradeMemory(memory.entries, pkg, projectId, sections, readers, split.partial.get(pkg.id), handed.get(pkg.id), procurement.packages.filter(p => p.id !== pkg.id).map(p => p.name)),
           owners, leavesOut: leaves(pkg), borrowed, printed, memoryLines: tradeLines(memory.entries, pkg, projectId),
           // The lines its own pages don't settle, on the rest of the project: off until measured further (lib/project-pages-client).
           ...(SEARCH_REST_OF_PROJECT ? { projectPages: () => projectCheckPages(storedDocuments(projectId) ?? documents) } : {}),

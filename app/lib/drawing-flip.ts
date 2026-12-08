@@ -199,6 +199,21 @@ export function tradeLegend(state: DrawingFlipState, procurement: Procurement, p
     .sort((a, b) => a.division.localeCompare(b.division) || a.name.localeCompare(b.name));
 }
 
+/**
+ * Every sheet each trade is on, in the set's sheet order (Marcel, 7 Dec: in a meeting with the demolition sub, pick
+ * Demolition and step through every sheet it is on, rather than flipping until one turns up). A sheet counts for a trade
+ * when it carries one of the trade's highlights or a printed line the read of every sheet gave the trade.
+ */
+export function sheetsByTrade(pages: readonly DrawingPage[], regions: readonly Pick<FlipRegion, "pageId" | "packageId">[], tradesPrinted: (page: DrawingPage) => Iterable<string> | undefined): Map<string, string[]> {
+  const onPage = new Map<string, Set<string>>();
+  const add = (pageId: string, packageId: string) => { const trades = onPage.get(pageId) ?? new Set<string>(); trades.add(packageId); onPage.set(pageId, trades); };
+  for (const region of regions) add(region.pageId, region.packageId);
+  for (const page of pages) for (const packageId of tradesPrinted(page) ?? []) add(page.id, packageId);
+  const out = new Map<string, string[]>();
+  for (const page of pages) for (const packageId of onPage.get(page.id) ?? []) out.set(packageId, [...(out.get(packageId) ?? []), page.id]);
+  return out;
+}
+
 export type FlipSummary = { regions: number; pendingReview: number; approved: number; corrected: number; withoutScope: number };
 
 /** Headline counts for the whole set or one page. */

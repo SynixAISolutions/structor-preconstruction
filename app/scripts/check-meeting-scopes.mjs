@@ -126,5 +126,14 @@ assert.throws(()=>S.addGeneralScopes({...review.procurement,packages:[]},general
   assert.deepEqual(S.inlineDrafts(drafts, "drywall").map(x => x.id), ["s1", "o1", "o2", "n1", "n2"], "Without the runs, the stored order");
   assert.equal(S.newestRun(drafts, runs), "new");
   assert.equal(S.newestRun([d("s1", "sample")], runs), null, "The illustrative sample is never new");
+  // Marcel, 7 Dec: a line showed Rejected that nobody rejected. The reading had set it aside as already in the bid form.
+  const aside = { ...d("a1", "new", "rejected"), reviewedBy: E.AI_ACTOR, rejection: { reason: "duplicate", note: "Already in the bid form." } };
+  const byPerson = { ...d("p1", "new", "rejected"), reviewedBy: "Marcel Khoury", rejection: { reason: "duplicate", note: "" } };
+  const listed = S.inlineDrafts([...drafts, aside, byPerson], "drywall", runs).map(x => x.id);
+  assert.ok(!listed.includes("a1"), "A line the reading set aside as already in the bid form isn't listed as Rejected");
+  assert.ok(listed.includes("p1"), "A line a person rejected stays listed, last, to restore");
+  assert.equal(S.setAside(aside), true);
+  assert.equal(S.setAside(byPerson), false);
+  assert.equal(S.setAside({ ...aside, rejection: { reason: "not-required", note: "" } }), false, "Only the reading's own duplicates");
 }
 console.log('Meeting scope checks passed: inline accept/move/reject/delete, approving a line places its highlights, the AI highlights placed on Drawing Flip before approval, audit, drawing unlinking, all-trade requirements and idempotency, combining trades.');
