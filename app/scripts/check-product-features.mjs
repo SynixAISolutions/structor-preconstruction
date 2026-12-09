@@ -66,6 +66,14 @@ for (const text of strings) {
 const page = readFileSync(new URL("../app/ui/features-roadmap.tsx", import.meta.url), "utf8").split("\n").filter(line => !line.trim().startsWith("//"));
 assert(!page.some(line => NO_AI_DETAILS.test(line)), "The page's own text names no AI cost or model");
 assert.equal(AI_DETAILS, false, "AI costs and model names stay off the whole site");
+
+// No client name on the page (Danial, 9 Dec: "dont mention MCN ... in the features page"): not in its words, its own text
+// or its Help & glossary guide. The general contractor stays "the general contractor".
+const CLIENT = /\bMCN\b/;
+for (const text of strings) assert(!CLIENT.test(text), `No client name on Features & roadmap: "${text.slice(0, 80)}"`);
+assert(!page.some(line => CLIENT.test(line)), "The page's own text names no client");
+const { pageGuides } = await import("../lib/manual-pages.ts");
+assert(!CLIENT.test(JSON.stringify(pageGuides.find(guide => guide.id === "features"))), "The page's guide names no client");
 assert.equal(costNote(" · $0.07"), "", "An AI reading's cost is left out");
 assert.equal(aiName("claude-haiku-5-5"), "Structor AI", "The reader is Structor AI, not a model name");
 

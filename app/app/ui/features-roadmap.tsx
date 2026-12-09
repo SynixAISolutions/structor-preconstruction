@@ -23,7 +23,7 @@ const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
 const STATUS_ICON: Record<FeatureStatus, typeof Check> = { demo: Check, held: EyeOff, live: Check };
 const STAGE_ICON: Record<RoadmapStage, typeof Check> = { testing: FlaskConical, next: Hammer, planned: CalendarClock };
 const STAGE_NOTE: Record<RoadmapStage, string> = {
-  testing: "Built, and being measured on MCN's jobs.",
+  testing: "Built, and being measured on live jobs.",
   next: "Being built next.",
   planned: "On the roadmap after that.",
 };
@@ -114,7 +114,7 @@ export function FeaturesRoadmap({ navigate }: { navigate: (screen: Screen) => vo
     <section className="fr-section" id="fr-next" aria-labelledby="fr-next-title">
       <header className="fr-section-head">
         <h2 id="fr-next-title">What ships next</h2>
-        <p>Drawn from MCN's own feature list and what its estimators asked for on live bids.</p>
+        <p>Drawn from the feature list of the general contractor Structor is built with, and from what its estimators asked for on live bids.</p>
       </header>
       <div className="fr-board">
         {roadmapByStage().map(({ stage, items }) => {

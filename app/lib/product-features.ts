@@ -49,18 +49,18 @@ export const ACCURACY_TESTS: AccuracyTest[] = [
   {
     id: "whittier",
     title: "Whittier Elementary School Modernization",
-    basis: "MCN's own bid form for Demolition & abatement, Drywall and Doors: 103 lines, checked by hand one by one, with the same rules for both tools (23 Nov 2026).",
+    basis: "The general contractor's own bid form for Demolition & abatement, Drywall and Doors: 103 lines, checked by hand one by one, with the same rules for both tools (23 Nov 2026).",
     bars: [
       { label: "Structor", found: 79, total: 103, ours: true },
-      { label: "The AI scope tool MCN used on the same job", found: 20, total: 103, note: "33 of 103 when the lines it filed under other trades are counted", ours: false },
+      { label: "The AI scope tool the contractor used on the same job", found: 20, total: 103, note: "33 of 103 when the lines it filed under other trades are counted", ours: false },
     ],
   },
   {
     id: "drywall",
     title: "Drywall, the largest trade on Whittier",
-    basis: "69 lines on MCN's Drywall bid form. The standard lines are the ones MCN's past bid forms repeat, added with one click; with the rest of the lines Structor offered, all 69 were there for the estimator (24 Nov 2026).",
+    basis: "69 lines on the contractor's Drywall bid form. The standard lines are the ones its past bid forms repeat, added with one click; with the rest of the lines Structor offered, all 69 were there for the estimator (24 Nov 2026).",
     bars: [
-      { label: "Structor with MCN's standard lines", found: 61, total: 69, ours: true },
+      { label: "Structor with the contractor's standard lines", found: 61, total: 69, ours: true },
     ],
   },
 ];
@@ -71,9 +71,9 @@ export const WRITTEN_LINES = { trades: ["Demolition", "Drywall", "Doors"], other
 /** How Structor's scopes get more accurate: the loop every reading goes through. */
 export const ACCURACY_LOOP: { step: string; detail: string }[] = [
   { step: "Reads everything", detail: "Every specification section, paragraph by paragraph, and the notes on every drawing sheet. On 2626 Penn Ave, 323 sheets were read in about seven minutes." },
-  { step: "Splits it the contractor's way", detail: "Each section goes to the trade the contractor's own bid forms give it, so Drywall reads every section MCN buys from its drywall subcontractor, sheathing, insulation and framing included." },
+  { step: "Splits it the contractor's way", detail: "Each section goes to the trade the contractor's own bid forms give it, so Drywall reads every section the contractor buys from its drywall subcontractor, sheathing, insulation and framing included." },
   { step: "Checks the AI's work", detail: "Every line quotes its page. Plain rules then check it: each finish and wall tag in the schedules gets a line, tags from other projects are dropped, and repeats merge." },
-  { step: "Learns from every job", detail: "An estimator's corrections, five of MCN's past bid forms and its 76 trade checklists teach the AI memory, and every later reading uses it." },
+  { step: "Learns from every job", detail: "An estimator's corrections, five of the contractor's past bid forms and its 76 trade checklists teach the AI memory, and every later reading uses it." },
 ];
 
 // ---------- Why Structor: where other tools stop ----------
@@ -86,7 +86,7 @@ export const EDGES: Edge[] = [
   { capability: "Gets better with every job", others: "The same correction, again, on the next project.", structor: "Corrections become company rules, with project-only exceptions, and every reading uses them." },
   { capability: "Drawings, scope and 3D tied together", others: "A drawing viewer, a takeoff tool and a modelling tool, each on its own.", structor: "Drawing Flip, item areas, tag counts and a 3D model of the building, from the same reading." },
   { capability: "One flow to a signed subcontract", others: "A bid platform, leveling spreadsheets and contract documents in separate places.", structor: "Scope, bid form, subcontractor portal, leveling, best and final, award, Exhibit A and subcontract, in one place." },
-  { capability: "Built on live bids with a general contractor", others: "General purpose, not tuned to how a contractor buys its work.", structor: "Shaped week by week by MCN's estimators on real jobs: Whittier Elementary, Jelleff Recreation Center, 2626 Penn Ave." },
+  { capability: "Built on live bids with a general contractor", others: "General purpose, not tuned to how a contractor buys its work.", structor: "Shaped week by week by a general contractor's estimators on real jobs: Whittier Elementary, Jelleff Recreation Center, 2626 Penn Ave." },
 ];
 
 // ---------- Everything Structor does today ----------
@@ -113,8 +113,8 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
     features: [
       { name: "Every trade's scope, written line by line", detail: "Structor reads the specifications and the drawings and writes each trade's scope. Every line keeps its page and the words it came from, and nothing reaches a bid form until an estimator accepts it.", screen: "scopes" },
       { name: "The contractor's own trade split", detail: "Packages follow the contractor's bid forms, not generic divisions: a section a trade buys elsewhere is left out, and one several trades share goes to each of them.", screen: "scopes" },
-      { name: "General and detailed scope", detail: "Each trade has its general scope checklist and its detailed scope under headings, the way MCN writes them.", screen: "scopes" },
-      { name: "Standard scope and standard lines", detail: "MCN's 76 trade checklists, and the lines its past bid forms repeat, offered per trade to add with one click.", screen: "scopes" },
+      { name: "General and detailed scope", detail: "Each trade has its general scope checklist and its detailed scope under headings, the way the contractor writes them.", screen: "scopes" },
+      { name: "Standard scope and standard lines", detail: "The contractor's 76 trade checklists, and the lines its past bid forms repeat, offered per trade to add with one click.", screen: "scopes" },
       { name: "Checks on the AI's work", detail: "Every finish and wall tag in the schedules and legends gets a line, tags borrowed from another project are dropped, exact repeats merge and near-repeats wait for a person.", screen: "scopes" },
       { name: "Notes that fit several trades", detail: "A drawing note that fits more than one trade waits for a person to choose, and the choice follows that note to the other sheets.", screen: "scopes" },
       { name: "Green-building requirements", detail: "Division 01 sustainability requirements, such as recycled content, waste diversion and documentation, written into every trade they apply to.", screen: "scopes" },
@@ -166,7 +166,7 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
     title: "Estimate and budget",
     summary: "The estimate, the budget and the savings, built from the same scope.",
     features: [
-      { name: "Quantity takeoffs", detail: "Each trade's detailed takeoff: every bid-form line with its quantity, unit price and extended total, and the in-house estimate. Exports the takeoff workbook in MCN's own format.", screen: "takeoffs" },
+      { name: "Quantity takeoffs", detail: "Each trade's detailed takeoff: every bid-form line with its quantity, unit price and extended total, and the in-house estimate. Exports the takeoff workbook in the contractor's own format.", screen: "takeoffs" },
       { name: "Budget summary", detail: "Direct and indirect costs by trade and cost code, forecasts from the in-house estimate or the leveled bids, budget versions and their trends. The owner's budget file can be read in.", screen: "budget" },
       { name: "Value engineering", detail: "A target reduction, ideas priced by subcontractors, and accepted savings applied to the bid and the budget.", screen: "value-engineering" },
       { name: "Allowances", detail: "Amounts held for work not yet defined, with their source, owner and decision.", screen: "allowances" },
@@ -215,7 +215,7 @@ export const STAGE_LABEL: Record<RoadmapStage, string> = { testing: "In testing"
 export type RoadmapItem = { name: string; detail: string; stage: RoadmapStage; theme: "Accuracy" | "Estimating" | "Bidding & contracts" | "Drawings & 3D" | "Platform" };
 
 export const ROADMAP: RoadmapItem[] = [
-  { stage: "testing", theme: "Accuracy", name: "Reading with tools", detail: "The AI works through the set like an estimator: it lists the sheets and sections, searches, reads what each trade needs and checks every line on its page before finishing. Being measured against MCN's bid forms before it replaces today's reading." },
+  { stage: "testing", theme: "Accuracy", name: "Reading with tools", detail: "The AI works through the set like an estimator: it lists the sheets and sections, searches, reads what each trade needs and checks every line on its page before finishing. Being measured against the contractor's bid forms before it replaces today's reading." },
   { stage: "testing", theme: "Estimating", name: "Quantities from the drawings", detail: "A quantity for every scope line, read from the drawings, with Structor doing the arithmetic. Each stays Not checked until an estimator confirms it, and the detailed takeoff fills itself." },
   { stage: "next", theme: "Platform", name: "Accounts and permissions", detail: "A sign-in for each person with roles for project managers, estimators and division leaders, in place of the shared team password." },
   { stage: "next", theme: "Bidding & contracts", name: "Contract rounds to a signed subcontract", detail: "Every round of the subcontract with the subcontractor kept as a version, ending in the DocuSign-executed final." },
@@ -225,7 +225,7 @@ export const ROADMAP: RoadmapItem[] = [
   { stage: "next", theme: "Drawings & 3D", name: "Finish areas into the takeoff", detail: "The square footage of each interior finish, from the model, flowing into each trade's detailed takeoff." },
   { stage: "next", theme: "Estimating", name: "An AI-built budget", detail: "A first budget from the documents and the company's own unit cost history, shaped in a working session with the estimating team." },
   { stage: "next", theme: "Accuracy", name: "Every awarded job teaches the memory", detail: "Each finished bid form imported into the AI memory, so the next job starts from everything the last one settled." },
-  { stage: "next", theme: "Bidding & contracts", name: "Textura connection", detail: "Percent complete pulled from Textura directly, once MCN's Textura administrator issues access. Today it is imported from Textura's own export." },
+  { stage: "next", theme: "Bidding & contracts", name: "Textura connection", detail: "Percent complete pulled from Textura directly, once the contractor's Textura administrator issues access. Today it is imported from Textura's own export." },
   { stage: "planned", theme: "Accuracy", name: "Notes drawn as linework", detail: "Sheets whose notes are drawn as lines rather than text, read by text recognition, so no note is skipped." },
   { stage: "planned", theme: "Drawings & 3D", name: "Devices from ceiling and power plans", detail: "Lights, outlets and devices from the reflected ceiling and power plans placed on the 3D model with their trades." },
   { stage: "planned", theme: "Estimating", name: "The owner's budget form, filled in", detail: "Structor fills the client's own budget form from the estimate." },

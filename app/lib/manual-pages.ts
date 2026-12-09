@@ -39,7 +39,7 @@ export const pageGuides = [
       { name: "In testing", meaning: "A roadmap feature that is built and being measured on real jobs before it replaces what runs today." },
     ],
     example: "Before a presentation, choose In this demo to walk through only the pages on screen, then What ships next to close on the roadmap.",
-    reality: "The accuracy results are the hand counts made on 23 and 24 Nov 2026 against MCN's Whittier bid forms. Whether a feature is in the demo or held back follows the site's own page switches. The roadmap has no dates.",
+    reality: "The accuracy results are the hand counts made on 23 and 24 Nov 2026 against the general contractor's Whittier bid forms. Whether a feature is in the demo or held back follows the site's own page switches. The roadmap has no dates.",
     related: ["projects", "scopes", "drawing-flip"],
   },
   {
