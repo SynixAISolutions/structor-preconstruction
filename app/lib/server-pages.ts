@@ -151,11 +151,17 @@ export const pageWords = (source: PdfSource, n: number): Promise<{ boxes: TextBo
   }));
 
 /**
- * Longest a page may take to be read into drawing steps, and to be painted from them. Whittier's A-506 (finish schedules)
- * drew in 4 s on a PC but never finished on Vercel (6 Dec): a stalled page now fails with where it stalled, the browser
- * draws it instead (lib/project-files-client askPageServer), and the server stops waiting for it.
+ * Longest a page may take to be read and painted. Whittier's A-506 (finish schedules) drew in 4 s on a PC but never
+ * finished on Vercel (6 Dec): a stalled page now fails with where it stalled, and the server stops waiting for it.
  */
-export const READ_STEPS_MS = 60_000, PAINT_MS = 60_000;
+export const PAINT_MS = 90_000;
+
+/** pdf.js's own count of a render's drawing steps: those read so far, and those painted. Not part of its public API. */
+type RenderProgress = { _internalRenderTask?: { operatorList?: { fnArray?: unknown[] }; operatorListIdx?: number } };
+const progress = (task: unknown) => {
+  const inner = (task as RenderProgress)._internalRenderTask;
+  return { read: inner?.operatorList?.fnArray?.length ?? 0, painted: inner?.operatorListIdx ?? 0 };
+};
 
 /** A page that took too long on the server: the browser draws it instead of asking again. */
 export class SlowPage extends Error {}
@@ -167,18 +173,20 @@ function limit<T>(work: Promise<T>, ms: number, message: string, onLate: () => v
 
 async function paint(page: Page, guard: Opened["guard"], width: number, height: number, viewport: ReturnType<Page["getViewport"]>): Promise<Canvas> {
   const started = Date.now();
-  step(`reading page ${page.pageNumber}'s drawing steps`);
-  // The page's drawing steps first, on their own, so a page that stalls says whether reading or painting stalled.
-  const steps = await limit(guard(page.getOperatorList({ intent: "print" })), READ_STEPS_MS, `reading its drawing steps took over ${READ_STEPS_MS / 1000} s`, () => {});
-  const read = Date.now() - started;
-  step(`painting page ${page.pageNumber}'s ${steps.fnArray.length} drawing steps`);
+  // Read and painted in one pass. Reading the drawing steps first on their own (6 Dec, to tell a stalled read from a
+  // stalled paint) made pdf.js read the page twice, under two keys, and keep both: every image decoded twice. Whittier
+  // Vol 1 p92's 70 stamps are 11 MB each once decoded (5101x546), so the page held 1.6 GB and ran busy servers out of
+  // memory (9 Dec). Where a stalled page stopped now comes from pdf.js's own count of the steps read and painted.
+  step(`reading and painting page ${page.pageNumber}`);
   const canvas = createCanvas(Math.max(1, width), Math.max(1, height));
   // The print intent, as the browser drew (lib/pdf-paint).
   const task = page.render({ canvas: canvas as unknown as HTMLCanvasElement, canvasContext: canvas.getContext("2d") as unknown as CanvasRenderingContext2D, viewport, intent: "print" });
-  painting(true);
-  try { await limit(guard(task.promise), PAINT_MS, `painting its ${steps.fnArray.length} drawing steps (read in ${(read / 1000).toFixed(1)} s) took over ${PAINT_MS / 1000} s`, () => task.cancel()); }
+  // The watchdog listens from the first painted chunk (reading alone makes no canvas calls); cont() is pdf.js's own next step.
+  task.onContinue = (cont: () => void) => { painting(true); cont(); };
+  const where = () => { const p = progress(task); return p.read ? `${p.painted} of the ${p.read} drawing steps read so far painted` : "no drawing step read yet"; };
+  try { await limit(guard(task.promise), PAINT_MS, `reading and painting it took over ${PAINT_MS / 1000} s`, () => { console.error(`page ${page.pageNumber} stalled: ${where()}`); task.cancel(); }); }
   finally { painting(false); }
-  console.log(`page ${page.pageNumber}: ${steps.fnArray.length} steps read in ${(read / 1000).toFixed(1)} s, painted at ${width}x${height} in ${((Date.now() - started - read) / 1000).toFixed(1)} s`);
+  console.log(`page ${page.pageNumber}: ${progress(task).read} steps read and painted at ${width}x${height} in ${((Date.now() - started) / 1000).toFixed(1)} s`);
   return canvas;
 }
 
