@@ -316,6 +316,25 @@ export const unnamedPages = (docs: StoredDocument[]): UnnamedPage[] =>
 /** Whether a search finds an unnamed page: by "page 11", its title or its file's name. */
 export const unnamedMatches = (p: UnnamedPage, query: string) => `page ${p.page} ${p.title} ${p.doc.name}`.toLowerCase().includes(query.trim().toLowerCase());
 
+/**
+ * The pages of a drawing set the AI left without a sheet number or a title, every page of the file counted (one missing
+ * from its list too), for the upload check's Show unread (Danial, 9 Dec: "in case there are some that the AI missed, so we
+ * could still see them"; Whittier Vol 2's FP-003 was too big to draw and kept no title).
+ */
+export function unreadSheets(doc: StoredDocument): StoredSheet[] {
+  if (doc.kind !== "drawings") return [];
+  const byPage = new Map(doc.sheets.map(s => [s.page, s]));
+  const out: StoredSheet[] = [];
+  for (let page = 1; page <= doc.pageCount; page++) {
+    const sheet = byPage.get(page) ?? { page, sheet: "", title: "", date: "" };
+    if (!sheetKey(sheet.sheet) || !sheet.title.trim()) out.push(sheet);
+  }
+  return out;
+}
+
+/** A file the AI read no text from at all: a scan without a text layer, or a file whose reading failed. */
+export const unreadFile = (doc: StoredDocument): boolean => doc.textChunks === 0;
+
 /** The sheet on a document's page, which version that page is, and whether it is the current one. */
 export function sheetAt(log: DrawingLog, docId: string, page: number): { sheet: LogSheet; version: SheetVersion; current: boolean } | null {
   for (const sheet of log.sheets) {

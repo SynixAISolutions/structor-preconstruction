@@ -454,4 +454,20 @@ assert.equal(updated.id, sampleProjectRecords[0].id);
   assert.deepEqual(pages.filter(p => F.unnamedMatches(p, "level u1")).map(p => p.page), [2], "Found by title");
 }
 
-console.log("Project files checked: identical uploads reuse the stored copy, sheet keys, revisions, drawing log (sets, sheet versions, partial sets, naming pages), sheet/manual/section lookup, stored-file validation, index upsert, sections by trade.");
+// What the AI missed, for the upload check's Show unread (Danial, 9 Dec): pages without a number or a title, a page missing
+// from the set's list counted too; a file the AI read no text from; never a project manual's pages.
+{
+  const set = doc("vol2", "vol2", 1, { pageCount: 5, sheets: [
+    { page: 1, sheet: "FP-001", title: "Fire protection plan", date: "" },
+    { page: 2, sheet: "FP-003", title: "", date: "" },
+    { page: 3, sheet: "", title: "Level 1 plan", date: "" },
+    { page: 5, sheet: "FP-005", title: "  ", date: "" },
+  ] });
+  assert.deepEqual(F.unreadSheets(set).map(s => [s.page, s.sheet, s.title]), [[2, "FP-003", ""], [3, "", "Level 1 plan"], [4, "", ""], [5, "FP-005", "  "]], "No title, no number, not listed, a blank title");
+  assert.deepEqual(F.unreadSheets(doc("whole", "whole", 1, { pageCount: 2, sheets: [{ page: 1, sheet: "A-1", title: "Plan", date: "" }, { page: 2, sheet: "A-2", title: "Roof", date: "" }] })), [], "Every page read");
+  assert.deepEqual(F.unreadSheets({ ...doc("manual", "manual", 1), kind: "manual" }), [], "A manual has no sheets to read");
+  assert.equal(F.unreadFile(doc("scan", "scan", 1, { textChunks: 0 })), true, "No text read from the file");
+  assert.equal(F.unreadFile(doc("read", "read", 1)), false, "Text read");
+}
+
+console.log("Project files checked: identical uploads reuse the stored copy, sheet keys, revisions, drawing log (sets, sheet versions, partial sets, naming pages), sheet/manual/section lookup, unread sheets and files, stored-file validation, index upsert, sections by trade.");
