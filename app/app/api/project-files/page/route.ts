@@ -41,8 +41,8 @@ const isTarget = (t: unknown): t is SymbolTarget => !!t && typeof t === "object"
 const isSize = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 16 && n <= MAX_SIZE;
 
 export async function POST(request: Request) {
-  const body = await request.json().catch(() => null) as { projectId?: unknown; docId?: unknown; page?: unknown; op?: unknown; box?: unknown; boxes?: unknown; size?: unknown; pageSize?: unknown; lines?: unknown; clips?: unknown; edges?: unknown; targets?: unknown; pxPerPt?: unknown } | null;
-  const { projectId, docId, page, op, box, boxes, size, pageSize: wholeSize, lines, clips, edges, targets, pxPerPt } = body ?? {};
+  const body = await request.json().catch(() => null) as { projectId?: unknown; docId?: unknown; page?: unknown; op?: unknown; box?: unknown; boxes?: unknown; size?: unknown; pageSize?: unknown; lines?: unknown; clips?: unknown; edges?: unknown; grid?: unknown; targets?: unknown; pxPerPt?: unknown } | null;
+  const { projectId, docId, page, op, box, boxes, size, pageSize: wholeSize, lines, clips, edges, grid, targets, pxPerPt } = body ?? {};
   if (!validId(projectId) || !validId(docId) || !Number.isInteger(page) || (page as number) < 1 || !OPS.includes(op as typeof OPS[number])) {
     return Response.json({ error: "Name the project, the file, the page and what to do with it." }, { status: 400 });
   }
@@ -68,7 +68,7 @@ export async function POST(request: Request) {
       case "words": return Response.json(await pageWords(source, n));
       case "render": return Response.json(await renderRegion(source, n, box as Box, wholeSize !== undefined ? { pageSize: wholeSize as number } : { size: size as number }));
       case "row": return Response.json(await renderRow(source, n, boxes as Box[], size as number));
-      case "drawing": return packed(await pageDrawing(source, n, { lines: lines !== false, clips: clips === true, edges: edges === true }));
+      case "drawing": return packed(await pageDrawing(source, n, { lines: lines !== false, clips: clips === true, edges: edges === true, grid: grid === true }));
       case "symbols": return Response.json(await pageSymbols(source, n, targets as SymbolTarget[]));
       case "gray": {
         const [, , w, h] = box as Box, sheet = await pageSize(source, n), pixels = Math.ceil(w * sheet.width * (pxPerPt as number)) * Math.ceil(h * sheet.height * (pxPerPt as number));

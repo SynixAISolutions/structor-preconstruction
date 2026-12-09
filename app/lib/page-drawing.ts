@@ -6,6 +6,7 @@
 // lib/plan-vectors gave before, so the readers see exactly what they saw. Pure: browser and server.
 
 import type { Curve, Point, Segment } from "./plan-vectors";
+import { packGrid, unpackGrid, type BoundaryGrid, type PackedGrid } from "./sheet-areas";
 
 /** A piece of a sheet's text as pdf.js gives it: what the readers use of it. */
 export type DrawingTextItem = { str: string; transform: number[]; width: number; height: number };
@@ -21,6 +22,8 @@ export type PageDrawing = {
   fills: Point[][];
   clips?: Point[][][];
   edges?: DrawingEdge[];
+  /** The grid Drawing Flip fills areas on (lib/sheet-areas boundaryGrid of the edges), null when the sheet has no edges. */
+  grid?: BoundaryGrid | null;
 };
 
 /** The viewport of a sheet `width` × `height` points drawn with `transform` (pdf.js: a point times the transform). */
@@ -43,6 +46,8 @@ export type PackedDrawing = {
   k?: number[][][];
   /** Area edges: [ax, ay, bx, by, width]. */
   e?: number[][];
+  /** The area grid, built where the sheet was read: a dense sheet's edges are too many to send. */
+  g?: PackedGrid | null;
 };
 
 const flat = (points: Point[]) => points.flatMap(p => [p[0], p[1]]);
@@ -61,6 +66,7 @@ export function packDrawing(drawing: PageDrawing): PackedDrawing {
     f: drawing.fills.map(flat),
     ...(drawing.clips ? { k: drawing.clips.map(rings => rings.map(flat)) } : {}),
     ...(drawing.edges ? { e: drawing.edges.map(e => [e.a[0], e.a[1], e.b[0], e.b[1], e.width]) } : {}),
+    ...(drawing.grid !== undefined ? { g: drawing.grid && packGrid(drawing.grid) } : {}),
   };
 }
 
@@ -73,6 +79,7 @@ export function unpackDrawing(packed: PackedDrawing): PageDrawing {
     fills: packed.f.map(pairs),
     ...(packed.k ? { clips: packed.k.map(rings => rings.map(pairs)) } : {}),
     ...(packed.e ? { edges: packed.e.map(([ax, ay, bx, by, width]) => ({ a: [ax, ay] as Point, b: [bx, by] as Point, width })) } : {}),
+    ...(packed.g !== undefined ? { grid: packed.g && unpackGrid(packed.g, { width: packed.w, height: packed.h }) } : {}),
   };
 }
 

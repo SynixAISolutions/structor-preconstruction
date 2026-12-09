@@ -7,7 +7,7 @@
 
 import { drawingRegister, type StoredDocument } from "./project-files";
 import { readPageDrawing, readStoredText } from "./project-files-client";
-import { boundaryGrid, itemAreas, itemTags, legendRows, type BoundaryGrid, type ItemAreas, type LegendRow, type PageSize } from "./sheet-areas";
+import { itemAreas, itemTags, legendRows, type BoundaryGrid, type ItemAreas, type LegendRow, type PageSize } from "./sheet-areas";
 import { tagTextBoxes } from "./tag-search";
 import type { TextBox } from "./text-anchor";
 
@@ -20,9 +20,9 @@ function readSheet(doc: StoredDocument, pageNumber: number): Promise<Sheet> {
   const key = `${doc.id}:${pageNumber}`;
   if (!sheets.has(key)) {
     const job = (async () => {
-      const { view, items, edges = [] } = await readPageDrawing(doc, pageNumber, { lines: false, edges: true });
-      const size = { width: view.width, height: view.height };
-      return { grid: edges.length ? boundaryGrid(edges, size) : null, boxes: tagTextBoxes(items, view), page: size };
+      // The grid comes built from the sheet's edges (9 Dec: Whittier Vol 1 p58's 843,072 edges were too many to send).
+      const { view, items, grid = null } = await readPageDrawing(doc, pageNumber, { lines: false, grid: true });
+      return { grid, boxes: tagTextBoxes(items, view), page: { width: view.width, height: view.height } };
     })();
     job.catch(() => sheets.delete(key));
     sheets.set(key, job);

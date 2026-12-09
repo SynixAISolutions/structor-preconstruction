@@ -196,6 +196,27 @@ export function boundaryGrid(edges: readonly Edge[], page: PageSize, pattern: Ui
   return { page, cell, w, h, blocked, seen: new Int32Array(w * h), stamp: 0 };
 }
 
+/**
+ * A grid as it travels from the server (lib/server-pages pageDrawing `grid`): its cells one bit each, base64. Built on the
+ * server since 9 Dec: Whittier Vol 1 p58's 843,072 edges were 5.9 MB gzipped, over what a Vercel function may send, while
+ * its grid (1,601 x 1,037 cells) is 0.2 MB, and the same grid the browser built from those edges.
+ */
+export type PackedGrid = { c: number; w: number; h: number; b: string };
+
+export function packGrid(grid: BoundaryGrid): PackedGrid {
+  const bits = new Uint8Array(Math.ceil((grid.w * grid.h) / 8));
+  for (let i = 0; i < grid.blocked.length; i++) if (grid.blocked[i]) bits[i >> 3] |= 1 << (i & 7);
+  let text = "";
+  for (let i = 0; i < bits.length; i += 0x8000) text += String.fromCharCode(...bits.subarray(i, i + 0x8000));
+  return { c: grid.cell, w: grid.w, h: grid.h, b: btoa(text) };
+}
+
+export function unpackGrid(packed: PackedGrid, page: PageSize): BoundaryGrid {
+  const text = atob(packed.b), blocked = new Uint8Array(packed.w * packed.h);
+  for (let i = 0; i < blocked.length; i++) if (text.charCodeAt(i >> 3) & (1 << (i & 7))) blocked[i] = 1;
+  return { page, cell: packed.c, w: packed.w, h: packed.h, blocked, seen: new Int32Array(packed.w * packed.h), stamp: 0 };
+}
+
 type Fill = { stamp: number; cells: number[]; leaked: boolean; box: [number, number, number, number] };
 
 /** Fills from a cell to the linework around it (4-connected), giving up past `limit` cells or at the grid's edge. */

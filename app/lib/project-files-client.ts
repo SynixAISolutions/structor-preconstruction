@@ -24,7 +24,7 @@ import { fetchWholeRange } from "./range-fetch";
 import { sha256OfBlob } from "./sha256";
 import { pageView, textItems, unpackDrawing, type PackedDrawing, type PageDrawing } from "./page-drawing";
 import { vectorsFromOperators } from "./plan-vectors";
-import { sheetEdges } from "./sheet-areas";
+import { boundaryGrid, sheetEdges } from "./sheet-areas";
 import { symbolsAround, type SymbolRead, type SymbolTarget } from "./tag-symbols";
 import {
   chunkFor, emptyIndex, kindForCategory, MAX_RANGE_BYTES, READ_BATCH_PAGES, sourcePath, TEXT_CHUNK,
@@ -820,14 +820,15 @@ const DRAWINGS_KEPT = 4;
  * A stored sheet's own text and lines (lib/page-drawing) for the 3D model's, the facade's and Drawing Flip's readers: read
  * on the server (9 Dec: each of them opened the whole drawing set in this tab to read one sheet), or here when the browser
  * is set to draw (pagesOnServer). `lines: false` gives its text alone (tag search: a 207,000-line sheet's lines are 1.9 MB
- * gzipped), `clips` adds the sheet's clip outlines, `edges` the lines its areas are filled between.
+ * gzipped), `clips` adds the sheet's clip outlines, `edges` the lines its areas are filled between, `grid` the grid they are
+ * filled on (built from the edges where the sheet is read: a dense sheet's edges are too many for the server to send).
  * The last few are kept: a reader often asks for the same sheet twice.
  */
 export function readPageDrawing(doc: StoredDocument, pageNumber: number, options: DrawingOptions = {}): Promise<PageDrawing> {
-  const key = `${doc.id}:${pageNumber}:${options.lines === false ? "t" : "l"}${options.clips ? "c" : ""}${options.edges ? "e" : ""}`;
+  const key = `${doc.id}:${pageNumber}:${options.lines === false ? "t" : "l"}${options.clips ? "c" : ""}${options.edges ? "e" : ""}${options.grid ? "g" : ""}`;
   if (!drawings.has(key)) {
     const job = drawingOnServer()
-      ? askPageServer<PackedDrawing>(doc, pageNumber, "drawing", { lines: options.lines !== false, clips: options.clips === true, edges: options.edges === true }).then(unpackDrawing)
+      ? askPageServer<PackedDrawing>(doc, pageNumber, "drawing", { lines: options.lines !== false, clips: options.clips === true, edges: options.edges === true, grid: options.grid === true }).then(unpackDrawing)
       : pageDrawingHere(doc, pageNumber, options);
     job.catch(() => drawings.delete(key));
     drawings.set(key, job);
@@ -836,7 +837,7 @@ export function readPageDrawing(doc: StoredDocument, pageNumber: number, options
   return drawings.get(key)!;
 }
 
-type DrawingOptions = { lines?: boolean; clips?: boolean; edges?: boolean };
+type DrawingOptions = { lines?: boolean; clips?: boolean; edges?: boolean; grid?: boolean };
 
 async function pageDrawingHere(doc: StoredDocument, pageNumber: number, options: DrawingOptions): Promise<PageDrawing> {
   const [pdfjs, pdf] = await Promise.all([import("pdfjs-dist"), openStoredPdf(doc)]);
@@ -845,14 +846,16 @@ async function pageDrawingHere(doc: StoredDocument, pageNumber: number, options:
     const view = page.getViewport({ scale: 1 }), OPS = pdfjs.OPS as unknown as Record<string, number>;
     const { items } = await pageTurn<{ items: unknown[] }>(() => page.getTextContent(), true);
     const lines = options.lines !== false;
-    if (!lines && !options.edges) return { view: pageView(view.width, view.height, view.transform), items: textItems(items), segments: [], curves: [], fills: [] };
+    if (!lines && !options.edges && !options.grid) return { view: pageView(view.width, view.height, view.transform), items: textItems(items), segments: [], curves: [], fills: [] };
     const ops = await pageTurn<{ fnArray: number[]; argsArray: unknown[] }>(() => page.getOperatorList(), true);
     const vectors = lines ? vectorsFromOperators(ops, OPS, view.transform, options.clips === true) : { segments: [], curves: [], fills: [], clips: [] };
+    const edges = options.edges || options.grid ? sheetEdges(ops, OPS, view.transform) : [];
     return {
       view: pageView(view.width, view.height, view.transform), items: textItems(items),
       segments: vectors.segments, curves: vectors.curves, fills: vectors.fills,
       ...(options.clips ? { clips: vectors.clips ?? [] } : {}),
-      ...(options.edges ? { edges: sheetEdges(ops, OPS, view.transform) } : {}),
+      ...(options.edges ? { edges } : {}),
+      ...(options.grid ? { grid: edges.length ? boundaryGrid(edges, { width: view.width, height: view.height }) : null } : {}),
     };
   } finally { page.cleanup(); }
 }
