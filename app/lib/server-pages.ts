@@ -97,10 +97,12 @@ function inTurn<T>(job: () => Promise<T>): Promise<T> {
   const run = turn.then(() => {
     waiting--;
     jobNo++; jobStarted = Date.now(); doing = "";
-    // MALLOC_ARENA_MAX=2 (a Vercel environment variable since 9 Dec) keeps memory freed by the canvas library from piling up
-    // in many allocator arenas; the first job of each server says whether it was set when the server started.
-    const arenas = jobNo === 1 ? `, MALLOC_ARENA_MAX ${process.env.MALLOC_ARENA_MAX ?? "not set"}` : "";
-    console.log(`page job ${jobNo} starts after ${((jobStarted - asked) / 1000).toFixed(1)} s in line (${waiting} behind it, rss ${rssMb()} MB${arenas})`);
+    // Vercel environment variables since 9 Dec for the C allocator: MALLOC_ARENA_MAX=2 (fewer arenas) and
+    // MALLOC_MMAP_THRESHOLD_=131072 (a fixed threshold: big buffers, like a sheet's decoded images, are mapped on their own and
+    // handed back to the system when freed, instead of staying with the server; alone, MALLOC_ARENA_MAX left a busy server
+    // at 1.7 GB). The first job of each server says what was set when the server started.
+    const allocator = jobNo === 1 ? `, MALLOC_ARENA_MAX ${process.env.MALLOC_ARENA_MAX ?? "not set"}, MALLOC_MMAP_THRESHOLD_ ${process.env.MALLOC_MMAP_THRESHOLD_ ?? "not set"}` : "";
+    console.log(`page job ${jobNo} starts after ${((jobStarted - asked) / 1000).toFixed(1)} s in line (${waiting} behind it, rss ${rssMb()} MB${allocator})`);
     const n = jobNo, beat = setInterval(() => console.log(`page job ${n} still ${doing || "starting"} at ${((Date.now() - jobStarted) / 1000).toFixed(0)} s (rss ${rssMb()} MB)`), 5_000);
     beat.unref?.();
     let timer: ReturnType<typeof setTimeout> | undefined;
