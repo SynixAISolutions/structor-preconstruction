@@ -374,12 +374,53 @@ export function legendRows(text: string): LegendRow[] {
 export function itemTags(texts: readonly string[], rows: readonly LegendRow[]): string[] {
   const text = texts.join("\n"), out = new Set(namedTags(text));
   const words = new Set(wordsOf(text));
-  for (const row of rows) {
-    const lead = [...new Set(wordsOf(row.words))].slice(0, 6);
-    const shared = lead.filter(w => words.has(w));
-    if (shared.length >= 2 || (lead.length === 1 && shared.length === 1 && shared[0].length >= 6)) for (const t of namedTags(row.tag)) out.add(t);
-  }
+  for (const row of rows) if (says(words, row)) for (const t of namedTags(row.tag)) out.add(t);
   return [...out];
+}
+
+/** Whether words say what a legend row says: two or more of its leading words, or its one word of six letters or more. */
+function says(words: ReadonlySet<string>, row: LegendRow): boolean {
+  const lead = [...new Set(wordsOf(row.words))].slice(0, 6);
+  const shared = lead.filter(w => words.has(w));
+  return shared.length >= 2 || (lead.length === 1 && shared.length === 1 && shared[0].length >= 6);
+}
+/**
+ * Whether a scope line is the work a tag's legend row describes, for a search by the tag: the line names the tag; or it names
+ * no other tag of the legends (`families`, the legends' tag letters) and says two neighbouring words of the row's first three
+ * in their order, at most a word apart. Tighter than itemTags: on Whittier, WDC-1 ("ACOUSTIC WOOD CEILING ...") is
+ * Carpentry's three "wood slat ceiling system" lines, where two shared words also took ACP panels and wood blocking (9 Dec).
+ */
+export function saysTagRow(text: string, row: LegendRow, families: ReadonlySet<string> = new Set()): boolean {
+  const own = namedTags(row.tag), named = [...namedTags(text)];
+  if (named.some(t => own.has(t))) return true;
+  if (named.some(t => families.has(t.replace(/-.*$/, "")))) return false;
+  const lead = [...new Set(wordsOf(row.words))].slice(0, 3), tokens = [...text.toUpperCase().matchAll(/[A-Z0-9]+/g)].map(m => stem(m[0]));
+  for (let k = 0; k + 1 < lead.length; k++)
+    for (let i = 0; i < tokens.length; i++) if (tokens[i] === lead[k] && (tokens[i + 1] === lead[k + 1] || tokens[i + 2] === lead[k + 1])) return true;
+  return false;
+}
+
+/**
+ * A search for a tag: its letters, and its number when one is given ("WDC", "wdc-1", "ACP 01"). Marcel, 9 Dec: the ceiling plan
+ * tags the wood slat ceiling WDC-1, and searching the bid form for "WDC" found nothing, because no line calls it that.
+ */
+export function tagQuery(query: string): { letters: string; number: string; suffix: string } | null {
+  // One letter is a tag only with its number (P-6); "W" alone is no search for a tag.
+  const m = /^\s*([A-Z]{1,5})(?:[\s-]?(\d{1,3})([A-Z]?))?\s*$/i.exec(query);
+  return m && (m[1].length > 1 || m[2]) ? { letters: m[1].toUpperCase(), number: m[2] ?? "", suffix: (m[3] ?? "").toUpperCase() } : null;
+}
+
+/** The legend and schedule rows defining the tag a search names, each tag and wording once, in the order given. */
+export function rowsForTag<R extends LegendRow>(rows: readonly R[], query: string): R[] {
+  const q = tagQuery(query);
+  if (!q) return [];
+  const seen = new Set<string>();
+  return rows.filter(row => {
+    const m = /^([A-Z]+)-?(\d+)([A-Z]?)$/.exec(row.tag), key = `${row.tag}|${row.words}`;
+    if (!m || m[1] !== q.letters || (q.number && (Number(m[2]) !== Number(q.number) || (q.suffix && m[3] !== q.suffix))) || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 /** The keys a tag is printed as (lib/tag-search codeKey): "ACP-1" may print as ACP-1, ACP1, ACP-01 or ACP-001. */

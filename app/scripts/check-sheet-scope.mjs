@@ -94,6 +94,32 @@ assert.deepEqual(trades.map(t => [t.packageId, t.marks, t.items.map(i => [i.titl
 const loose = Q.sheetTrades(index, [], new Map([["precast", ["SEE STRUCTURAL FOR BEARING"]]]), ["precast"]);
 assert.deepEqual(loose[0].items.map(i => [i.scopeId, i.title]), [[null, "See structural for bearing"]]);
 
+// A printed note and the lines that say it in their own words (Marcel, 9 Dec, Whittier): the ceiling legend's "WOOD SLAT
+// CEILING SYSTEM" showed "Not in the bid form yet" beside Carpentry's "Furnish and install wood slat ceiling system at Level
+// 01 Area B", which no finding on the sheet quotes. A line from the note's own sheet, or from no sheet, stands for it there;
+// one from another sheet only is listed as that sheet's: AC110B (Level U1) has no line of its own.
+let wood = { packages: [], scopes: [], invitations: [], outreach: [], notifications: [] };
+for (const [id, name, code] of [["carpentry", "Carpentry", "06 10 00"], ["drywall", "Drywall", "09 21 16"]]) wood = P.addPackage(wood, { id, name, code });
+for (const [title, source] of [["Furnish and install wood slat ceiling system at Level 01 Area B.", "AC111B"], ["Furnish and install wood slat ceiling system at Level 02 Area B.", "AC112B · your bid forms"], ["Furnish and install solid wood blocking.", "AC111B"]])
+  wood = P.addScope(wood, { packageId: "carpentry", title, source, origin: "ai" }, "Structor", at);
+const woodTitle = id => wood.scopes.find(s => s.id === id)?.title;
+const legend = "WOOD SLAT CEILING SYSTEM";
+const onSheet = sheet => Q.sheetIndex({ sheet, documentName: "Vol 1.pdf", pageNumber: 160 }, wood, []);
+const u1 = onSheet("AC110B"), l1 = onSheet("AC111B");
+assert.deepEqual(Q.scopesForMark(l1, { kind: "line", packageId: "carpentry", line: legend }).map(s => s.title), ["Furnish and install wood slat ceiling system at Level 01 Area B."], "on AC111B: its own sheet's line");
+assert.deepEqual(Q.scopesForMark(u1, { kind: "line", packageId: "carpentry", line: legend }), [], "on AC110B no line is that sheet's");
+assert.deepEqual(Q.linesSaying(u1, "carpentry", legend).elsewhere.map(s => s.source), ["AC111B", "AC112B · your bid forms"], "the lines saying it for other sheets");
+assert.deepEqual(Q.linesSaying(u1, "drywall", legend), { here: [], elsewhere: [] }, "another trade's lines are its own");
+const u1Items = Q.sheetTrades(u1, [], new Map([["carpentry", [legend]]]), ["carpentry", "drywall"])[0].items;
+assert.deepEqual(u1Items.map(i => [i.scopeId, i.title, i.elsewhere.map(woodTitle)]), [[null, "Wood slat ceiling system", ["Furnish and install wood slat ceiling system at Level 01 Area B.", "Furnish and install wood slat ceiling system at Level 02 Area B."]]], "an item with no line here, and the lines that say it for other sheets");
+assert.deepEqual(Q.sheetTrades(l1, [], new Map([["carpentry", [legend]]]), ["carpentry"])[0].items.map(i => [woodTitle(i.scopeId), i.elsewhere.length]), [["Furnish and install wood slat ceiling system at Level 01 Area B.", 0]]);
+// A spec section's line is no sheet's: it stands for the note wherever it is printed.
+const spec = P.addScope(wood, { packageId: "carpentry", title: "Furnish and install wood slat ceiling system with acoustic backer.", source: "09 54 00 · §2.1.A", origin: "ai" }, "Structor", at);
+assert.deepEqual(Q.scopesForMark(Q.sheetIndex({ sheet: "AC110B", documentName: "Vol 1.pdf", pageNumber: 160 }, spec, []), { kind: "line", packageId: "carpentry", line: legend }).map(s => s.source), ["09 54 00 · §2.1.A"]);
+// A code, or a few letters, is never found inside a line's words.
+assert.deepEqual(Q.linesSaying(l1, "carpentry", "WDC-1"), { here: [], elsewhere: [] });
+assert.deepEqual(Q.linesSaying(l1, "carpentry", "03 WOOD"), { here: [], elsewhere: [] }, "WOOD is too short to stand for a line");
+
 // Colours: a trade keeps its place in the palette, except two trades on one sheet never share a colour there.
 const ids = Array.from({ length: 10 }, (_, i) => `t${i}`);
 const slots = Q.colourSlots(ids, ["t0", "t3", "t8"], 8);

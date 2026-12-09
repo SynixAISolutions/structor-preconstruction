@@ -25,9 +25,11 @@ export type MarkRegion = Pick<FlipRegion, "id" | "packageId" | "scopeIds" | "lab
 export type SheetMark = { kind: "region"; region: MarkRegion } | { kind: "line"; packageId: string; line: string };
 /**
  * One of a trade's items on a sheet: a bid-form line (`scopeId`) with its marks here, or a mark no bid-form line stands
- * behind yet (`scopeId` null: a region linked to nothing, a printed line no line quotes).
+ * behind yet (`scopeId` null: a region linked to nothing, a printed line no line quotes). `elsewhere`: for a printed line
+ * with no line here, the trade's lines that say it for other sheets (Marcel, 9 Dec: AC110B, Level U1, has the wood slat
+ * ceiling note; Carpentry's lines say it at Levels 01, 02 and 03).
  */
-export type SheetItem = { key: string; packageId: string; scopeId: string | null; title: string; regionIds: string[]; lines: string[] };
+export type SheetItem = { key: string; packageId: string; scopeId: string | null; title: string; regionIds: string[]; lines: string[]; elsewhere: string[] };
 /** A trade with scope on the sheet: its items, and how many marks it has there. */
 export type SheetTrade = { packageId: string; items: SheetItem[]; marks: number };
 
@@ -116,13 +118,41 @@ function linesQuoting(index: SheetIndex, packageId: string, words: string[]): Sc
   return [];
 }
 
+/** Letters a printed line needs before it is found inside a bid-form line's words: a code like "WDC-1" never is. */
+export const SAYS_LETTERS = 8;
+
+/** The drawing sheets a bid-form line's source names ("AC111B", "A-506 · your bid forms"); none for a spec section. */
+const sourceSheets = (source: string) => source.split(" · ")[0].split(/[,;]\s*/).map(s => s.trim()).filter(s => /^[A-Z]{1,5}[-.]?\d/i.test(s)).map(sheetKey);
+
+/**
+ * The trade's bid-form lines that say a printed line in their own words (its letters and digits, keynote number left off,
+ * inside the line's title), by where they come from: `here`, lines from this sheet or from no sheet (a spec section), which
+ * stand for the note here; `elsewhere`, lines from other sheets only. Marcel, 9 Dec: the legend's "WOOD SLAT CEILING
+ * SYSTEM" showed "Not in the bid form yet" beside Carpentry's "Furnish and install wood slat ceiling system at Level 01 Area
+ * B" (from AC111B), which no finding on the sheet quotes; on AC110B, Level U1, no line is that sheet's.
+ */
+export function linesSaying(index: SheetIndex, packageId: string, line: string): { here: ScopeItem[]; elsewhere: ScopeItem[] } {
+  const words = squeeze(noteTitle(line)), here: ScopeItem[] = [], elsewhere: ScopeItem[] = [];
+  if (words.length < SAYS_LETTERS) return { here, elsewhere };
+  const sheet = sheetKey(index.page.sheet);
+  for (const s of index.byTrade.get(packageId) ?? []) {
+    if (!squeeze(s.title).includes(words)) continue;
+    const from = sourceSheets(s.source);
+    (from.length && !from.includes(sheet) ? elsewhere : here).push(s);
+  }
+  return { here, elsewhere };
+}
+
 /**
  * The bid-form lines a mark stands for. A region: the lines it is linked to; one linked to nothing (placed from a duplicate
  * finding, or linked before its line was accepted) by its finding's lines, the words its evidence quotes, or its label. A
- * printed line: the lines whose findings quote it here.
+ * printed line: the lines whose findings quote it here, else the trade's lines from this sheet that say it in their own words.
  */
 export function scopesForMark(index: SheetIndex, mark: SheetMark): ScopeItem[] {
-  if (mark.kind === "line") return linesQuoting(index, mark.packageId, [mark.line]);
+  if (mark.kind === "line") {
+    const quoted = linesQuoting(index, mark.packageId, [mark.line]);
+    return quoted.length ? quoted : linesSaying(index, mark.packageId, mark.line).here;
+  }
   const { region } = mark;
   const linked = region.scopeIds.flatMap(id => index.scopes.get(id) ?? []);
   if (linked.length) return linked;
@@ -147,7 +177,7 @@ export function sheetTrades(index: SheetIndex, regions: readonly MarkRegion[], l
   const trade = (id: string) => trades.get(id) ?? (trades.set(id, { items: new Map(), marks: 0 }), trades.get(id)!);
   const item = (packageId: string, key: string, scopeId: string | null, title: string) => {
     const items = trade(packageId).items;
-    return items.get(key) ?? (items.set(key, { key, packageId, scopeId, title, regionIds: [], lines: [] }), items.get(key)!);
+    return items.get(key) ?? (items.set(key, { key, packageId, scopeId, title, regionIds: [], lines: [], elsewhere: [] }), items.get(key)!);
   };
   for (const region of regions) {
     trade(region.packageId).marks++;
@@ -158,7 +188,11 @@ export function sheetTrades(index: SheetIndex, regions: readonly MarkRegion[], l
   for (const [packageId, printed] of lines ?? []) for (const line of printed) {
     trade(packageId).marks++;
     const scopes = scopesForMark(index, { kind: "line", packageId, line });
-    if (!scopes.length) item(packageId, `line:${squeeze(line)}`, null, noteTitle(line)).lines.push(line);
+    if (!scopes.length) {
+      const it = item(packageId, `line:${squeeze(line)}`, null, noteTitle(line));
+      it.lines.push(line);
+      for (const s of linesSaying(index, packageId, line).elsewhere) if (!it.elsewhere.includes(s.id)) it.elsewhere.push(s.id);
+    }
     for (const s of scopes) { const it = item(owner(s, packageId), s.id, s.id, s.title); if (!it.lines.includes(line)) it.lines.push(line); }
   }
   const rank = (i: SheetItem) => i.scopeId ? index.order.get(i.scopeId) ?? 0 : index.order.size;

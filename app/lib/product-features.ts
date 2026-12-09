@@ -117,6 +117,7 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
       { name: "Standard scope and standard lines", detail: "The contractor's 76 trade checklists, and the lines its past bid forms repeat, offered per trade to add with one click.", screen: "scopes" },
       { name: "Checks on the AI's work", detail: "Every finish and wall tag in the schedules and legends gets a line, tags borrowed from another project are dropped, exact repeats merge and near-repeats wait for a person.", screen: "scopes" },
       { name: "Notes that fit several trades", detail: "A drawing note that fits more than one trade waits for a person to choose, and the choice follows that note to the other sheets.", screen: "scopes" },
+      { name: "Search by drawing tag", detail: "Search a bid form for a tag on the drawings, such as WDC-1, and Structor shows what the finish schedule says it is and the lines describing that work, even when no line names the tag, and which other trades have matching lines.", screen: "scopes" },
       { name: "Green-building requirements", detail: "Division 01 sustainability requirements, such as recycled content, waste diversion and documentation, written into every trade they apply to.", screen: "scopes" },
       { name: "Scope matrix", detail: "Every trade's lines in one table with the crossovers between trades, so a gap or an overlap shows before bidding.", screen: "scopes" },
       { name: "Quantities beside scope lines", detail: "Each detailed line can carry its quantity, from a takeoff line or typed in, and subcontractors see it on their bid form.", screen: "scopes" },
@@ -128,7 +129,7 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
     title: "Drawings reviewed trade by trade",
     summary: "The same reading that writes the scope marks where each line sits on the drawings.",
     features: [
-      { name: "Drawing Flip", detail: "Each sheet coloured by the trades on it and tied to their scope lines: step through one trade's sheets, see each line's highlight, zoom and pan, and right-click to add a line.", screen: "drawing-flip" },
+      { name: "Drawing Flip", detail: "Each sheet coloured by the trades on it and tied to their scope lines: step through one trade's sheets, see each line's highlight, zoom and pan, right-click to add a line, and move work that belongs to another trade, with its lines and notes, from the sheet.", screen: "drawing-flip" },
       { name: "Item areas", detail: "Click a scope line and Structor fills the rooms it covers on the sheet, found from the tags the line names and the sheet's own linework.", screen: "drawing-flip" },
       { name: "Tag search and counts", detail: "Every wall type, door and window code found on every sheet with the symbol around it, counted and offered as takeoff quantities.", screen: "drawing-flip" },
       { name: "Structor Check & RFIs", detail: "One register of document issues and questions from the team and subcontractors, and the RFIs sent to the design team to settle them.", screen: "checks" },

@@ -175,4 +175,37 @@ assert.equal(M.choiceRun([match], [a.id], () => undefined), null, "a note whose 
   assert.deepEqual(signals.chosen, [`"${blocking}" is not Drywall's (it is Rough carpentry's); you had placed it in Drywall`], "the lessons review sees the AI's own mistake");
 }
 
+// Moving a note to another trade from Drawing Flip (Marcel, 9 Dec: "I would like to move it to drywall. I can't move it from
+// here"): every copy of the note moves, wherever it is printed or waits, and the move is kept for the next read.
+{
+  const at = (page, sheet) => ({ docId: "d1", page, sheet, title: "REFLECTED CEILING PLAN", discipline: "Architectural" });
+  const wood = "WOOD SLAT CEILING SYSTEM";
+  const read = {
+    packages: ["carpentry", "drywall"],
+    refs: {
+      carpentry: [{ ...at(160, "AC110B"), lines: [wood, "SOLID WOOD BLOCKING"] }, { ...at(162, "AC111B"), lines: [`03 ${wood}`] }],
+      drywall: [{ ...at(162, "AC111B"), lines: ["GYPSUM BOARD CEILING"] }],
+    },
+    multiple: [{ ...at(164, "AC112B"), line: wood, ids: ["drywall", "carpentry"] }],
+    settled: [],
+    // An older choice for the same words, on another sheet.
+    chosen: { "d1:90:WOODSLATCEILINGSYSTEM": ["carpentry"] },
+    choices: [],
+  };
+  assert.deepEqual(M.noteCopies(read, [wood], "drywall").map(c => [c.sheet, c.line, c.ids]), [["AC110B", wood, ["carpentry"]], ["AC111B", `03 ${wood}`, ["carpentry"]], ["AC112B", wood, ["drywall", "carpentry"]]], "every copy: keynote number or not, placed or waiting");
+  const moved = M.moveNotes(read, [wood], "drywall", "2026-12-09T20:00:00.000Z");
+  assert.deepEqual(moved.refs.carpentry, [{ ...at(160, "AC110B"), lines: ["SOLID WOOD BLOCKING"] }], "it leaves Carpentry's lines; a sheet left with none goes");
+  assert.deepEqual(moved.refs.drywall.map(r => [r.sheet, r.lines]), [["AC110B", [wood]], ["AC111B", ["GYPSUM BOARD CEILING", `03 ${wood}`]], ["AC112B", [wood]]], "and joins Drywall's on each sheet, in page order");
+  assert.deepEqual(moved.multiple, [], "the copy waiting in Matched multiple trades is placed");
+  assert.deepEqual(Object.values(moved.chosen), [["drywall"], ["drywall"], ["drywall"], ["drywall"]], "every choice for the words now says Drywall");
+  assert.deepEqual(moved.choices.map(c => [c.line, c.ids, c.chosen]), [[wood, ["carpentry", "drywall"], ["drywall"]]], "one decision for the lessons");
+  assert.equal(M.moveNotes(read, ["NOT ON ANY SHEET"], "drywall"), read, "a note not in the read changes nothing");
+  assert.deepEqual(M.moveNotes(read, [wood], "acoustical").packages, ["carpentry", "drywall", "acoustical"], "a trade the read hadn't read joins it");
+  // The next read gives the note to Carpentry again, on its sheet and on a new one: it goes to Drywall; other notes stay.
+  assert.deepEqual(M.splitMultiple(at(160, "AC110B"), [{ id: "carpentry", lines: [wood, "SOLID WOOD BLOCKING"] }], moved.chosen), { packages: [{ id: "carpentry", lines: ["SOLID WOOD BLOCKING"] }, { id: "drywall", lines: [wood] }], multiple: [] });
+  assert.deepEqual(M.splitMultiple(at(170, "AC114B"), [{ id: "carpentry", lines: [`05 ${wood}`] }], moved.chosen).packages, [{ id: "drywall", lines: [`05 ${wood}`] }], "the same words on a sheet not read before");
+  assert.deepEqual(M.splitMultiple(at(170, "AC114B"), [{ id: "drywall", lines: [wood] }], moved.chosen).packages, [{ id: "drywall", lines: [wood] }], "already where it was put");
+  assert.deepEqual(M.splitMultiple(at(160, "AC110B"), [{ id: "carpentry", lines: ["SOLID WOOD BLOCKING"] }], moved.chosen).packages, [{ id: "carpentry", lines: ["SOLID WOOD BLOCKING"] }]);
+}
+
 console.log("multiple trades: shared notes wait once, choices stick and reach the bid form; Structor AI places the notes whose trade is clear (after the read, or when asked), a person can send them back, and their corrections teach it");

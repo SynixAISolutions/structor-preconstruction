@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
+import { useCallback, useEffect, useMemo, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import { companiesToOffer, newDirectoryCompany } from "../../lib/directory";
 import { rankBidders } from "../../lib/bidder-suggestions";
 import type { Project } from "../../lib/projects";
@@ -11,6 +11,8 @@ import "./project-setup.css";
 import { LinkedProjectContent } from "./project-content-links";
 import { RepeatedLines } from "./repeated-lines";
 import { MatchedMultipleTrades } from "./matched-multiple-trades";
+import { TagSearchHint, useTagLegend } from "./tag-search-hint";
+import { saysTagRow } from "../../lib/sheet-areas";
 import { AI_REFERENCES_KEY, type AiReferences } from "../../lib/sheet-reference-client";
 import { PossibleRepeats } from "./possible-repeats";
 import { StandardScopePanel } from "./standard-scope";
@@ -209,7 +211,18 @@ export function ProcurementScopesView({ projectName, notify, navigate }: ViewPro
   const trades = [...state.packages].sort((a, b) => a.code.localeCompare(b.code));
   const activePackage = state.packages.find(pkg => pkg.id === packageId) ?? trades[0];
   const form = activePackage ? bidForm(state, activePackage.id) : [];
-  const visible = form.filter(item => `${item.title} ${item.detail} ${item.source}`.toLowerCase().includes(query.toLowerCase()));
+  // The search finds a line by its words, or by a tag on the drawings it describes (app/ui/tag-search-hint; Marcel, 9 Dec:
+  // "WDC" found nothing, as no line calls the wood slat ceiling that); and says which other trades have matching lines.
+  const legend = useTagLegend(query);
+  const matches = useCallback((item: ScopeItem) => `${item.title} ${item.detail} ${item.source}`.toLowerCase().includes(query.toLowerCase())
+    || legend.rows.some(row => saysTagRow(`${item.title}. ${item.detail}`, row, legend.families)), [query, legend.rows, legend.families]);
+  const visible = form.filter(matches);
+  const otherCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    if (query.trim()) for (const s of state.scopes) if (!s.allTrades && s.packageId !== activePackage?.id && matches(s)) counts.set(s.packageId, (counts.get(s.packageId) ?? 0) + 1);
+    return counts;
+  }, [query, state.scopes, activePackage?.id, matches]);
+  const others = trades.flatMap(p => otherCounts.has(p.id) ? [{ id: p.id, name: p.name, count: otherCounts.get(p.id)! }] : []);
   const selected = form.find(item => item.id === selectedId) ?? form[0];
   const sources = selected ? scopeSources(selected, drawingFlip, specSections) : null;
   const sourceColors = new Map(state.packages.map((pkg, index) => [pkg.id, tradeColors[index % tradeColors.length]]));
@@ -309,6 +322,7 @@ export function ProcurementScopesView({ projectName, notify, navigate }: ViewPro
         </div>
         {packageView === "General scope" ? <StandardScopePanel key={activePackage.id} state={state} pkg={activePackage} run={run} notify={notify} by={CURRENT_USER}/> : <>
         <div className="ui-toolbar"><SearchBox value={query} onChange={setQuery} placeholder="Search this bid form…"/><RepeatedLines key={activePackage.id} pkg={activePackage} items={form} merge={groups => review.mergeRepeats(groups, CURRENT_USER)} notify={notify}/><Button onClick={approveAll}><CheckCheck size={15}/>Approve visible form</Button></div>
+        <TagSearchHint query={query} rows={legend.rows} reading={legend.reading} others={others} onOpen={setPackageId}/>
         <PossibleRepeats key={`repeats-${activePackage.id}`} pkg={activePackage} items={form} merge={groups => review.mergeRepeats(groups, CURRENT_USER)} by={CURRENT_USER} notify={notify}/>
         {tickedIds.length > 0 && <div className="proc-bulk-bar" role="region" aria-label="Ticked lines">
           <strong>{tickedIds.length} line{tickedIds.length === 1 ? "" : "s"} ticked</strong>

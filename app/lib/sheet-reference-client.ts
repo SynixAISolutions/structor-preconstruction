@@ -21,7 +21,7 @@ import { memoryForScan } from "./memory-client";
 import { planMemory, sortingLessons } from "./memory";
 import { sheetBlocks } from "./sheet-blocks";
 import { renameForProject } from "./demo-names";
-import { chooseTrades, choiceExamples, matchKey, settleBatches, settledFrom, splitMultiple, type Choice, type MultiMatch, type SettleAnswer, type Settled, type TradeChoices } from "./multiple-trades";
+import { chooseTrades, choiceExamples, matchKey, moveNotes, settleBatches, settledFrom, splitMultiple, type Choice, type MultiMatch, type SettleAnswer, type Settled, type TradeChoices } from "./multiple-trades";
 import { aiJob } from "./ai-more-client";
 
 export const AI_REFERENCES_KEY = "drawing-references-ai";
@@ -53,6 +53,16 @@ const post = (input: unknown, signal: AbortSignal): Promise<SheetReferenceAnswer
   if (!response.ok) throw new Error(body.error ?? `The AI request failed (${response.status}).`);
   return body;
 });
+
+/**
+ * Moves printed notes to another trade from Drawing Flip (lib/multiple-trades moveNotes) in the saved read of every sheet,
+ * which tells every open screen and the team's copy. False when there is no saved read or storage refused it.
+ */
+export function moveNotesTo(projectId: string, lines: readonly string[], to: string): boolean {
+  const saved = readDraft<AiReferences | null>(projectId, AI_REFERENCES_KEY, null);
+  if (!saved) return false;
+  try { writeDraft<AiReferences>(projectId, AI_REFERENCES_KEY, moveNotes(saved, lines, to)); return true; } catch { return false; }
+}
 
 /** The text of every current sheet in register order, and the key naming them, as useDrawingReferences reads them. */
 export async function loadSheetTexts(documents: StoredDocument[]): Promise<{ key: string; sheets: SheetText[] }> {
@@ -173,13 +183,17 @@ export async function findReferencesWithAi(projectId: string, key: string, sheet
   /** A waiting note placed in a trade: one of its lines on the note's sheet. */
   const addTo = (id: string, m: MultiMatch) => {
     const list = found.get(id), there = list?.find(r => r.docId === m.docId && r.page === m.page);
-    if (there) there.lines = [...there.lines, m.line];
+    if (there) { if (!there.lines.includes(m.line)) there.lines = [...there.lines, m.line]; }
     else list?.push({ docId: m.docId, page: m.page, sheet: m.sheet, title: m.title, discipline: m.discipline, lines: [m.line] });
   };
-  /** Trades people chose for waiting notes while this pass read (Scopes & bid forms): followed, never saved over. */
+  /**
+   * Trades people chose while this pass read: for waiting notes (Scopes & bid forms), and for notes moved to another trade
+   * (Drawing Flip, lib/multiple-trades moveNotes, which can change an earlier choice). Followed, never saved over.
+   */
   const adoptChoices = (latest: AiReferences | null) => {
     for (const [k, ids] of Object.entries(latest?.chosen ?? {})) {
-      if (chosen[k]) continue;
+      const had = chosen[k];
+      if (had && had.length === ids.length && had.every(id => ids.includes(id))) continue;
       chosen[k] = ids;
       for (const m of multiple.filter(m => matchKey(m) === k)) {
         multiple.splice(multiple.indexOf(m), 1);
@@ -190,6 +204,16 @@ export async function findReferencesWithAi(projectId: string, key: string, sheet
         settled.splice(settled.indexOf(s), 1);
         for (const id of s.trades) { const there = found.get(id)?.find(r => r.docId === s.docId && r.page === s.page); if (there) there.lines = there.lines.filter(l => l !== s.line); }
         for (const id of ids) addTo(id, s);
+      }
+      // A note this pass gave one trade and a person moved: out of that trade's lines, into theirs.
+      for (const [id, list] of found) {
+        if (ids.includes(id)) continue;
+        for (const r of list) {
+          const line = r.lines.find(l => matchKey({ docId: r.docId, page: r.page, line: l }) === k);
+          if (!line) continue;
+          r.lines = r.lines.filter(l => l !== line);
+          for (const to of ids) addTo(to, { docId: r.docId, page: r.page, sheet: r.sheet, title: r.title, discipline: r.discipline, line, ids: [] });
+        }
       }
     }
   };
@@ -204,7 +228,7 @@ export async function findReferencesWithAi(projectId: string, key: string, sheet
     adoptChoices(latest);
     const last = partial && latest?.key === key ? latest : null;
     const unread = (r: { docId: string; page: number }) => !read.has(`${r.docId}:${r.page}`);
-    const refs = Object.fromEntries(packages.map(p => [p.id, [...(found.get(p.id) ?? []), ...(last?.refs[p.id] ?? []).filter(unread)].sort(byOrder)]));
+    const refs = Object.fromEntries(packages.map(p => [p.id, [...(found.get(p.id) ?? []), ...(last?.refs[p.id] ?? []).filter(unread)].filter(r => r.lines.length).sort(byOrder)]));
     const waiting = [...multiple, ...(last?.multiple ?? []).filter(m => unread(m) && !chosen[matchKey(m)])].sort(byOrder);
     const placed = [...settled, ...(last?.settled ?? []).filter(unread)].filter(s => !chosen[matchKey(s)]).sort(byOrder);
     const choices = latest?.choices ?? previous?.choices;
