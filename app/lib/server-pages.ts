@@ -97,7 +97,10 @@ function inTurn<T>(job: () => Promise<T>): Promise<T> {
   const run = turn.then(() => {
     waiting--;
     jobNo++; jobStarted = Date.now(); doing = "";
-    console.log(`page job ${jobNo} starts after ${((jobStarted - asked) / 1000).toFixed(1)} s in line (${waiting} behind it, rss ${rssMb()} MB)`);
+    // MALLOC_ARENA_MAX=2 (a Vercel environment variable since 9 Dec) keeps memory freed by the canvas library from piling up
+    // in many allocator arenas; the first job of each server says whether it was set when the server started.
+    const arenas = jobNo === 1 ? `, MALLOC_ARENA_MAX ${process.env.MALLOC_ARENA_MAX ?? "not set"}` : "";
+    console.log(`page job ${jobNo} starts after ${((jobStarted - asked) / 1000).toFixed(1)} s in line (${waiting} behind it, rss ${rssMb()} MB${arenas})`);
     const n = jobNo, beat = setInterval(() => console.log(`page job ${n} still ${doing || "starting"} at ${((Date.now() - jobStarted) / 1000).toFixed(0)} s (rss ${rssMb()} MB)`), 5_000);
     beat.unref?.();
     let timer: ReturnType<typeof setTimeout> | undefined;
