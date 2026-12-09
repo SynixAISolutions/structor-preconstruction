@@ -13,7 +13,7 @@ import { ocrWorkerLibraries } from "./ocr-worker-libraries";
 import { openServerPdf, serverPdfjs, type ReadRange } from "./server-pdfjs";
 import { packDrawing, pageView, textItems, type PackedDrawing } from "./page-drawing";
 import { vectorsFromOperators } from "./plan-vectors";
-import { sheetEdges } from "./sheet-areas";
+import { boundaryGrid, sheetEdges } from "./sheet-areas";
 import { symbolsAround, type SymbolRead, type SymbolTarget } from "./tag-symbols";
 import { painting } from "./paint-watchdog";
 import { collectGarbage, collectionsSince, memoryNow, rssMb } from "./server-gc";
@@ -241,26 +241,30 @@ export const renderRow = (source: PdfSource, n: number, boxes: Box[], size: numb
 /**
  * A sheet's own text and lines (lib/page-drawing), read here for the readers that used to open the whole drawing set in the
  * browser to get them (9 Dec): `lines: false` gives its text alone, `clips` adds its clip outlines, `edges` the lines
- * lib/sheet-areas fills areas between. The
+ * lib/sheet-areas fills areas between, `grid` the grid it fills them on, built from those edges here (Drawing Flip's area
+ * finder: Whittier Vol 1 p58's edges were too many to send). The
  * same pdf.js calls the browser made (getTextContent, getOperatorList for display), so the readers get the same lines.
  */
-export const pageDrawing = (source: PdfSource, n: number, options: { lines?: boolean; clips?: boolean; edges?: boolean } = {}): Promise<PackedDrawing> =>
+export const pageDrawing = (source: PdfSource, n: number, options: { lines?: boolean; clips?: boolean; edges?: boolean; grid?: boolean } = {}): Promise<PackedDrawing> =>
   inTurn(() => withPage(source, n, async (page, guard) => {
     const pdfjs = await serverPdfjs(), OPS = pdfjs.OPS as unknown as Record<string, number>;
     const view = page.getViewport({ scale: 1 });
     step(`reading page ${n}'s text`);
     const { items } = await guard(page.getTextContent());
     const lines = options.lines !== false;
-    if (!lines && !options.edges) return packDrawing({ view: pageView(view.width, view.height, view.transform), items: textItems(items), segments: [], curves: [], fills: [] });
+    if (!lines && !options.edges && !options.grid) return packDrawing({ view: pageView(view.width, view.height, view.transform), items: textItems(items), segments: [], curves: [], fills: [] });
     step(`reading page ${n}'s lines`);
     const ops = await guard(page.getOperatorList());
     step(`working out page ${n}'s ${ops.fnArray.length} drawing steps`);
     const vectors = lines ? vectorsFromOperators(ops, OPS, view.transform, options.clips === true) : { segments: [], curves: [], fills: [], clips: [] };
+    const edges = options.edges || options.grid ? sheetEdges(ops, OPS, view.transform) : [];
+    if (options.grid) step(`drawing page ${n}'s ${edges.length} area edges into a grid`);
     return packDrawing({
       view: pageView(view.width, view.height, view.transform), items: textItems(items),
       segments: vectors.segments, curves: vectors.curves, fills: vectors.fills,
       ...(options.clips ? { clips: vectors.clips ?? [] } : {}),
-      ...(options.edges ? { edges: sheetEdges(ops, OPS, view.transform) } : {}),
+      ...(options.edges ? { edges } : {}),
+      ...(options.grid ? { grid: edges.length ? boundaryGrid(edges, { width: view.width, height: view.height }) : null } : {}),
     });
   }));
 

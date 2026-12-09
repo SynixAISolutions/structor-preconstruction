@@ -99,6 +99,15 @@ const pixels = async dataUrl => {
   assert.deepEqual([again.view.width, again.view.height, again.view.transform], [drawing.view.width, drawing.view.height, drawing.view.transform]);
   const textOnly = D.unpackDrawing(await S.pageDrawing(planSource, 1, { lines: false }));
   assert.deepEqual([textOnly.items, textOnly.segments.length, textOnly.edges], [litems, 0, undefined], "Text alone when the lines aren't wanted");
+  // Drawing Flip's area grid, built on the server from the edges (9 Dec: Whittier Vol 1 p58's 843,072 edges were 5.9 MB
+  // gzipped, over what a Vercel function may send; its grid is 0.07 MB): the grid the browser built from them, cell for cell.
+  const gridded = D.unpackDrawing(JSON.parse(JSON.stringify(await S.pageDrawing(planSource, 1, { lines: false, grid: true }))));
+  const builtHere = A.boundaryGrid(A.sheetEdges(lops, pdfjs.OPS, lview.transform), { width: lview.width, height: lview.height });
+  assert.deepEqual([gridded.grid.w, gridded.grid.h, gridded.grid.cell, gridded.grid.page], [builtHere.w, builtHere.h, builtHere.cell, builtHere.page], "The grid's size and cells");
+  assert.ok(gridded.grid.blocked.length === builtHere.blocked.length && gridded.grid.blocked.every((v, i) => v === builtHere.blocked[i]) && builtHere.blocked.some(v => v), "The grid's blocked cells, as the browser drew them");
+  assert.deepEqual([gridded.edges, gridded.segments.length, gridded.items], [undefined, 0, litems], "The grid and the text, without the edges or the lines");
+  const blank = D.unpackDrawing(await S.pageDrawing(source, 1, { lines: false, grid: true }));
+  assert.ok(blank.grid === null || blank.grid.blocked.length > 0, "A sheet without edges has no grid; one with edges has its grid");
   // The symbols around tags, as the browser worked them out.
   const targets = [{ box: [1530, 1728 - 760, 60, 40], size: 36 }, { box: [300, 300, 60, 40], size: 36 }];
   const symbols = await S.pageSymbols(planSource, 1, targets);
