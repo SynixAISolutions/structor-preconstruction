@@ -29,7 +29,7 @@ test("Sheets starts in a card grid, keeps sheets omitted by a partial set and li
 
 test("upload check shows changes, unread-page naming, repeated-number recovery and a nonblocking close", () => {
   const html = renderToStaticMarkup(<UploadCheck documents={documents} ids={["asi"]} onDone={noop}/>);
-  for (const text of ["Your files are stored", "2 revised", "1 new", "1 unchanged", "Repeated sheet numbers: A-103", "Number not read", "Sheet number · page 4", "Sheet number · page 5", "Save sheet number", "Looks right"]) assert.ok(html.includes(text), text);
+  for (const text of ["Your files are stored", "2 revised", "1 new", "1 unchanged", "Repeated sheet numbers: A-103", "Number not read", "Sheet number · page 4", "Sheet number · page 5", "Save sheet number", "Looks right", "Show unread (", "Enlarge page 4", "Click a sheet to see it large"]) assert.ok(html.includes(text), text);
   assert.match(html, /<input required="" maxLength="40"[^>]*name="sheet"/);
 });
 

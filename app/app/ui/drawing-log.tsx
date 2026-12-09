@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Check, GitCompareArrows, GitBranchPlus, LayoutGrid, Layers, List, ZoomIn } from "lucide-react";
-import { drawingLog, sheetKey, unnamedMatches, withSheetNumbers, type DrawingLog, type LogSet, type LogSheet, type SheetVersion, type StoredDocument, type UnnamedPage } from "../../lib/project-files";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Check, FileWarning, GitCompareArrows, GitBranchPlus, LayoutGrid, Layers, List, ScanSearch, ZoomIn, ZoomOut } from "lucide-react";
+import { drawingLog, sheetKey, unnamedMatches, unreadFile, unreadSheets, withSheetNumbers, type DrawingLog, type LogSet, type LogSheet, type SheetVersion, type StoredDocument, type StoredSheet, type UnnamedPage } from "../../lib/project-files";
 import { updateProjectDocument } from "../../lib/project-files-client";
 import { displayDate } from "../../lib/format";
-import { Button, Empty, Modal, SearchBox } from "./shared";
+import { Button, Empty, SearchBox } from "./shared";
 import { StoredDocumentViewer, StoredPage } from "./project-file-viewer";
 import type { ContentLocation } from "./content-viewer";
 import "./drawing-log.css";
@@ -22,24 +22,16 @@ export function SheetVersions({ sheet, selected, onOpen, disabled }: { sheet: Lo
 }
 
 // Render only near the viewport; a full set can contain hundreds of pages.
-export function SheetThumbnail({ doc, page, enlarge = false }: { doc: StoredDocument; page: number; enlarge?: boolean }) {
+export function SheetThumbnail({ doc, page }: { doc: StoredDocument; page: number }) {
   const ref = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
-  // Marcel, 6 Dec: in the upload check, a sheet the AI couldn't name must be readable to name it: click to enlarge.
-  const [open, setOpen] = useState(false);
-  const [shown, setShown] = useState(page);
   useEffect(() => {
     if (!ref.current) return;
     const observer = new IntersectionObserver(entries => { if (entries.some(e => e.isIntersecting)) { setVisible(true); observer.disconnect(); } }, { rootMargin: "200px" });
     observer.observe(ref.current);
     return () => observer.disconnect();
   }, []);
-  const image = <div ref={ref} className="dl-thumbnail">{visible ? <StoredPage doc={doc} page={page} size={600}/> : <Layers size={28} aria-hidden="true"/>}</div>;
-  if (!enlarge) return image;
-  return <>
-    <button type="button" className="dl-thumbnail-open" onClick={() => { setShown(page); setOpen(true); }} aria-label={`Enlarge page ${page}`} title="Click to enlarge">{image}<span className="dl-thumbnail-zoom"><ZoomIn size={13}/>Enlarge</span></button>
-    {open && <Modal title={`Page ${page}`} subtitle={doc.name} wide onClose={() => setOpen(false)}><StoredDocumentViewer doc={doc} page={shown} onPageChange={setShown}/></Modal>}
-  </>;
+  return <div ref={ref} className="dl-thumbnail">{visible ? <StoredPage doc={doc} page={page} size={600}/> : <Layers size={28} aria-hidden="true"/>}</div>;
 }
 
 export function SetSummary({ set }: { set: LogSet }) {
@@ -91,13 +83,60 @@ export function SheetCollection({ sheets, grid, onOpen, onRevision }: { sheets: 
 
 export function UploadCheck({ documents, ids, onDone }: { documents: StoredDocument[]; ids: string[]; onDone: () => void }) {
   const [saving, setSaving] = useState(false);
+  // Danial, 9 Dec: a button that shows what the AI missed (sheets left without a number or a title, files it read no text
+  // from), so they can still be seen and named.
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  // The sheet shown large, on this page beside its fields (the pop-up it opened in before covered them).
+  const [opened, setOpened] = useState("");
   const sets = drawingLog(documents).sets.filter(s => ids.includes(s.doc.id));
-  return <div className="dl-upload-check"><p className="dl-check-note"><Check size={17}/>Your files are stored. Review the matches or come back from the sets timeline.</p>{sets.map(set => <section className="dl-check-set" key={set.doc.id}><h3>{set.doc.name}</h3><SetSummary set={set}/>{!!set.repeated.length && <p className="dl-warning" role="status">Repeated sheet numbers: {set.repeated.join(", ")}. Only the first page of each number appears in the log. Correct the other page’s number below if it is a different sheet.</p>}<div className="dl-check-pages">{set.doc.sheets.filter(s => set.unnamed.includes(s.page) || [...set.added, ...set.revised, ...set.repeated].some(n => sheetKey(n) === sheetKey(s.sheet))).map(s => <article key={s.page}><SheetThumbnail doc={set.doc} page={s.page} enlarge/><div><strong>{s.sheet || `Page ${s.page} · Number not read`}</strong><small>{s.title || `Page ${s.page}`}</small><span className="dl-change-badge">{!s.sheet ? "Needs a number" : set.repeated.some(n => sheetKey(n) === sheetKey(s.sheet)) ? "Repeated number" : set.revised.some(n => sheetKey(n) === sheetKey(s.sheet)) ? "Revised" : "New"}</span>{(!s.sheet || set.repeated.some(n => sheetKey(n) === sheetKey(s.sheet))) && <SheetNaming doc={set.doc} page={s.page} busy={saving} setBusy={setSaving}/>}</div></article>)}</div></section>)}<div className="intel-dialog-actions"><Button variant="primary" onClick={onDone}><Check size={16}/>Looks right</Button></div></div>;
+  const files = documents.filter(d => ids.includes(d.id) && unreadFile(d));
+  const unread = sets.reduce((n, set) => n + unreadSheets(set.doc).length, 0) + files.length;
+  const toggle = (key: string) => setOpened(k => k === key ? "" : key);
+  return <div className="dl-upload-check"><p className="dl-check-note"><Check size={17}/>Your files are stored. Review the matches or come back from the sets timeline.</p>
+    <div className="dl-check-tools">
+      <button type="button" className="ui-btn secondary" aria-pressed={unreadOnly} disabled={!unread && !unreadOnly} onClick={() => { setUnreadOnly(v => !v); setOpened(""); }}><ScanSearch size={15}/>{unreadOnly ? "Show this upload’s changes" : unread ? `Show unread (${unread})` : "Nothing unread"}</button>
+      <span>{unreadOnly ? "Sheets the AI left without a number or a title, and files it read no text from." : unread ? "Sheets the AI couldn’t name are listed under Show unread."  : "The AI read a number and a title on every sheet."} Click a sheet to see it large.</span>
+    </div>
+    {unreadOnly && files.map(doc => <section className="dl-check-set" key={`file:${doc.id}`}><h3>{doc.name}</h3><span className="dl-set-summary"><b>No text read</b> · {doc.pageCount} page{doc.pageCount === 1 ? "" : "s"}</span>
+      <div className="dl-check-pages"><CheckCard doc={doc} page={1} wholeFile open={opened === `file:${doc.id}`} onToggle={() => toggle(`file:${doc.id}`)} name={doc.name} detail="The AI could not read any text from this file. Open it to check it, or upload it again." badge={<><FileWarning size={12}/>Not read</>}/></div></section>)}
+    {sets.map(set => {
+      const repeated = (s: StoredSheet) => set.repeated.some(n => sheetKey(n) === sheetKey(s.sheet));
+      const pages = unreadOnly ? unreadSheets(set.doc) : set.doc.sheets.filter(s => set.unnamed.includes(s.page) || [...set.added, ...set.revised, ...set.repeated].some(n => sheetKey(n) === sheetKey(s.sheet)));
+      if (unreadOnly && !pages.length) return null;
+      return <section className="dl-check-set" key={set.doc.id}><h3>{set.doc.name}</h3>{unreadOnly ? <span className="dl-set-summary"><b>{pages.length} unread</b> of {set.doc.pageCount} pages</span> : <SetSummary set={set}/>}
+        {!unreadOnly && !!set.repeated.length && <p className="dl-warning" role="status">Repeated sheet numbers: {set.repeated.join(", ")}. Only the first page of each number appears in the log. Correct the other page’s number below if it is a different sheet.</p>}
+        <div className="dl-check-pages">{pages.map(s => {
+          const key = `${set.doc.id}:${s.page}`, named = !!sheetKey(s.sheet);
+          const badge = !named ? "Needs a number" : repeated(s) ? "Repeated number" : !s.title.trim() ? "Needs a title" : set.revised.some(n => sheetKey(n) === sheetKey(s.sheet)) ? "Revised" : "New";
+          return <CheckCard key={key} doc={set.doc} page={s.page} open={opened === key} onToggle={() => toggle(key)} name={s.sheet || `Page ${s.page} · Number not read`} detail={s.title || `Page ${s.page} · Title not read`} badge={badge}>
+            {(!named || repeated(s) || !s.title.trim()) && <SheetNaming doc={set.doc} page={s.page} sheet={s.sheet} busy={saving} setBusy={setSaving}/>}
+          </CheckCard>;
+        })}</div></section>;
+    })}
+    <div className="intel-dialog-actions"><Button variant="primary" onClick={onDone}><Check size={16}/>Looks right</Button></div></div>;
 }
 
-function SheetNaming({ doc, page, busy, setBusy }: { doc: StoredDocument; page: number; busy: boolean; setBusy: (busy: boolean) => void }) {
+/**
+ * A sheet in the upload check: its picture, and once clicked, the sheet large on this page (zoom to read its title block)
+ * with its name fields beside it (Danial, 9 Dec: the enlarged sheet opened in a pop-up over the fields). `wholeFile` lets
+ * the large view turn through the file's pages (a file the AI read nothing from).
+ */
+function CheckCard({ doc, page, open, onToggle, name, detail, badge, wholeFile = false, children }: { doc: StoredDocument; page: number; open: boolean; onToggle: () => void; name: string; detail: string; badge: ReactNode; wholeFile?: boolean; children?: ReactNode }) {
+  const ref = useRef<HTMLElement>(null);
+  const [shown, setShown] = useState(page);
+  useEffect(() => { if (open) { setShown(page); ref.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); } }, [open, page]);
+  return <article ref={ref} className={open ? "is-open" : undefined}>
+    {open
+      ? <div className="dl-check-large"><StoredDocumentViewer doc={doc} page={shown} onPageChange={setShown} range={wholeFile ? null : { first: page, last: page }}/></div>
+      : <button type="button" className="dl-thumbnail-open" onClick={onToggle} aria-label={`Enlarge page ${page}`} title="Click to see it large"><SheetThumbnail doc={doc} page={page}/><span className="dl-thumbnail-zoom"><ZoomIn size={13}/>Enlarge</span></button>}
+    <div><strong>{name}</strong><small>{detail}</small><span className="dl-change-badge">{badge}</span>{children}
+      {open && <button type="button" className="ui-btn secondary dl-check-smaller" onClick={onToggle}><ZoomOut size={14}/>Show smaller</button>}</div>
+  </article>;
+}
+
+function SheetNaming({ doc, page, sheet = "", busy, setBusy }: { doc: StoredDocument; page: number; sheet?: string; busy: boolean; setBusy: (busy: boolean) => void }) {
   const [error, setError] = useState("");
-  return <form className="dl-naming" onSubmit={async e => { e.preventDefault(); if (busy) return; const data = new FormData(e.currentTarget); setBusy(true); setError(""); try { await updateProjectDocument(withSheetNumbers(doc, [{ page, sheet: String(data.get("sheet")), title: String(data.get("title")) }])); } catch (e) { setError(e instanceof Error ? e.message : "Could not save the sheet number."); } finally { setBusy(false); } }}><label>Sheet number · page {page}<input name="sheet" required maxLength={40} placeholder="e.g. A-101" disabled={busy}/></label><label>Title (optional)<input name="title" maxLength={200} defaultValue={doc.sheets.find(s => s.page === page)?.title} disabled={busy}/></label><Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save sheet number"}</Button>{error && <p className="pf-error" role="alert">{error}</p>}</form>;
+  return <form className="dl-naming" onSubmit={async e => { e.preventDefault(); if (busy) return; const data = new FormData(e.currentTarget); setBusy(true); setError(""); try { await updateProjectDocument(withSheetNumbers(doc, [{ page, sheet: String(data.get("sheet")), title: String(data.get("title")) }])); } catch (e) { setError(e instanceof Error ? e.message : "Could not save the sheet number."); } finally { setBusy(false); } }}><label>Sheet number · page {page}<input name="sheet" required maxLength={40} placeholder="e.g. A-101" disabled={busy} defaultValue={sheet}/></label><label>Title{sheet ? "" : " (optional)"}<input name="title" maxLength={200} defaultValue={doc.sheets.find(s => s.page === page)?.title} disabled={busy}/></label><Button type="submit" disabled={busy}>{busy ? "Saving…" : sheet ? "Save number and title" : "Save sheet number"}</Button>{error && <p className="pf-error" role="alert">{error}</p>}</form>;
 }
 
 export function SheetComparison({ sheet }: { sheet: LogSheet }) {

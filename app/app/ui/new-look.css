@@ -565,6 +565,8 @@ html.new-look[data-structor-theme="dark"] .coverage-row summary:hover { backgrou
 .new-look .dl-drop-message { background: var(--nl-caution-surface); color: var(--nl-caution); }
 .new-look .dl-sheet-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); }
 .new-look .dl-check-pages { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); }
+.new-look .dl-check-tools > span { color: var(--nl-muted); }
+.new-look .dl-check-pages article.is-open > div:last-child { border-color: var(--nl-line); }
 .new-look .dl-set { min-height: 108px; }
 .new-look .dl-card-from > :last-child { min-width: 0; }
 .new-look .cm-viewer { background: var(--nl-canvas); color: var(--nl-ink); }

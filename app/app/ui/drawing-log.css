@@ -135,6 +135,23 @@
 .dl-thumbnail-open:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .dl-thumbnail-zoom { position: absolute; right: 6px; bottom: 6px; display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: 6px; background: rgb(20 30 35 / .78); color: #fff; font-size: 11px; opacity: 0; transition: opacity .15s; }
 .dl-thumbnail-open:is(:hover, :focus-visible) .dl-thumbnail-zoom { opacity: 1; }
+/* Upload check (Danial, 9 Dec): the Enlarge label always shows; a clicked sheet opens large in its card, across the
+   check, with its name fields beside it, and Show unread lists what the AI missed. */
+.dl-check-pages .dl-thumbnail-open { width: 100%; }
+.dl-check-pages .dl-thumbnail-zoom { opacity: .9; }
+.dl-check-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 14px; }
+.dl-check-tools > span { color: var(--muted); font-size: 12px; }
+.dl-check-tools .ui-btn[aria-pressed="true"] { border-color: currentColor; }
+.dl-check-pages article.is-open { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 280px); }
+.dl-check-large { padding: 12px; min-width: 0; }
+.dl-check-large .stored-viewer-frame { height: min(68vh, 780px); }
+.dl-check-pages article.is-open > div:last-child { border-left: 1px solid var(--line); }
+.dl-check-smaller { margin-top: 12px; }
+@media (max-width: 760px) {
+  .dl-check-pages article.is-open { grid-template-columns: minmax(0, 1fr); }
+  .dl-check-pages article.is-open > div:last-child { border-left: 0; border-top: 1px solid var(--line); }
+  .dl-check-large .stored-viewer-frame { height: 60vh; }
+}
 /* Pages without a sheet number, after the sheets (Marcel, 7 Dec). */
 .dl-unnamed { margin-top: 26px; }
 .dl-unnamed .dl-section-title { margin-bottom: 12px; }
