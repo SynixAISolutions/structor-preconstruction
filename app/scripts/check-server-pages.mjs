@@ -154,6 +154,26 @@ const pixels = async dataUrl => {
   } finally { pageKind.getOperatorList = ownList; }
   assert.equal(lists, 0, "Drawing a page doesn't read its drawing steps a second time");
 
+  // A sheet that would run the server out of memory is stopped first (9 Dec: Whittier Vol 2 p154, 1.4 million drawing
+  // steps, took each Vercel server it was asked of past 2 GB, and they were killed with every job on them): too big when the
+  // sheet itself is (past `steps` drawing steps, or growing the server by `sheetMb`), the server too full otherwise; the page
+  // asked after it is drawn.
+  const limits = { ...S.memoryLimits };
+  // The 400-image sheet above, at 3000 px: long enough for the memory check (every 1 ms here) to look in while it is drawn.
+  const heavy = { key: "tiles-guard", size: tileBytes.length, read: async (b, e) => tileBytes.slice(b, e) };
+  const drawHeavy = () => S.renderRegion(heavy, 1, [0, 0, 1, 1], { size: 3000 }).catch(error => error);
+  Object.assign(S.memoryLimits, limits, { everyMs: 1, steps: 10 });
+  const tooMany = await drawHeavy();
+  assert.ok(tooMany instanceof S.TooBig && /drawing steps read/.test(tooMany.message), `A sheet past the drawing steps a server can hold is too big (${tooMany})`);
+  Object.assign(S.memoryLimits, limits, { everyMs: 1, rssMb: 1 });
+  const full = await drawHeavy();
+  assert.ok(full instanceof S.ServerFull && !(full instanceof S.TooBig), `A server already past its memory is too full; the sheet isn't too big (${full})`);
+  Object.assign(S.memoryLimits, limits, { everyMs: 1, rssMb: 1, sheetMb: -1_000_000 });
+  assert.ok(await drawHeavy() instanceof S.TooBig, "A sheet that grew the server by its limit is too big");
+  Object.assign(S.memoryLimits, limits);
+  assert.match((await S.renderRegion(source, 1, [0, 0, 1, 1], { size: 200 })).image, /^data:image\/jpeg;base64,/, "The page asked after it is drawn");
+  assert.ok(!((await drawHeavy()) instanceof Error), "With the real limits, the same sheet is drawn");
+
   // A job that never settles (its bytes never come) fails as too slow once its time is up, and the page asked after it is
   // drawn (8 Dec on Vercel: requests waited 290 s behind one that never finished).
   const limit = S.jobLimits.ms;
@@ -222,6 +242,12 @@ await S.closeServerPages();
   assert.ok(failed instanceof Error && /too slow/.test(failed.message) && slowAsked === 2, "A slow page is asked once more, then fails");
   let slowOnce = 0;
   assert.deepEqual(await C.askPageServer(doc, 7, "render", {}, [0, 0, 0], async () => (++slowOnce === 1 ? Response.json({ error: "too slow", drawHere: true }, { status: 422 }) : Response.json({ image: "x" }))), { image: "x" }, "Another instance may draw it");
+  // A sheet too big for any server (9 Dec: Whittier Vol 2 p154 ran each server asked out of memory): not asked again, and
+  // marked so the title reader counts it as tried, not failed.
+  let bigAsked = 0;
+  const tooBig = await C.askPageServer(doc, 8, "render", {}, [0, 0, 0], async () => { bigAsked++; return Response.json({ error: "Page 8 is too big to draw on the server.", tooBig: true }, { status: 422 }); }).catch(error => error);
+  assert.ok(tooBig instanceof Error && /too big/.test(tooBig.message) && bigAsked === 1 && C.isTooBig(tooBig), "A too-big sheet is asked once");
+  assert.equal(C.isTooBig(failed), false, "A slow page isn't a too-big one");
 
   // A drawing that never comes back (6 and 8 Dec, live: requests hung on Vercel until the function's 290 s): the browser
   // stops waiting and asks the server again. Nothing is drawn in this tab, and later drawings still go to the server

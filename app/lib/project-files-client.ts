@@ -97,6 +97,8 @@ export async function askPageServer<T>(doc: StoredDocument, page: number, op: Pa
         const body = await response.json().catch(() => ({ error: `The server answered ${response.status}.` }));
         if (response.ok) return body as T;
         failure = new Error(body.error ?? `The server answered ${response.status}.`);
+        // A sheet too big for any server (9 Dec: Whittier Vol 2 p154 ran each server it was asked of out of memory): final.
+        if (body.tooBig) throw Object.assign(failure, { final: true, tooBig: true });
         // A page the server gave up on as too slow to draw (422): asked once more, as another instance may manage it.
         if (body.drawHere) { if (attempt >= 1) throw Object.assign(failure, { final: true }); }
         else if (response.status < 500 && response.status !== 429) throw Object.assign(failure, { final: true });
@@ -429,12 +431,16 @@ async function readTitleBlocks(file: File, sheets: StoredSheet[], onProgress: (d
  * sheet is drawn on the server; one the server can't draw is left blank and tried again on a later load (8 Dec: drawing
  * them in this tab ran Marcel's out of memory). Only blanks are filled: a number or title typed meanwhile
  * stays. Once every sheet was tried, and at most one in ten failed, the set is marked read (titlesVersion); a run the AI
- * kept failing is tried again on a later load. Returns how many sheets got a number or a title.
+ * kept failing is tried again on a later load. A sheet too big for the server to draw (isTooBig) isn't a failure: it is
+ * left blank for good (9 Dec: Whittier Vol 2 p154 was its set's last blank sheet and was asked for on every load). Returns how many sheets got a number or a title.
  */
+/** Whether a page failed because it is too big for the server to draw (askPageServer), not for a reason that may pass. */
+export const isTooBig = (error: unknown): boolean => !!error && typeof error === "object" && (error as { tooBig?: boolean }).tooBig === true;
+
 export async function readMissingSheetTitles(doc: StoredDocument, onProgress: (done: number, total: number) => void): Promise<number> {
   const todo = sheetsNeedingTitles(doc);
   const reads = new Map<number, TitleRead>();
-  let done = 0, next = 0, failed = 0;
+  let done = 0, next = 0, failed = 0, tooBig = 0;
   const save = async (finished: boolean) => {
     const latest = storedDocuments(doc.projectId)?.find(d => d.id === doc.id) ?? doc;
     setIndex(await api<ProjectFileIndex>("/api/project-files", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
@@ -447,11 +453,13 @@ export async function readMissingSheetTitles(doc: StoredDocument, onProgress: (d
     while (next < todo.length) {
       const sheet = todo[next++];
       try { reads.set(sheet.page, await titleFromStored(doc, sheet.page)); }
-      catch { failed++; }
+      // A sheet too big for the server counts as tried: its title is left for someone to type, not asked for on every load.
+      catch (error) { if (isTooBig(error)) tooBig++; else failed++; }
       onProgress(++done, todo.length);
       if (done % 25 === 0) await save(false).catch(() => null);
     }
   }));
+  if (tooBig) console.warn(`${doc.name}: ${tooBig} sheet${tooBig === 1 ? "" : "s"} too big to draw on the server; their titles are left blank`);
   await save(failed <= todo.length / 10);
   return [...reads.values()].filter(r => r.sheet || r.title).length;
 }
