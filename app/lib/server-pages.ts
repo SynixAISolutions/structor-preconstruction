@@ -88,6 +88,27 @@ async function withPage<T>(source: PdfSource, n: number, use: (page: Page, guard
  * the function's whole 290 s behind one that never settled, and the browser waiting on them gave up).
  */
 export const jobLimits = { ms: 100_000 };
+
+/**
+ * Memory a server may reach while a job runs (Vercel's are killed at about 2,100 MB, with every job on them), checked every
+ * `everyMs`; past it the job is stopped and its documents let go. When the job itself grew the server by `sheetMb` or more,
+ * the sheet is too big for any server (9 Dec: Whittier Vol 2 p154, 1.4 million drawing steps, took a fresh server from 180 MB
+ * to 2.1 GB in 40 s for a title-block strip, and the title reader asked again after each kill); otherwise this server was
+ * already too full, and another may draw it. A sheet past `steps` drawing steps is too big wherever it is read: Whittier's
+ * densest ordinary sheets have about 260,000, Vol 2 p154 1,406,120.
+ */
+export const memoryLimits = { rssMb: 1_800, sheetMb: 1_400, steps: 1_000_000, everyMs: 100 };
+/** A sheet that needs more memory than a server has: not asked for again. */
+export class TooBig extends Error {}
+/** A server too full to finish the job: asked again, where another server may take it. */
+export class ServerFull extends Error {}
+
+/** Lets go of the open documents, so pdf.js stops what it was doing with them and the next job opens its file afresh. */
+function closeOpen() {
+  for (const [key, o] of open) { open.delete(key); void o.opening.then(d => d.destroy(), () => {}); }
+}
+/** The render being painted, if any: the memory guard counts its drawing steps. */
+let drawing: unknown = null;
 /** Longest the file may take to open, and a page to be found in it. */
 const OPEN_MS = 45_000;
 let turn: Promise<unknown> = Promise.resolve();
@@ -105,15 +126,28 @@ function inTurn<T>(job: () => Promise<T>): Promise<T> {
     console.log(`page job ${jobNo} starts after ${((jobStarted - asked) / 1000).toFixed(1)} s in line (${waiting} behind it, rss ${rssMb()} MB${allocator})`);
     const n = jobNo, beat = setInterval(() => console.log(`page job ${n} still ${doing || "starting"} at ${((Date.now() - jobStarted) / 1000).toFixed(0)} s (rss ${rssMb()} MB)`), 5_000);
     beat.unref?.();
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined, watch: ReturnType<typeof setInterval> | undefined;
     const late = new Promise<never>((_, reject) => { timer = setTimeout(() => {
       console.error(`page job stuck for ${jobLimits.ms / 1000} s while ${doing || "starting"}; rss ${Math.round(process.memoryUsage().rss / 1e6)} MB`);
-      // The documents it may have left busy are let go, so the next job opens its file afresh.
-      for (const [key, o] of open) { open.delete(key); void o.opening.then(d => d.destroy(), () => {}); }
+      closeOpen();
       reject(new SlowPage(`it took over ${jobLimits.ms / 1000} s, ${doing || "starting"}`));
     }, jobLimits.ms); });
-    return Promise.race([job(), late]).finally(() => {
-      clearTimeout(timer); clearInterval(beat);
+    const startMb = rssMb();
+    const full = new Promise<never>((_, reject) => { watch = setInterval(() => {
+      const now = rssMb(), steps = drawing ? progress(drawing).read : 0;
+      if (now < memoryLimits.rssMb && steps < memoryLimits.steps) return;
+      clearInterval(watch);
+      const grew = now - startMb, sheet = grew >= memoryLimits.sheetMb || steps >= memoryLimits.steps;
+      const what = `${doing || "starting"}${steps ? `, ${steps} drawing steps read` : ""}`;
+      console.error(`page job ${n} stopped at ${now} MB while ${what}: it grew the server by ${grew} MB from ${startMb} MB; ${sheet ? "the sheet is too big for a server" : "this server was too full"}`);
+      closeOpen();
+      // What it held is collected once pdf.js has let go of it (locally: 1.86 GB back to 0.94 GB about 4 s later).
+      for (const ms of [3_000, 8_000]) setTimeout(() => { if (!jobStarted) collectGarbage(); }, ms).unref?.();
+      reject(sheet ? new TooBig(`it needs more memory than a server has (${grew} MB and growing while ${what})`)
+        : new ServerFull(`this server had ${startMb} MB in use and reached ${now} MB while ${what}`));
+    }, memoryLimits.everyMs); watch.unref?.(); });
+    return Promise.race([job(), late, full]).finally(() => {
+      clearTimeout(timer); clearInterval(beat); clearInterval(watch);
       const during = collectionsSince(), before = rssMb();
       // What the job left behind is collected before the next one starts (its canvas buffers sit outside JavaScript's heap).
       const after = before >= 400 && collectGarbage() ? rssMb() : before;
@@ -181,11 +215,12 @@ async function paint(page: Page, guard: Opened["guard"], width: number, height: 
   const canvas = createCanvas(Math.max(1, width), Math.max(1, height));
   // The print intent, as the browser drew (lib/pdf-paint).
   const task = page.render({ canvas: canvas as unknown as HTMLCanvasElement, canvasContext: canvas.getContext("2d") as unknown as CanvasRenderingContext2D, viewport, intent: "print" });
+  drawing = task;
   // The watchdog listens from the first painted chunk (reading alone makes no canvas calls); cont() is pdf.js's own next step.
   task.onContinue = (cont: () => void) => { painting(true); cont(); };
   const where = () => { const p = progress(task); return p.read ? `${p.painted} of the ${p.read} drawing steps read so far painted` : "no drawing step read yet"; };
   try { await limit(guard(task.promise), PAINT_MS, `reading and painting it took over ${PAINT_MS / 1000} s`, () => { console.error(`page ${page.pageNumber} stalled: ${where()}`); task.cancel(); }); }
-  finally { painting(false); }
+  finally { painting(false); if (drawing === task) drawing = null; }
   console.log(`page ${page.pageNumber}: ${progress(task).read} steps read and painted at ${width}x${height} in ${((Date.now() - started) / 1000).toFixed(1)} s`);
   return canvas;
 }
