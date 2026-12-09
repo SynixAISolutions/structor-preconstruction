@@ -2,6 +2,7 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import { Check, FileText, Pencil, RotateCcw, X } from "lucide-react";
+import { aiName } from "../../lib/clean-demo";
 import { editDraft, filterDrafts, isEdited, notOnSheet, recordRun, REJECT_REASONS, rejectDraft, reopenDraft, runSummary, type Citation, type Draft, type DraftKind, type DraftStatus, type RejectReason } from "../../lib/extraction";
 import type { useExtraction } from "../../lib/use-extraction";
 import type { SpecSection } from "../../lib/data/preconstruction";
@@ -115,13 +116,13 @@ export function ExtractionReview({ review, packageId, sections, colors, by, noti
     <Button onClick={() => downloadText(`ai-review-${activeRun.id}.json`, JSON.stringify({ run: activeRun, findings: extraction.drafts.filter(d => d.runId === activeRun.id) }, null, 2), "application/json")}>Export this run for accuracy check</Button>
     {activeRun.notes && (activeRun.notes.failures.length > 0 || activeRun.notes.screening.length > 0) && <details className="ai-run-result" open={activeRun.notes.failures.length > 0}><summary>{activeRun.notes.failures.length ? "Incomplete run" : "Screening notes"} · check coverage before publishing</summary><ul>{[...activeRun.notes.failures, ...activeRun.notes.screening].map((note, i) => <li key={i}>{note}</li>)}</ul></details>}
     <div className="ext-filters">
-      <label className="ui-field">Extraction run<select value={activeRun.id} onChange={e => { setRunId(e.target.value); setSelected([]); setResult(""); }}>{runs.map(run => <option key={run.id} value={run.id}>{new Date(run.finishedAt).toLocaleDateString("en-US")} · {run.engine.mode} · {run.engine.model}</option>)}</select></label>
+      <label className="ui-field">Extraction run<select value={activeRun.id} onChange={e => { setRunId(e.target.value); setSelected([]); setResult(""); }}>{runs.map(run => <option key={run.id} value={run.id}>{new Date(run.finishedAt).toLocaleDateString("en-US")} · {run.engine.mode} · {aiName(run.engine.model)}</option>)}</select></label>
       <label className="ui-field">Finding type<select value={kind} onChange={e => { setKind(e.target.value as typeof kind); setSelected([]); }}><option value="">All types</option>{Object.entries(kinds).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
       <label className="ui-field">Review status<select value={status} onChange={e => { setStatus(e.target.value as typeof status); setSelected([]); }}><option value="">All statuses</option>{Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
     </div>
     {activeRun.status === "failed" ? <p role="alert" className="ext-result error">Extraction failed: {activeRun.error}</p> : <>
       <div className="ext-summary" aria-label="Outcomes across this entire run"><span>{summary!.pending} pending</span><span>{summary!.acceptedAsProposed} accepted as proposed</span><span>{summary!.acceptedEdited} accepted with edits</span><span>{summary!.rejected} rejected</span><small>Entire run, across trades</small></div>
-      <details className="ext-run-details"><summary>Run sources and review outcomes</summary><p>{activeRun.engine.model} · Finished {new Date(activeRun.finishedAt).toLocaleString("en-US")}</p><ul>{activeRun.documents.map(doc => <li key={doc.name}>{doc.name} · {doc.pages} pages</li>)}</ul>{Object.entries(summary!.rejectedBy).filter(([, count]) => count > 0).map(([reason, count]) => <p key={reason}>{REJECT_REASONS[reason as RejectReason]}: {count}</p>)}</details>
+      <details className="ext-run-details"><summary>Run sources and review outcomes</summary><p>{aiName(activeRun.engine.model)} · Finished {new Date(activeRun.finishedAt).toLocaleString("en-US")}</p><ul>{activeRun.documents.map(doc => <li key={doc.name}>{doc.name} · {doc.pages} pages</li>)}</ul>{Object.entries(summary!.rejectedBy).filter(([, count]) => count > 0).map(([reason, count]) => <p key={reason}>{REJECT_REASONS[reason as RejectReason]}: {count}</p>)}</details>
       {pending.length > 0 && <div className="ext-bulk"><label><input type="checkbox" aria-label="Select all visible pending findings" checked={pending.every(d => selected.includes(d.id))} onChange={e => setSelected(e.target.checked ? pending.map(d => d.id) : [])}/>Select visible pending findings</label><Button variant="primary" disabled={!selection.length} onClick={() => accept(selection)}><Check size={14}/>Accept selected ({selection.length})</Button></div>}
       {result && <p className="ext-result" role="status">{result}</p>}
       <div className="ext-list">{drafts.map(draft => <article className={`ext-card ${draft.status}`} key={draft.id}>

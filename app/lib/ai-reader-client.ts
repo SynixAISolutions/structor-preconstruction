@@ -4,6 +4,7 @@
 // before it starts when it is Claude, and the run after an upload reads scopes by itself only when `autoScopes`.
 
 import { useEffect, useState } from "react";
+import { AI_DETAILS } from "./clean-demo";
 
 /** `models`: the Claude models a request may name (lib/ai-cost CLAUDE_PRICES), empty on DeepSeek. */
 export type AiReader = { reader: "claude" | "deepseek"; model: string; autoScopes: boolean; models?: string[] };
@@ -23,4 +24,4 @@ export function useAiReader(): AiReader | null {
 }
 
 /** The AI a person's text goes to, for the notes beside an AI action: Claude when the server has it, else DeepSeek. */
-export const aiName = (reader: AiReader | null): string => reader?.reader === "claude" ? "Claude (Anthropic)" : reader ? "DeepSeek" : "Structor's AI";
+export const aiName = (reader: AiReader | null): string => !AI_DETAILS ? "Structor AI" : reader?.reader === "claude" ? "Claude (Anthropic)" : reader ? "DeepSeek" : "Structor's AI";

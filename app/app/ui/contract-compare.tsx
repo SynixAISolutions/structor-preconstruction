@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FileText, RefreshCw, Sparkles, Upload } from "lucide-react";
+import { aiName, costNote } from "../../lib/clean-demo";
 import { triedExplaining, explainChanges, useContractExplaining } from "../../lib/contract-compare-client";
 import { CHANGE_DECISIONS, CONTRACT_COMPARISON_KEY, CONTRACT_RISKS, EMPTY_COMPARISON, MAX_EXPLAINED, clipDiff, compareContracts, comparisonRows, comparisonSummary, filterChanges, reviewOf, type ChangeDecision, type ChangeFilter, type ChangeReview, type Clause, type ComparisonState, type ContractChange, type ContractComparison } from "../../lib/contract-compare";
 import type { StoredDocument } from "../../lib/project-files";
@@ -109,7 +110,7 @@ export function ContractCompareView({ project, navigate, notify }: ViewProps & {
           {summary.explained < Math.min(result.changes.length, MAX_EXPLAINED) && <Button disabled={!!progress} onClick={() => void explainChanges(project.id, pair, result.changes)}>{progress ? <><Sparkles size={15}/>Explaining {progress.done} of {progress.total}…</> : <><RefreshCw size={15}/>{summary.explained ? "Explain the rest" : "Explain with AI"}</>}</Button>}
         </div>
         {failure.pair === pair && !progress && <p className="contract-cmp-note error" role="alert">{failure.message}</p>}
-        {state.model && <p className="contract-cmp-note">Explained by {state.model}{state.cost ? ` · $${state.cost.toFixed(2)}` : ""}. The explanations and risk ratings are the AI's reading, not legal advice; the wording shown is the contracts' own.</p>}
+        {state.model && <p className="contract-cmp-note">Explained by {aiName(state.model)}{costNote(state.cost ? ` · $${state.cost.toFixed(2)}` : "")}. The explanations and risk ratings are the AI's reading, not legal advice; the wording shown is the contracts' own.</p>}
         {!result.changes.length && <Empty title="The two contracts say the same thing" description="Every clause matches word for word, apart from case and punctuation."/>}
         {result.changes.length > 0 && !shown.length && <Empty title="Nothing matches" description="Try another word or filter."/>}
         <ol className="contract-cmp-list">{shown.map(change => <ChangeCard key={change.id} change={change} state={state} onReview={patch => review(change.id, patch)} onSource={clause => { const doc = clause === change.previous ? previous : current; if (doc) setSource({ doc, page: clause.page, clause }); }}/>)}</ol>

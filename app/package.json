@@ -15,6 +15,7 @@
     "node scripts/check-workbook.mjs",
     "node --experimental-strip-types scripts/check-model.mjs",
     "node scripts/check-manual.mjs",
+    "node --experimental-strip-types --no-warnings scripts/check-product-features.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-records.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-procurement.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-scope-dashboard.mjs",
