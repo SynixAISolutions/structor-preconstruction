@@ -258,7 +258,7 @@ export function PageVoiceFeedback({ page, notify, onOpenPage }: {
           {messages.length > 0 && <div className="voice-transcribe">
             {waiting.length > 0 && <Button onClick={() => void transcribeAll()} disabled={transcribing !== null}><FileText size={14}/>{transcribing ? `Transcribing ${transcribing.done + 1} of ${transcribing.total}…` : `Transcribe ${waiting.length} message${waiting.length === 1 ? "" : "s"}`}</Button>}
             {messages.some(m => m.transcript !== undefined) && <Button onClick={() => void copyTranscripts()}><Copy size={14}/>Copy transcripts</Button>}
-            {transcribing && <small role="status">Runs in this browser, with no AI credits. The first time also downloads the speech model, about 80 MB.</small>}
+            {transcribing && <small role="status">Runs in this browser. The first time also downloads the speech model, about 80 MB.</small>}
             {transcribeError && <p className="voice-error" role="alert">{transcribeError}</p>}
           </div>}
           {loading && !messages.length && <p role="status">Loading messages…</p>}

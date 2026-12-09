@@ -98,8 +98,8 @@ export function TagSearch({ family: first, navigate, notify }: { family?: TagFam
     {running && <p className="tags-status" role="status">{run.stage || "Searching"}{run.total ? ` · ${run.done} of ${run.total} sheets` : ""}</p>}
     {run.running && !running && <p className="tags-status" role="status">Searching another project's sheets. This one can be searched when it ends.</p>}
     {!running && run.error && run.projectId === projectId && <p className="tags-error" role="alert">{run.error}</p>}
-    {!result ? !running && <Empty title="No search yet" description="Structor reads the partition types, the door schedule and the window types, then finds each code on every sheet. It runs in your browser, with no AI cost." action={searchButton}/> : <>
-      <p className="tags-meta">Searched {result.searched} of {plural(result.total, "sheet")} on {when(result.at)}.{result.scanned ? ` ${plural(result.scanned, "scanned sheet")} without words to search.` : ""}{result.failed.length ? ` Couldn't read ${result.failed.join(", ")}.` : ""} No AI cost.</p>
+    {!result ? !running && <Empty title="No search yet" description="Structor reads the partition types, the door schedule and the window types, then finds each code on every sheet." action={searchButton}/> : <>
+      <p className="tags-meta">Searched {result.searched} of {plural(result.total, "sheet")} on {when(result.at)}.{result.scanned ? ` ${plural(result.scanned, "scanned sheet")} without words to search.` : ""}{result.failed.length ? ` Couldn't read ${result.failed.join(", ")}.` : ""}</p>
       {stale && <p className="tags-warning">The drawings changed since this search. Search again to include them.</p>}
       {!result.definitions.length ? <Empty title="No legends or schedules found" description="The search takes its codes from a partition type sheet, a door schedule and window types. Check those sheets are uploaded and titled in List of drawings."/> : <>
         <Stats items={[

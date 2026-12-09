@@ -350,3 +350,19 @@ html.ask-open .product-app.nav-v2 .voice-launcher { display: none; }
 /* Marcel, 6 Dec: a team member is a first and a last name, then the role. */
 .project-repeat-list .project-repeat-row.team { grid-template-columns: 1fr 1fr 1.2fr 34px; }
 @media (max-width: 700px) { .project-repeat-list .project-repeat-row.team { grid-template-columns: 1fr 1fr 34px; } .project-repeat-list .project-repeat-row.team .ui-field:nth-child(3) { grid-column: 1 / 3; } }
+
+/* Features & roadmap, the top bar's highlighted link (Danial, 9 Dec: "a button there somewhere that says it very prominently
+   at the top"): the primary action colour in the light theme, the lime accent in the dark one, where the action colour is
+   quiet. Hidden label on phones, where the icon stays and the label is still read out. */
+.mu-pill.mu-features-btn { --fb-bg: var(--nl-action); --fb-hover: var(--nl-action-hover); --fb-ink: var(--nl-on-action); --fb-edge: var(--nl-action-border);
+  background: var(--fb-bg); border-color: var(--fb-edge); color: var(--fb-ink); font-weight: 600; box-shadow: var(--nl-action-shadow);
+  transition: background-color .18s var(--nl-ease), box-shadow .18s var(--nl-ease), transform .09s var(--nl-ease); }
+html.new-look[data-structor-theme="dark"] .mu-pill.mu-features-btn { --fb-bg: var(--nl-lime); --fb-hover: color-mix(in srgb, var(--nl-lime) 84%, white); --fb-ink: var(--nl-canvas); --fb-edge: var(--nl-lime); }
+.mu-pill.mu-features-btn:hover { background: var(--fb-hover); }
+.mu-pill.mu-features-btn:active { transform: scale(.97); filter: brightness(.9); }
+.mu-pill.mu-features-btn[aria-current="page"] { box-shadow: 0 0 0 2px var(--nl-canvas), 0 0 0 4px var(--fb-edge); }
+@media (max-width: 760px) {
+  .mu-pill.mu-features-btn { height: 36px; padding: 0 10px; }
+  .mu-pill.mu-features-btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@media (prefers-reduced-motion: reduce) { .mu-pill.mu-features-btn { transition: none; } }

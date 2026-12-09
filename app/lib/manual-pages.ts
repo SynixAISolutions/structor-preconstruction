@@ -25,6 +25,24 @@ export const pageGuides = [
     related: ["leveling", "contracts", "turnover"],
   },
   {
+    id: "features",
+    group: "Workspace",
+    title: "Features & roadmap",
+    purpose: "See everything Structor does today, how its scopes measure against a contractor's own bid forms, where other tools stop, which pages this site holds back, and what ships next.",
+    steps: [
+      "Open Features & roadmap from the top bar, or from the Workspace menu.",
+      "Choose a section at the top to jump to it: Accuracy, measured; Where other tools stop; Everything Structor does; What ships next.",
+      "Under Everything Structor does, show all features, only those in this demo, or only those held back. Choose Open beside a feature to go to its page.",
+    ],
+    terms: [
+      { name: "Built · held back", meaning: "A feature that works on the full site but whose page is switched off on this site." },
+      { name: "In testing", meaning: "A roadmap feature that is built and being measured on real jobs before it replaces what runs today." },
+    ],
+    example: "Before a presentation, choose In this demo to walk through only the pages on screen, then What ships next to close on the roadmap.",
+    reality: "The accuracy results are the hand counts made on 23 and 24 Nov 2026 against MCN's Whittier bid forms. Whether a feature is in the demo or held back follows the site's own page switches. The roadmap has no dates.",
+    related: ["projects", "scopes", "drawing-flip"],
+  },
+  {
     id: "workload",
     group: "Workspace",
     title: "Estimator workload",
@@ -242,7 +260,7 @@ export const pageGuides = [
       { name: "Correction", meaning: "A region reassigned from the trade Structor proposed to another; kept in the region's history." },
     ],
     example: "Structor marked the doors on the demolition plan as the openings trade. Reassign them to demolition, because removing existing doors is demolition work; the new doors stay with openings.",
-    reality: "Pages and regions save in this browser for the open project. The built-in regions and diagram pages are illustrative. Under Scopes & bid forms → AI findings, open Read drawing sheets, choose the Drawing set PDF, select its pages and Read selected drawing sheets. To view and mark selected sheets without running AI, enter their sheet numbers and choose Add selected sheets to Drawing Flip. The AI reads the selected page images and any available text; this sends those images and text to DeepSeek. Requirements, highlights and dimension-supported quantity proposals remain pending until accepted. Image citations have no automatic matching text-layer check: inspect the original sheet. Runtime sheets show the original PDF image, never substitute diagram linework; choose the same original drawing PDF again after a reload. Reading drawings does not automatically generate a 3D model.",
+    reality: "Pages and regions save in this browser for the open project. The built-in regions and diagram pages are illustrative. Under Scopes & bid forms → AI findings, open Read drawing sheets, choose the Drawing set PDF, select its pages and Read selected drawing sheets. To view and mark selected sheets without running AI, enter their sheet numbers and choose Add selected sheets to Drawing Flip. The AI reads the selected page images and any available text; this sends those images and text to Structor AI. Requirements, highlights and dimension-supported quantity proposals remain pending until accepted. Image citations have no automatic matching text-layer check: inspect the original sheet. Runtime sheets show the original PDF image, never substitute diagram linework; choose the same original drawing PDF again after a reload. Reading drawings does not automatically generate a 3D model.",
     related: ["scopes", "drawings", "packages"],
   },
   {
@@ -433,7 +451,7 @@ export const pageGuides = [
       { name: "Proposal reading", meaning: "The AI's reading of an emailed proposal against the published bid form. It becomes a bid only when an estimator confirms it." },
     ],
     example: "Invite District Concrete, log “Called — no answer, left voicemail”, and change the status to Bidding when they confirm.",
-    reality: "Invitations, statuses, outreach, and proposal readings save in this browser for the open project. No email or message is sent. Confirming a reading records the proposal file's details, not the file. A reading can't be confirmed while an item is unanswered, a P or N/A has no note, the base bid or contact is missing, or the bid form was revised after the proposal was read. The built-in Project 1 reading is illustrative. A live reading sends the chosen proposal text and published form items to DeepSeek. Its original PDF stays in browser memory and opens at the cited page; choose that same file again after a reload.",
+    reality: "Invitations, statuses, outreach, and proposal readings save in this browser for the open project. No email or message is sent. Confirming a reading records the proposal file's details, not the file. A reading can't be confirmed while an item is unanswered, a P or N/A has no note, the base bid or contact is missing, or the bid form was revised after the proposal was read. The built-in Project 1 reading is illustrative. A live reading sends the chosen proposal text and published form items to Structor AI. Its original PDF stays in browser memory and opens at the cited page; choose that same file again after a reload.",
     related: ["scopes", "bidders", "leveling"],
   },
   {

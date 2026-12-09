@@ -14,7 +14,7 @@ export type Screen =
   | "contracts" | "contract-compare" | "schedule" | "drawings" | "revisions" | "checks" | "specs"
   | "turnover" | "settings" | "model" | "specifications" | "value-engineering"
   | "architect" | "ratings" | "prequalification" | "drawing-flip" | "buyout" | "model-mep" | "model-structural" | "model-exterior" | "model-site"
-  | "rfp-requirements" | "compliance" | "assumptions" | "workload" | "exhibits" | "memory";
+  | "rfp-requirements" | "compliance" | "assumptions" | "workload" | "exhibits" | "memory" | "features";
 
 export type ViewProps = { navigate: (screen: Screen) => void; notify: (message: string) => void; projectName: string };
 
@@ -53,6 +53,9 @@ const MODEL = "3D model studio";
 export const SCREEN_GROUPS: ScreenGroup[] = [
   { label: "WORKSPACE", scope: "global", items: [
     { id: "projects", label: "All projects", icon: "FolderOpen" },
+    // Danial, 9 Dec 2026, for Marcel's investor presentation: everything Structor does, how its scopes compare, what the
+    // presentation leaves out and what ships next (lib/product-features). Also the top bar's highlighted link.
+    { id: "features", label: "Features & roadmap", icon: "Rocket", keywords: ["roadmap", "what's next", "coming soon", "future", "features", "product overview", "what structor does", "why structor", "competitors", "accuracy", "investors"] },
     { id: "bidders", label: "Subcontractor directory", icon: "Users", keywords: ["bidder directory", "companies", "trade partners"] },
     // A placeholder until the rating criteria are agreed: off the menu, so it doesn't read as a working page.
     { id: "ratings", label: "Subcontractor ratings", icon: "Gauge", keywords: ["rate subcontractors", "reviews", "scorecard"], availability: "hidden", fallback: "bidders" },
@@ -168,7 +171,7 @@ export const inMenu = (screen: ScreenDef): boolean => !screen.parent;
 export const CLEAN_DEMO = true;
 // Marcel, 7 Dec: "the schedule option we need ... keep Operations and just schedule": Project schedule is offered too.
 const CLEAN_DEMO_SCREENS: ReadonlySet<Screen> = new Set<Screen>([
-  "projects", "information", "documents", "rfp-requirements", "scopes", "drawing-flip", "checks",
+  "projects", "features", "information", "documents", "rfp-requirements", "scopes", "drawing-flip", "checks",
   "model", "model-mep", "model-structural", "model-exterior", "model-site", "schedule", "settings",
 ]);
 

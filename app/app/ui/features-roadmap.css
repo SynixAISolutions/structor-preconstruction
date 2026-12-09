@@ -1,0 +1,173 @@
+/* Features & roadmap (app/ui/features-roadmap). Built on the new-look tokens (--nl-*), so it follows the light and dark
+   themes. One spacing step set: 4, 8, 12, 16, 20, 24, 32. Layouts follow the page's own width (a container query), which
+   changes with the menu open or folded, not the window's: one column first, more as the page widens. */
+
+.fr-page {
+  --fr-ours: var(--nl-cobalt);
+  --fr-other: var(--nl-muted);
+  container: fr / inline-size;
+  display: grid; gap: 32px; min-width: 0;
+  color: var(--nl-ink);
+}
+html.new-look[data-structor-theme="dark"] .fr-page { --fr-ours: var(--nl-accent-text); }
+
+/* ---------- On this page ---------- */
+.fr-jump { display: flex; flex-wrap: wrap; gap: 8px; margin-top: -12px; }
+.fr-jump button {
+  display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--nl-line); background: var(--nl-surface); color: var(--nl-ink); font: inherit; font-size: 12.5px; font-weight: 550;
+  transition: background-color .18s var(--nl-ease), border-color .18s var(--nl-ease), transform .09s var(--nl-ease);
+}
+.fr-jump button:hover { background: var(--nl-accent-wash); border-color: var(--nl-accent-text); }
+.fr-jump button:active { transform: scale(.97); background: color-mix(in srgb, var(--nl-accent-wash) 70%, var(--nl-accent-text)); }
+.fr-jump button span { padding: 1px 8px; border-radius: 999px; background: var(--nl-surface-quiet); color: var(--nl-muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+
+/* ---------- Sections ---------- */
+.fr-section { display: grid; gap: 20px; min-width: 0; scroll-margin-top: 16px; }
+.fr-section-head { display: grid; gap: 8px; max-width: 78ch; }
+.fr-section-head h2 { margin: 0; font-size: 20px; line-height: 1.25; font-weight: 650; letter-spacing: -0.01em; }
+.fr-section-head p { margin: 0; color: var(--nl-muted); font-size: 13px; line-height: 1.55; }
+.fr-sub { margin: 0; font-size: 15px; font-weight: 650; }
+
+/* ---------- Accuracy ---------- */
+.fr-proof { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px; }
+.fr-test {
+  display: grid; align-content: start; gap: 12px; padding: 16px; border-radius: var(--nl-radius);
+  border: 1px solid var(--nl-line); background: var(--nl-surface); box-shadow: var(--nl-shadow);
+}
+.fr-test h3 { margin: 0; font-size: 15px; font-weight: 650; }
+.fr-basis, .fr-written { margin: 0; color: var(--nl-muted); font-size: 12.5px; line-height: 1.55; }
+.fr-bars { display: grid; gap: 16px; margin: 4px 0 0; padding: 0; list-style: none; }
+.fr-bars li { display: grid; gap: 8px; }
+.fr-bar-label { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 13px; }
+.fr-bar-label strong { font-size: 24px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
+.fr-bars .is-ours .fr-bar-label strong { color: var(--fr-ours); }
+.fr-bars .is-other .fr-bar-label strong { color: var(--fr-other); }
+.fr-bar { height: 10px; border-radius: 999px; background: var(--nl-surface-quiet); box-shadow: inset 0 0 0 1px var(--nl-line); overflow: hidden; }
+.fr-bar i { display: block; height: 100%; border-radius: inherit; background: var(--fr-ours); transform-origin: left center; animation: fr-grow .7s var(--nl-ease) both; }
+.fr-bars .is-other .fr-bar i { background: var(--fr-other); }
+.fr-bars small { color: var(--nl-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+@keyframes fr-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+.fr-loop-wrap { display: grid; gap: 12px; }
+.fr-loop { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 0; padding: 0; list-style: none; counter-reset: fr-step; }
+.fr-loop li {
+  position: relative; display: grid; align-content: start; gap: 8px; padding: 16px 16px 16px 48px; border-radius: var(--nl-radius-sm);
+  background: var(--nl-surface-quiet); border: 1px solid var(--nl-line); counter-increment: fr-step;
+}
+.fr-loop li::before {
+  content: counter(fr-step); position: absolute; left: 16px; top: 15px; display: grid; place-items: center; width: 22px; height: 22px;
+  border-radius: 50%; background: var(--nl-accent-wash); color: var(--nl-accent-text); font-size: 12px; font-weight: 700;
+}
+.fr-loop h4 { margin: 0; font-size: 13.5px; font-weight: 650; }
+.fr-loop p { margin: 0; color: var(--nl-muted); font-size: 12.5px; line-height: 1.55; }
+
+/* ---------- Where other tools stop: a table on wide pages, a stack of rows on narrow ones ---------- */
+.fr-edges-wrap { border-radius: var(--nl-radius); border: 1px solid var(--nl-line); background: var(--nl-surface); box-shadow: var(--nl-shadow); overflow: hidden; }
+.fr-edges { display: block; width: 100%; border-collapse: collapse; font-size: 13px; line-height: 1.5; }
+.fr-edges thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.fr-edges tbody, .fr-edges tr { display: block; }
+.fr-edges tr { padding: 12px 16px; border-top: 1px solid var(--nl-line); }
+.fr-edges tbody tr:first-child { border-top: 0; }
+/* The app's global th, td rule fixes cells at 34px with its own borders: this table sizes and borders its own. */
+.fr-edges th, .fr-edges td { display: block; height: auto; padding: 4px 0; border: 0; text-align: left; vertical-align: top; }
+.fr-edges tbody th { font-weight: 650; color: var(--nl-ink); }
+.fr-edges td { display: grid; gap: 2px; color: var(--nl-muted); }
+.fr-edges td::before { content: attr(data-label); color: var(--nl-muted); font-size: 11.5px; font-weight: 600; }
+.fr-edges td.fr-ours { color: var(--nl-ink); }
+.fr-edges td.fr-ours::before { color: var(--nl-accent-text); }
+
+/* ---------- Everything Structor does ---------- */
+.fr-today-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; max-width: none; }
+.fr-today-text { display: grid; gap: 8px; max-width: 78ch; flex: 1 1 320px; }
+.fr-filter {
+  display: inline-flex; flex: none; gap: 4px; max-width: 100%; overflow-x: auto; padding: 4px; border-radius: 999px;
+  border: 1px solid var(--nl-line); background: var(--nl-surface);
+}
+.fr-filter button {
+  display: inline-flex; flex: none; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 0; border-radius: 999px; cursor: pointer;
+  background: transparent; color: var(--nl-muted); font: inherit; font-size: 12.5px; font-weight: 550; white-space: nowrap;
+  transition: background-color .18s var(--nl-ease), color .18s var(--nl-ease), transform .09s var(--nl-ease);
+}
+.fr-filter button:hover { color: var(--nl-ink); background: var(--nl-surface-quiet); }
+.fr-filter button:active { transform: scale(.97); background: var(--nl-accent-wash); color: var(--nl-ink); }
+.fr-filter button[aria-pressed="true"] { background: var(--nl-ink); color: var(--nl-canvas); }
+.fr-filter button span { font-variant-numeric: tabular-nums; opacity: .8; }
+
+.fr-groups { display: grid; gap: 12px; animation: fr-fade .22s var(--nl-ease) both; }
+@keyframes fr-fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.fr-group {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px 32px; padding: 16px;
+  border-radius: var(--nl-radius); border: 1px solid var(--nl-line); background: var(--nl-surface); box-shadow: var(--nl-shadow);
+}
+.fr-group > header { display: grid; align-content: start; gap: 8px; }
+.fr-group > header h3 { margin: 0; font-size: 15px; line-height: 1.3; font-weight: 650; }
+.fr-group > header p { margin: 0; color: var(--nl-muted); font-size: 12.5px; line-height: 1.55; }
+.fr-group ul { margin: 0; padding: 0; list-style: none; display: grid; }
+.fr-feature { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px 24px; padding: 12px 0; border-top: 1px solid var(--nl-line); }
+.fr-feature:first-child { border-top: 0; padding-top: 0; }
+.fr-feature:last-child { padding-bottom: 0; }
+.fr-feature-text { display: grid; gap: 4px; min-width: 0; }
+.fr-feature h4 { margin: 0; font-size: 13.5px; font-weight: 650; }
+.fr-feature p { margin: 0; color: var(--nl-muted); font-size: 12.5px; line-height: 1.55; }
+.fr-feature-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.fr-status { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.fr-status.is-demo, .fr-status.is-live { background: var(--nl-positive-surface); color: var(--nl-positive); }
+.fr-status.is-held { background: var(--nl-caution-surface); color: var(--nl-caution); }
+.fr-open { display: inline-flex; align-items: center; gap: 4px; color: var(--nl-accent-text); font-size: 12px; font-weight: 600; text-decoration: none; border-radius: 6px; }
+.fr-open:hover { text-decoration: underline; text-underline-offset: 3px; }
+.fr-open:active { opacity: .65; }
+.fr-open svg { transition: transform .18s var(--nl-ease); }
+.fr-open:hover svg { transform: translateX(2px); }
+
+/* ---------- What ships next ---------- */
+.fr-board { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.fr-stage { display: grid; gap: 12px; padding: 16px; border-radius: var(--nl-radius); background: var(--nl-surface-quiet); border: 1px solid var(--nl-line); }
+.fr-stage > header { display: grid; gap: 4px; padding: 0 4px; }
+.fr-stage h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 650; }
+.fr-stage h3 span { margin-left: auto; padding: 1px 8px; border-radius: 999px; background: var(--nl-surface); color: var(--nl-muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.fr-stage.is-testing h3 svg { color: var(--nl-accent-text); }
+.fr-stage.is-next h3 svg { color: var(--nl-positive); }
+.fr-stage.is-planned h3 svg { color: var(--nl-muted); }
+.fr-stage > header p { margin: 0; color: var(--nl-muted); font-size: 12px; }
+.fr-stage ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.fr-stage li { display: grid; gap: 4px; padding: 12px 16px; border-radius: var(--nl-radius-sm); background: var(--nl-surface); border: 1px solid var(--nl-line); }
+.fr-stage li h4 { margin: 0; font-size: 13.5px; font-weight: 650; }
+.fr-stage li p { margin: 0; color: var(--nl-muted); font-size: 12.5px; line-height: 1.55; }
+.fr-theme { color: var(--nl-accent-text); font-size: 11.5px; font-weight: 600; }
+
+/* ---------- Wider pages ---------- */
+@container fr (min-width: 560px) {
+  .fr-loop { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fr-test, .fr-group { padding: 20px 24px; }
+}
+@container fr (min-width: 680px) {
+  .fr-feature { grid-template-columns: minmax(0, 1fr) auto; }
+  .fr-feature-meta { display: grid; justify-items: end; align-content: start; min-width: 130px; }
+}
+@container fr (min-width: 780px) {
+  .fr-group { grid-template-columns: minmax(180px, 250px) minmax(0, 1fr); }
+  .fr-edges { display: table; }
+  .fr-edges thead { position: static; width: auto; height: auto; overflow: visible; clip-path: none; display: table-header-group; }
+  .fr-edges tbody { display: table-row-group; }
+  .fr-edges tr { display: table-row; padding: 0; border-top: 0; }
+  .fr-edges th, .fr-edges td { display: table-cell; padding: 14px 20px; border-top: 1px solid var(--nl-line); }
+  .fr-edges thead th { border-top: 0; background: var(--nl-surface-quiet); color: var(--nl-muted); font-size: 12px; font-weight: 600; }
+  .fr-edges thead th:last-child { color: var(--nl-accent-text); background: color-mix(in srgb, var(--nl-accent-wash) 70%, var(--nl-surface-quiet)); }
+  .fr-edges tbody th { width: 22%; }
+  .fr-edges td { width: 39%; }
+  .fr-edges td::before { content: none; }
+  .fr-edges td.fr-ours { background: color-mix(in srgb, var(--nl-accent-wash) 45%, transparent); }
+}
+@container fr (min-width: 980px) {
+  .fr-board { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container fr (min-width: 1080px) {
+  .fr-loop { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fr-bar i, .fr-groups { animation: none; }
+  .fr-jump button, .fr-filter button, .fr-open svg { transition: none; }
+}
+.motion-off :is(.fr-bar i, .fr-groups) { animation: none; }

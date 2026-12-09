@@ -322,7 +322,7 @@ function SampleProjectStudio(props: StudioProps) {
   return <>
     <div className="ms-source-switch">
       <div role="group" aria-label="Which model to show">{option("prepared", "Prepared model")}{option("drawings", "From the drawings")}</div>
-      <p>{source === "prepared" ? "The prepared model of this project, with its finishes, schedules and quantities." : "Built by the app from this project's floor plans. Building or rebuilding it uses AI credits."}</p>
+      <p>{source === "prepared" ? "The prepared model of this project, with its finishes, schedules and quantities." : "Built by the app from this project's floor plans."}</p>
     </div>
     {source === "prepared" ? <PreparedModelStudio {...props}/> :
       <SchematicModelStudio key={props.projectId} project={props.project} navigate={props.navigate} notify={props.notify}/>}

@@ -46,7 +46,7 @@ const guideIds = new Set(ids);
 const unique = (values, message) => assert.equal(new Set(values).size, values.length, message);
 const nonempty = (value, message) => assert(typeof value === "string" && value.trim(), message);
 
-assert.equal(screens.length, 39, "Expected coverage of all 39 current app screens (Site render, 4 Dec; AI memory, 23 Nov; Exhibits, 20 Nov; (RFP requirements, Contract comparison and Unit cost database joined, 4 Nov; Compliance, Assumptions & clarifications and Estimator workload, 17 Nov)");
+assert.equal(screens.length, 40, "Expected coverage of all 40 current app screens (Features & roadmap, 9 Dec; Site render, 4 Dec; AI memory, 23 Nov; Exhibits, 20 Nov; (RFP requirements, Contract comparison and Unit cost database joined, 4 Nov; Compliance, Assumptions & clarifications and Estimator workload, 17 Nov)");
 unique(screens, "Screen ids must be unique");
 unique(ids, "Manual article ids must be unique");
 unique(manualGroups, "Manual group names must be unique");
@@ -128,7 +128,7 @@ for (const [former, id] of [["prequalification", "prequalification"], ["Subcontr
   assert(searchScreens("clash", true, false).some(s => s.id === "model-mep") && !searchScreens("clash", false, false).length, "Quick find follows the project");
   assert.equal(shownScreen("budget", false, false), "budget", "Every other screen is shown as it is");
   // MCN's beta test (Marcel, 6 Dec): only the pages they test, and links to the rest open Project information.
-  assert.deepEqual(offered(false, true), ["projects", "information", "documents", "rfp-requirements", "scopes", "drawing-flip", "checks", "model", "model-exterior", "model-site", "schedule"], "The clean site offers the MCN test's pages only, and the project schedule (Marcel, 7 Dec)");
+  assert.deepEqual(offered(false, true), ["projects", "features", "information", "documents", "rfp-requirements", "scopes", "drawing-flip", "checks", "model", "model-exterior", "model-site", "schedule"], "The clean site offers the MCN test's pages only, the project schedule (Marcel, 7 Dec) and Features & roadmap (Danial, 9 Dec)");
   assert.deepEqual(offered(true, true).filter(id => id.startsWith("model")), ["model", "model-mep", "model-structural", "model-exterior", "model-site"], "Project 1 keeps its five 3D pages");
   for (const [id, shown] of [["turnover", "information"], ["budget", "information"], ["contracts", "information"], ["portal", "information"], ["architect", "information"], ["bidders", "projects"], ["ratings", "projects"], ["memory", "projects"], ["model-mep", "model"], ["scopes", "scopes"], ["settings", "settings"]])
     assert.equal(shownScreen(id, false, true), shown, `On the clean site ${id} opens ${shown}`);
