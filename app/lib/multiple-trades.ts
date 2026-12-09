@@ -56,17 +56,23 @@ export function splitMultiple(sheet: Sheet, packages: { id: string; lines: strin
     const there = owners.get(key) ?? (owners.set(key, { line, ids: [] }), owners.get(key)!);
     if (!there.ids.includes(p.id)) there.ids.push(p.id);
   }
-  const multiple: MultiMatch[] = [], placed = new Map<string, string[]>();
-  for (const { line, ids } of owners.values()) {
-    if (ids.length < 2) continue;
-    const same = words.get(bare(squeeze(line)));
-    const choice = chosen[matchKey({ ...sheet, line })] ?? (same?.every(id => ids.includes(id)) ? same : undefined);
+  const multiple: MultiMatch[] = [], placed = new Map<string, string[]>(), moved = new Set<string>();
+  for (const [key, { line, ids }] of owners) {
+    const same = words.get(bare(key)), exact = chosen[matchKey({ ...sheet, line })];
+    if (ids.length < 2) {
+      // A note a person moved to another trade (Drawing Flip's Move, Marcel 9 Dec: "I would like to move it to drywall"), on
+      // this sheet or wherever the same note is printed, goes where they said, not back to the one trade the read gave it.
+      const choice = exact ?? same;
+      if (choice && !(choice.length === 1 && choice[0] === ids[0])) { moved.add(key); for (const id of choice) placed.set(id, [...(placed.get(id) ?? []), line]); }
+      continue;
+    }
+    const choice = exact ?? (same?.every(id => ids.includes(id)) ? same : undefined);
     if (choice) for (const id of choice) placed.set(id, [...(placed.get(id) ?? []), line]);
     else multiple.push({ ...sheet, line, ids });
   }
   const shared = new Set([...owners].filter(([, o]) => o.ids.length >= 2).map(([key]) => key));
   const ids = [...new Set([...packages.map(p => p.id), ...placed.keys()])];
-  const kept = ids.map(id => ({ id, lines: [...(packages.find(p => p.id === id)?.lines.filter(l => !shared.has(squeeze(l))) ?? []), ...(placed.get(id) ?? [])] })).filter(p => p.lines.length);
+  const kept = ids.map(id => ({ id, lines: [...(packages.find(p => p.id === id)?.lines.filter(l => !shared.has(squeeze(l)) && !moved.has(squeeze(l))) ?? []), ...(placed.get(id) ?? [])] })).filter(p => p.lines.length);
   return { packages: kept, multiple };
 }
 
@@ -90,6 +96,69 @@ export function chooseTrades<R extends { refs: Record<string, DrawingReference[]
   for (const id of new Set(ids)) refs[id] = withNote(refs[id] ?? [], match);
   const choice: Choice = { line: match.line, ids: match.ids, chosen: [...new Set(ids)], at, ...(match.ai ? { ai: match.ai } : {}) };
   return { ...saved, refs, multiple: saved.multiple!.filter(m => m !== match), chosen: { ...saved.chosen, [key]: [...new Set(ids)] }, choices: [...(saved.choices ?? []), choice].slice(-CHOICES_KEPT) };
+}
+
+/** What a move to another trade reads from the saved read of every sheet (lib/sheet-reference-client AiReferences). */
+type SavedRead = { refs: Record<string, DrawingReference[]>; multiple?: MultiMatch[]; settled?: Settled[]; chosen?: TradeChoices; choices?: Choice[]; packages?: string[] };
+/** A note's words wherever it is printed: its letters and digits, keynote number left off (as sameNotes groups notes). */
+const noteWords = (line: string) => squeeze(noteTitle(line));
+
+/**
+ * Every copy of these notes a move to `to` takes: wherever the same words are printed for another trade, wait in Matched
+ * multiple trades, or were placed by Structor AI, each once with the trades it is in or could be (`ids`). In sheet order as
+ * the saved read lists them.
+ */
+export function noteCopies(saved: Pick<SavedRead, "refs" | "multiple" | "settled">, lines: readonly string[], to: string): MultiMatch[] {
+  const words = new Set(lines.map(noteWords).filter(Boolean));
+  const copies = new Map<string, MultiMatch>();
+  const add = (s: Sheet, line: string, ids: readonly string[], ai?: string[]) => {
+    const key = matchKey({ docId: s.docId, page: s.page, line }), there = copies.get(key);
+    if (there) { there.ids = [...new Set([...there.ids, ...ids])]; if (ai) there.ai = ai; return; }
+    copies.set(key, { docId: s.docId, page: s.page, sheet: s.sheet, title: s.title, discipline: s.discipline, line, ids: [...ids], ...(ai ? { ai } : {}) });
+  };
+  for (const [id, list] of Object.entries(saved.refs)) if (id !== to) for (const ref of list) for (const line of ref.lines) if (words.has(noteWords(line))) add(ref, line, [id]);
+  for (const m of saved.multiple ?? []) if (words.has(noteWords(m.line))) add(m, m.line, m.ids, m.ai);
+  for (const s of saved.settled ?? []) if (words.has(noteWords(s.line))) add(s, s.line, s.trades, s.trades);
+  return [...copies.values()];
+}
+
+/**
+ * The saved read after a person moves printed notes to another trade from Drawing Flip (Marcel, 9 Dec: "I would like to
+ * move it to drywall. I can't move it from here"). A note is the same work wherever it is printed, so every copy moves
+ * (noteCopies): it leaves the other trades' lines and joins `to`'s on its sheet; one waiting in Matched multiple trades, or
+ * placed by Structor AI, is placed by the person now. The move is kept as a choice made there is, for every copy and the
+ * note's words (chosen), and once in the choices the lessons learn from, so the next read of the sheets puts the note in
+ * `to` again, on these sheets and on a new one printing it (splitMultiple). A trade the read hadn't read joins it.
+ */
+export function moveNotes<R extends SavedRead>(saved: R, lines: readonly string[], to: string, at = new Date().toISOString()): R {
+  const copies = noteCopies(saved, lines, to);
+  if (!copies.length) return saved;
+  const keys = new Set(copies.map(matchKey));
+  const refs: Record<string, DrawingReference[]> = {};
+  for (const [id, list] of Object.entries(saved.refs)) refs[id] = id === to ? list : list.flatMap(ref => {
+    const rest = ref.lines.filter(line => !keys.has(matchKey({ docId: ref.docId, page: ref.page, line })));
+    return rest.length === ref.lines.length ? [ref] : rest.length ? [{ ...ref, lines: rest }] : [];
+  });
+  for (const c of copies) {
+    const list = refs[to] ?? [], there = list.find(r => r.docId === c.docId && r.page === c.page);
+    if (!there?.lines.some(line => noteWords(line) === noteWords(c.line))) refs[to] = withNote(list, c);
+  }
+  // Every choice kept for the same words now says `to`, so the newest decision is the one a read follows (chosenWords).
+  const moved = new Set(copies.map(c => bare(squeeze(c.line))));
+  const chosen: TradeChoices = Object.fromEntries(Object.entries(saved.chosen ?? {}).map(([key, ids]) => [key, moved.has(bare(key.slice(key.lastIndexOf(":") + 1))) ? [to] : ids]));
+  for (const c of copies) chosen[matchKey(c)] = [to];
+  const notes = new Map<string, MultiMatch[]>();
+  for (const c of copies) notes.set(noteWords(c.line), [...(notes.get(noteWords(c.line)) ?? []), c]);
+  const made: Choice[] = [...notes.values()].map(group => {
+    const ai = group.find(c => c.ai)?.ai;
+    return { line: group[0].line, ids: [...new Set(group.flatMap(c => c.ids))], chosen: [to], at, ...(ai ? { ai } : {}) };
+  });
+  return {
+    ...saved, refs, chosen, choices: [...(saved.choices ?? []), ...made].slice(-CHOICES_KEPT),
+    ...(saved.multiple ? { multiple: saved.multiple.filter(m => !keys.has(matchKey(m))) } : {}),
+    ...(saved.settled ? { settled: saved.settled.filter(s => !keys.has(matchKey(s))) } : {}),
+    ...(saved.packages && !saved.packages.includes(to) ? { packages: [...saved.packages, to] } : {}),
+  };
 }
 
 /**

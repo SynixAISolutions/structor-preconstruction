@@ -64,5 +64,6 @@ export function useDrawingReferences(packages: Pick<TradePackage, "id" | "name" 
   // The sheets in the drawings now that weren't when the AI read them (Marcel, 7 Dec: the sheets whose numbers were read later).
   const newSheets = useMemo(() => { if (!ai) return 0; const read = new Set(ai.key.split("|")); return register.filter(r => !read.has(`${r.doc.id}:${r.page}`)).length; }, [ai, register]);
   const aiState = ai ? { model: ai.model, at: ai.at, current: ai.key === base, newSheets, failed: ai.failed, read: ai.read, packages: ai.packages, cost: ai.cost } : null;
-  return { ready, error: sheets.error, sheets: sheets.list.length, searchable: sheets.list.length - sheets.unread, referencesFor, ai: aiState, findWithAi, aiWork };
+  // `saved`: the read itself, for moving its notes to another trade (lib/multiple-trades noteCopies).
+  return { ready, error: sheets.error, sheets: sheets.list.length, searchable: sheets.list.length - sheets.unread, referencesFor, ai: aiState, saved: ai, findWithAi, aiWork };
 }

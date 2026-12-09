@@ -129,41 +129,42 @@
 /* The right panel, trade by trade (Marcel, 4 Dec): the sheet's trades as colours, a trade's items, an item's detail. */
 .flip-trades { padding:0 0 6px; }
 .flip-item-list { display:flex; flex-direction:column; }
-.flip-item-list button { display:flex; align-items:center; gap:10px; width:100%; border:0; border-top:1px solid #edf0f2; background:#fff; color:#738392; padding:12px 15px; text-align:left; font:inherit; cursor:pointer; }
+.flip-item-list button { display:flex; align-items:center; gap:10px; width:100%; border:0; border-top:1px solid var(--nl-line, #edf0f2); background:transparent; color:var(--nl-muted, #738392); padding:12px 15px; text-align:left; font:inherit; cursor:pointer; transition:background-color .15s ease; }
 .flip-item-list button:first-child { border-top:0; }
-.flip-item-list button:hover, .flip-item-list button:focus-visible { background:#f6f9fa; outline:none; }
+.flip-item-list button:hover, .flip-item-list button:focus-visible { background:color-mix(in srgb, currentColor 7%, transparent); outline:none; }
+.flip-item-list button:active { background:color-mix(in srgb, currentColor 11%, transparent); }
 .flip-item-list i, .flip-trade-head > i, .flip-back i { width:12px; height:12px; border-radius:3px; flex:0 0 12px; }
 .flip-item-list span { flex:1; min-width:0; }
-.flip-item-list strong { display:block; color:#3d5265; font-size:12px; line-height:1.4; }
-.flip-item-list small { display:block; margin-top:2px; color:#8a97a3; font-size:11px; }
-.flip-back { display:inline-flex; align-items:center; gap:6px; margin:12px 15px 2px; border:0; background:transparent; color:#4e6a80; padding:4px 0; font:inherit; font-size:12px; cursor:pointer; }
-.flip-back:hover, .flip-back:focus-visible { color:#1d2f3c; text-decoration:underline; outline:none; }
-.flip-trade-head { display:flex; align-items:flex-start; gap:10px; padding:8px 15px 12px; border-bottom:1px solid #edf0f2; }
+.flip-item-list strong { display:block; color:var(--nl-ink, #3d5265); font-size:12px; line-height:1.4; }
+.flip-item-list small { display:block; margin-top:2px; color:var(--nl-muted, #8a97a3); font-size:11px; }
+.flip-back { display:inline-flex; align-items:center; gap:6px; margin:12px 15px 2px; border:0; background:transparent; color:var(--nl-muted, #4e6a80); padding:4px 0; font:inherit; font-size:12px; cursor:pointer; }
+.flip-back:hover, .flip-back:focus-visible { color:var(--nl-ink, #1d2f3c); text-decoration:underline; outline:none; }
+.flip-trade-head { display:flex; align-items:flex-start; gap:10px; padding:8px 15px 12px; border-bottom:1px solid var(--nl-line, #edf0f2); }
 .flip-trade-head > i { margin-top:5px; }
-.flip-trade-head h2 { margin:0; color:#3d5265; font-size:15px; line-height:1.35; }
-.flip-trade-head small { display:block; margin-top:3px; color:#8a97a3; font-size:11px; }
+.flip-trade-head h2 { margin:0; color:var(--nl-ink, #3d5265); font-size:15px; line-height:1.35; }
+.flip-trade-head small { display:block; margin-top:3px; color:var(--nl-muted, #8a97a3); font-size:11px; }
 .flip-item-card { display:grid; gap:8px; padding:10px 15px 14px; }
-.flip-item-card > small { color:#8a97a3; font-size:11px; letter-spacing:.02em; }
-.flip-item-card h2 { margin:0; color:#2f4457; font-size:15px; line-height:1.4; }
-.flip-item-card p { margin:0; color:#5f7182; font-size:12px; line-height:1.5; }
+.flip-item-card > small { color:var(--nl-muted, #8a97a3); font-size:11px; letter-spacing:.02em; }
+.flip-item-card h2 { margin:0; color:var(--nl-ink, #2f4457); font-size:15px; line-height:1.4; }
+.flip-item-card p { margin:0; color:var(--nl-muted, #5f7182); font-size:12px; line-height:1.5; }
 .flip-item-card dl { display:grid; gap:6px; margin:2px 0 0; }
 .flip-item-card dl div { display:grid; grid-template-columns:84px 1fr; gap:8px; font-size:12px; }
-.flip-item-card dt { color:#8a97a3; }
-.flip-item-card dd { margin:0; color:#3d5265; }
-.flip-item-note { margin:0; padding:0 15px; color:#8a6a3c; font-size:12px; line-height:1.5; }
+.flip-item-card dt { color:var(--nl-muted, #8a97a3); }
+.flip-item-card dd { margin:0; color:var(--nl-ink, #3d5265); }
+.flip-item-note { margin:0; padding:0 15px; color:var(--nl-caution, #8a6a3c); font-size:12px; line-height:1.5; }
 .flip-item-card .flip-item-note { padding:0; }
 .flip-item-actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:2px; }
-.flip-item-areas { display:flex; align-items:flex-start; gap:8px; margin:0 15px 10px; padding:9px 10px; border-radius:8px; background:#f2f7f5; color:#3f5f52; font-size:12px; line-height:1.45; }
+.flip-item-areas { display:flex; align-items:flex-start; gap:8px; margin:0 15px 10px; padding:9px 10px; border-radius:8px; background:var(--nl-positive-surface, #f2f7f5); color:var(--nl-ink, #3f5f52); font-size:12px; line-height:1.45; }
 .flip-item-areas svg { flex:0 0 15px; margin-top:1px; }
 .flip-item-areas span { flex:1; }
-.flip-item-areas button { border:0; background:transparent; color:#267b62; font:inherit; font-weight:600; cursor:pointer; padding:0; }
+.flip-item-areas button { border:0; background:transparent; color:var(--nl-positive, #267b62); font:inherit; font-weight:600; cursor:pointer; padding:0; }
 .flip-item-lines { display:grid; gap:4px; margin:0 15px 10px; font-size:12px; }
-.flip-item-lines strong { color:#65788a; font-size:11px; }
-.flip-item-lines q { color:#4b5f70; font-family:ui-monospace, Consolas, monospace; font-size:11px; quotes:"“" "”"; }
+.flip-item-lines strong { color:var(--nl-muted, #65788a); font-size:11px; }
+.flip-item-lines q { color:var(--nl-ink, #4b5f70); font-family:ui-monospace, Consolas, monospace; font-size:11px; quotes:"“" "”"; }
 .flip-item-regions { display:flex; flex-wrap:wrap; gap:6px; margin:0 15px 10px; }
-.flip-item-regions button { display:grid; border:1px solid #e0e6ea; border-radius:7px; background:#fff; color:#3d5265; padding:5px 9px; font:inherit; font-size:12px; text-align:left; cursor:pointer; }
-.flip-item-regions button[aria-pressed="true"] { border-color:#e6a27c; background:#fff8f3; }
-.flip-item-regions small { color:#8a97a3; font-size:10px; }
+.flip-item-regions button { display:grid; border:1px solid var(--nl-line, #e0e6ea); border-radius:7px; background:transparent; color:var(--nl-ink, #3d5265); padding:5px 9px; font:inherit; font-size:12px; text-align:left; cursor:pointer; }
+.flip-item-regions button[aria-pressed="true"] { border-color:#e6a27c; background:color-mix(in srgb, #e9703e 12%, transparent); }
+.flip-item-regions small { color:var(--nl-muted, #8a97a3); font-size:10px; }
 .flip-found-line small { color:#8a6a3c; }
 /* A trade open in the panel: the other trades' marks fade back on the sheet. */
 .flip-region-layer g.dimmed, .flip-line-layer rect.dimmed { opacity:.16; }
@@ -171,3 +172,32 @@
 /* Every area the open item covers: filled in its trade's colour, over the sheet, never in the way of a click. */
 .flip-area-layer { pointer-events:none; }
 .flip-area-layer path, .flip-area-layer rect { stroke-width:2; vector-effect:non-scaling-stroke; }
+
+/* Move to another trade (Marcel, 9 Dec): what goes with the item, each line ticked to go. */
+.flip-move { display:grid; gap:16px; }
+.flip-move .ui-field { margin:0; }
+.flip-move-what { display:grid; gap:6px; }
+.flip-move-what > span { color:var(--nl-muted, #8a97a3); font-size:12px; }
+.flip-move-list { display:grid; border:1px solid var(--nl-line, #e3e8ec); border-radius:10px; overflow:hidden; }
+.flip-move-list > * { display:flex; align-items:flex-start; gap:10px; padding:10px 12px; border-top:1px solid var(--nl-line, #e3e8ec); }
+.flip-move-list > :first-child { border-top:0; }
+.flip-move-list > label { cursor:pointer; transition:background-color .15s ease; }
+.flip-move-list > label:hover { background:color-mix(in srgb, currentColor 5%, transparent); }
+.flip-move-list input { flex:0 0 auto; width:15px; height:15px; margin:1px 0 0; accent-color:var(--nl-action, #e9703e); }
+.flip-move-list > div > svg { flex:0 0 15px; margin-top:1px; color:var(--nl-positive, #3c8c5a); }
+.flip-move-list span { display:grid; gap:2px; min-width:0; }
+.flip-move-list strong { color:var(--nl-ink, #2f4457); font-size:12.5px; font-weight:600; line-height:1.4; overflow-wrap:anywhere; }
+.flip-move-list small { color:var(--nl-muted, #8a97a3); font-size:11.5px; line-height:1.45; }
+.flip-move-list .stays { padding-left:37px; }
+.flip-move-list .stays strong { font-weight:500; }
+.flip-move-note { margin:0; color:var(--nl-muted, #5f7182); font-size:12px; line-height:1.5; }
+.flip-move .flip-form-actions { margin-top:0; }
+/* A note whose trade says it for other sheets only: those lines, each opening in Scopes & bid forms. */
+.flip-item-elsewhere { display:grid; gap:6px; }
+.flip-item-elsewhere button { display:flex; align-items:center; gap:10px; width:100%; border:1px solid var(--nl-line, #e0e6ea); border-radius:8px; background:transparent; color:inherit; padding:8px 10px; font:inherit; text-align:left; cursor:pointer; transition:background-color .15s ease, border-color .15s ease; }
+.flip-item-elsewhere button:hover, .flip-item-elsewhere button:focus-visible { background:color-mix(in srgb, currentColor 5%, transparent); outline:none; }
+.flip-item-elsewhere button:active { background:color-mix(in srgb, currentColor 9%, transparent); }
+.flip-item-elsewhere span { display:grid; gap:2px; flex:1; min-width:0; }
+.flip-item-elsewhere strong { color:var(--nl-ink, #3d5265); font-size:12px; font-weight:600; line-height:1.4; }
+.flip-item-elsewhere small { color:var(--nl-muted, #8a97a3); font-size:11px; }
+.flip-item-elsewhere svg { flex:0 0 13px; color:var(--nl-muted, #8a97a3); }

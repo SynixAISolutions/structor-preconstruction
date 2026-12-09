@@ -122,4 +122,33 @@ const ms = performance.now() - started;
 assert.ok(one === null || one.share < 0.02, "the room's fill stays in the room");
 assert.ok(ms < 4000, `the grid and a fill on a dense sheet took ${Math.round(ms)} ms`);
 
+// ── A bid form searched by a tag (Marcel, 9 Dec: "I searched for WDC. It doesn't show anything") ──
+// Whittier's finish schedule (A-506) as its stored text reads; the lines are Whittier's own.
+const schedule = A.legendRows([
+  "INTERIOR FINISH SCHEDULES",
+  "ACP-1 ACOUSTIC CEILING PANEL THROUGHOUT ARMSTRONG OPTIMA 2X2 WHITE",
+  "P-6 PAINT (CEILING) AT EXPOSED NON-WOOD CEILINGS SHERWIN WILLIAMS - TBD, FLAT FINISH",
+  "WDC-1 ACOUSTIC WOOD CEILING DINING TURF SLATE 2 GRILLE ACOUSTIC CEILING & LIGHT FIXTURE STANDARD WOOD FINISH SELECTION",
+  "WDF-1 ENGINEERED WOOD FLOORING LIBRARY NYDREE VANILLA - ASH",
+].join("\n"));
+assert.deepEqual(A.tagQuery("WDC"), { letters: "WDC", number: "", suffix: "" });
+assert.deepEqual(A.tagQuery(" wdc-01 "), { letters: "WDC", number: "01", suffix: "" });
+assert.equal(A.tagQuery("wood slat"), null, "words are searched as words");
+assert.equal(A.tagQuery("W"), null, "one letter is no tag");
+assert.deepEqual(A.tagQuery("p-6"), { letters: "P", number: "6", suffix: "" }, "but one letter with its number is");
+assert.deepEqual(A.rowsForTag(schedule, "WDC").map(r => r.tag), ["WDC-1"]);
+assert.deepEqual(A.rowsForTag(schedule, "wdc-1").map(r => r.tag), ["WDC-1"]);
+assert.deepEqual(A.rowsForTag(schedule, "WDC-2"), []);
+assert.deepEqual(A.rowsForTag([...schedule, ...schedule], "WD").length, 0, "the letters are the tag's whole letters");
+assert.deepEqual(A.rowsForTag([...schedule, ...schedule], "WDF").map(r => r.tag), ["WDF-1"], "a row printed twice is listed once");
+const wdc = A.rowsForTag(schedule, "WDC")[0], families = new Set(schedule.map(r => /^[A-Z]+/.exec(r.tag)[0]));
+const describes = title => A.saysTagRow(title, wdc, families);
+for (const level of ["01", "02", "03"]) assert.ok(describes(`Furnish and install wood slat ceiling system at Level ${level} Area B.`), "Carpentry's wood slat ceiling lines describe WDC-1");
+assert.ok(describes("Provide WDC-01 ceilings at the dining room."), "a line naming the tag");
+assert.ok(!describes("Furnish and install ACP-1 acoustic ceiling panel suspension and layout throughout the building."), "a line naming another tag is that tag's");
+assert.ok(!describes("Provide wood in-wall blocking and rough hardware for ceiling-mounted items."), "two of its words far apart are not its work");
+assert.ok(!describes("Coordinate with the ceiling plan keynotes for the gypsum ceiling and acoustic tile limits."));
+assert.ok(!describes("Furnish and install solid wood fire blocking in furred spaces and concealed cavities."));
+assert.ok(A.saysTagRow("Paint exposed non-wood ceilings with P-6 ceiling paint (Sherwin Williams).", A.rowsForTag(schedule, "P-6")[0], families));
+
 console.log(`sheet areas: tags from the item and the legend, ${found.areas.length} ACP-1 ceilings found across their grid, ${found.marks.length} open room marked at its tag; dense sheet in ${Math.round(ms)} ms.`);

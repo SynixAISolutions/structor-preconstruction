@@ -17,6 +17,7 @@ import {
   LocateFixed,
   Maximize2,
   MousePointer2,
+  MoveRight,
   PencilRuler,
   Plus,
   RotateCcw,
@@ -52,7 +53,10 @@ import {
 import { displayDate } from "../../lib/format";
 import { useExtraction } from "../../lib/use-extraction";
 import type { useProcurement } from "../../lib/use-procurement";
-import { editPackage } from "../../lib/procurement";
+import { editPackage, type Procurement } from "../../lib/procurement";
+import { moveLinesToTrade } from "../../lib/general-scope";
+import { choiceRun, noteCopies } from "../../lib/multiple-trades";
+import { moveNotesTo } from "../../lib/sheet-reference-client";
 import { loadProjects, sampleProjectRecords } from "../../lib/projects";
 import { getActiveProjectId } from "../../lib/project-scope";
 import { rememberPdf, useSourceFile } from "../../lib/pdf-session";
@@ -63,7 +67,7 @@ import { locatePlan } from "../../lib/drawing-ai";
 import { locateScopes } from "../../lib/ai-more-client";
 import { drawingRegister, sheetKey, findSheet } from "../../lib/project-files";
 import { sheetAsked, sheetShown } from "../../lib/tag-search-client";
-import { colourSlots, scopesForMark, sheetIndex, sheetTrades, type SheetItem } from "../../lib/sheet-scope";
+import { colourSlots, linesSaying, scopesForMark, sheetIndex, sheetTrades, type SheetItem } from "../../lib/sheet-scope";
 import type { ItemAreas } from "../../lib/sheet-areas";
 import { findItemAreas } from "../../lib/sheet-areas-client";
 import { Badge, Button, Empty, Modal, PageHeader, Panel, PreviewNote, Stats, type ViewProps } from "./shared";
@@ -493,7 +497,7 @@ function RegionEditor({ packages, errors, onClose, onSave }: { packages: ReturnT
 
 export function DrawingFlipWorkspace({ projectName, notify, navigate }: ViewProps) {
   // One copy of the records: placing the AI's highlights writes the review findings and Drawing Flip together.
-  const { flip: state, runFlip: run, procurement, runProcurement, extraction, placeAllHighlights, addScopeOnDrawing } = useExtraction();
+  const { flip: state, runFlip: run, procurement, runProcurement, extraction, placeAllHighlights, addScopeOnDrawing, addFoundLines } = useExtraction();
   /** A scope line being marked on the sheet: its rectangle, and what goes in the bid form (Danial, 24 Nov). */
   const [markBox, setMarkBox] = useState<MarkBox | null>(null);
   const [markDraft, setMarkDraft] = useState({ packageId: "", title: "", detail: "" });
@@ -531,6 +535,8 @@ export function DrawingFlipWorkspace({ projectName, notify, navigate }: ViewProp
   const [filters, setFilters] = useState<Filters>({ query: "", packageId: "", status: "", origin: "", corrected: false });
   const [mode, setMode] = useState<"regions" | "corrections" | "unlocated">("regions");
   const [reassignOpen, setReassignOpen] = useState(false);
+  /** The open item being moved to another trade: where to, the bid-form lines left behind, and whether to add a line. */
+  const [moving, setMoving] = useState<{ key: string; to: string; skip: string[]; add: boolean } | null>(null);
   const [reassignTo, setReassignTo] = useState("");
   const [reassignReason, setReassignReason] = useState("");
   const [notesOpen, setNotesOpen] = useState(false);
@@ -617,6 +623,61 @@ export function DrawingFlipWorkspace({ projectName, notify, navigate }: ViewProp
   }
   /** Opens a bid-form line in Scopes & bid forms (Marcel, 4 Dec: the drawing and the bid form stay linked). */
   function openInScopes(scopeId: string) { try { sessionStorage.setItem(OPEN_SCOPE_KEY, scopeId); } catch { /* no storage: Scopes & bid forms opens where it was */ } navigate("scopes"); }
+  /**
+   * Moving the open item to another trade (Marcel, 9 Dec: "I would like to move it to drywall. I can't move it from here. I
+   * have to go into scope bid form search for it and move it"): its bid-form line, with the trade's other lines its printed
+   * notes stand for here, each ticked to go; the notes, on every sheet they are printed on (lib/multiple-trades moveNotes); and
+   * its highlights, with those elsewhere linked only to the lines that go. All-trades lines stay in every trade.
+   */
+  const moveItem = moving && openItem && moving.key === openItem.key ? openItem : null;
+  const movePlan = (() => {
+    if (!moveItem || !moving) return null;
+    const to = moving.to, items = tradeOnSheet?.items ?? [];
+    // The note moves on every sheet, so the trade's lines saying it for other sheets are offered too (all ticked).
+    const saying = index ? moveItem.lines.flatMap(l => { const said = linesSaying(index, moveItem.packageId, l); return [...said.here, ...said.elsewhere].map(s => s.id); }) : [];
+    const ids = [...new Set([moveItem.scopeId, ...items.filter(i => i.lines.some(l => moveItem.lines.includes(l))).map(i => i.scopeId), ...moveItem.elsewhere, ...saying].filter((id): id is string => !!id))];
+    const scopes = ids.flatMap(id => procurement.scopes.find(s => s.id === id) ?? []);
+    const lines = scopes.filter(s => !s.allTrades && s.packageId !== to), shared = scopes.filter(s => s.allTrades);
+    const ticked = lines.filter(s => !moving.skip.includes(s.id)), going = new Set(ticked.map(s => s.id));
+    // Printed notes from the read of every sheet move; a trade without that read finds its lines by its own words again.
+    const saved = references.saved, notesMove = moveItem.lines.length > 0 && !!saved?.packages.includes(moveItem.packageId);
+    const copies = notesMove && saved ? noteCopies(saved, moveItem.lines, to) : [];
+    const sheets = [...new Map(copies.map(c => [`${c.docId}:${c.page}`, c.sheet])).values()];
+    const trades = [...new Set(copies.flatMap(c => c.ids))].filter(id => id !== to).map(nameOf);
+    const regions = state.regions.filter(r => r.packageId !== to && (moveItem.regionIds.includes(r.id) || (r.scopeIds.length > 0 && r.scopeIds.every(id => going.has(id)))));
+    const offerAdd = notesMove && !scopes.length, add = offerAdd && moving.add;
+    return { lines, shared, ticked, notesMove, copies, sheets, trades, regions, offerAdd, add, any: ticked.length > 0 || copies.length > 0 || regions.length > 0 };
+  })();
+  const sheetList = (sheets: string[]) => sheets.length > 3 ? `${sheets.length} sheets: ${sheets.slice(0, 3).join(", ")} and ${sheets.length - 3} more` : sheets.length > 1 ? `${sheets.slice(0, -1).join(", ")} and ${sheets.at(-1)}` : sheets[0] ?? "this sheet";
+  function moveToTrade() {
+    if (!moveItem || !movePlan || !moving?.to) return;
+    const to = moving.to, plan = movePlan;
+    const documentOf = (docId: string) => { const doc = documents.find(d => d.id === docId); return doc && { name: doc.name, pages: doc.pageCount }; };
+    // A note no bid-form line says goes in the trade's bid form for approval, citing every sheet it is printed on, as a trade
+    // chosen in Matched multiple trades does. First, so it builds on the records as they are.
+    let added = false;
+    if (plan.add) {
+      const lines = choiceRun(plan.copies, [to], documentOf);
+      if (lines) { const message = addFoundLines(lines); if (message) { notify(message); return; } added = true; }
+    }
+    let moved: Procurement = procurement;
+    if (plan.ticked.length) {
+      const bySource = new Map<string, string[]>();
+      for (const s of plan.ticked) bySource.set(s.packageId, [...(bySource.get(s.packageId) ?? []), s.id]);
+      const message = runProcurement(current => (moved = [...bySource.values()].reduce((next, ids) => moveLinesToTrade(next, ids, to, CURRENT_USER).state, current)));
+      if (message) { notify(message); return; }
+    }
+    if (plan.regions.length) {
+      const issue = run(current => plan.regions.reduce((next, r) => reassignRegion(next, moved, r.id, to, CURRENT_USER, "Moved with its scope from Drawing Flip"), current));
+      if (issue) { setErrors(issue); notify(firstError(issue)); return; }
+    }
+    const notesMoved = plan.copies.length > 0 && moveNotesTo(getActiveProjectId(), moveItem.lines, to);
+    const parts = [plan.ticked.length ? count(plan.ticked.length, "bid-form line") : "", notesMoved ? `the printed note on ${count(plan.sheets.length, "sheet")}` : "", plan.regions.length ? count(plan.regions.length, "highlight") : ""].filter(Boolean);
+    const said = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0] ?? "";
+    notify(`${said ? `Moved to ${nameOf(to)}: ${said}.` : `Nothing moved to ${nameOf(to)}.`}${added ? ` Added to its bid form for approval.` : ""}${plan.copies.length > 0 && !notesMoved ? " The printed note couldn't be saved: try again." : ""}`);
+    setMoving(null);
+    showTrade(to);
+  }
   // Every area the open item covers on the sheet, from its tags and the sheet's linework (lib/sheet-areas): no AI, only on opening.
   const sheetFile = useMemo(() => {
     if (!page) return null;
@@ -818,13 +879,13 @@ export function DrawingFlipWorkspace({ projectName, notify, navigate }: ViewProp
         {mode === "regions" && openTrade && !openItem && <Panel className="flip-trades">
           {!stepTrade && <button className="flip-back" onClick={showAllTrades}><ArrowLeft size={14}/>All trades</button>}
           <div className="flip-trade-head"><i style={{ background: colors.get(openTrade) }}/><div><h2>{colourName(openTrade)} – {nameOf(openTrade)}</h2><small>{count(tradeOnSheet?.items.length ?? 0, "item")} on {page.sheet}{ownerOf(openTrade) ? ` · ${ownerOf(openTrade)}` : ""} · {stepTrade ? "the other trades are hidden" : "the other trades are dimmed"}</small></div></div>
-          {tradeOnSheet ? <div className="flip-item-list">{tradeOnSheet.items.map(item => { const scope = item.scopeId ? procurement.scopes.find(x => x.id === item.scopeId) : undefined; return <button key={item.key} onClick={() => showItem(item)}><span><strong>{item.title}</strong><small>{scope ? `${scope.source || "No source"} · ${scope.status === "approved" ? "Approved" : "Needs review"}` : "Not in the bid form yet"} · {count(item.regionIds.length + item.lines.length, "mark")}</small></span><ChevronRight size={14}/></button>; })}</div>
+          {tradeOnSheet ? <div className="flip-item-list">{tradeOnSheet.items.map(item => { const scope = item.scopeId ? procurement.scopes.find(x => x.id === item.scopeId) : undefined; return <button key={item.key} onClick={() => showItem(item)}><span><strong>{item.title}</strong><small>{scope ? `${scope.source || "No source"} · ${scope.status === "approved" ? "Approved" : "Needs review"}` : item.elsewhere.length ? `No line for ${page.sheet} yet` : "No bid-form line yet"} · {count(item.regionIds.length + item.lines.length, "mark")}</small></span><ChevronRight size={14}/></button>; })}</div>
             : <p className="flip-item-note">No {nameOf(openTrade)} scope is shown on this sheet with the current filters.</p>}
         </Panel>}
         {mode === "regions" && openTrade && openItem && <Panel className="flip-trades flip-item-detail">
           <button className="flip-back" onClick={() => showTrade(openItem.packageId)}><ArrowLeft size={14}/><i style={{ background: colors.get(openItem.packageId) }}/>{colourName(openItem.packageId)} – {nameOf(openItem.packageId)}</button>
           <div className="flip-item-card">
-            <small>{openScope ? `Bid-form line · ${openScope.status === "approved" ? "Approved" : "Needs review"}${openScope.allTrades ? " · All trades" : ""}` : "Not in the bid form yet"}</small>
+            <small>{openScope ? `Bid-form line · ${openScope.status === "approved" ? "Approved" : "Needs review"}${openScope.allTrades ? " · All trades" : ""}` : openItem.regionIds.length ? "Highlight · no bid-form line yet" : openItem.elsewhere.length ? `Printed note · no line for ${page.sheet} yet` : "Printed note · no bid-form line yet"}</small>
             <h2>{openScope?.title ?? openItem.title}</h2>
             {openScope?.detail && <p>{openScope.detail}</p>}
             <dl>
@@ -832,10 +893,12 @@ export function DrawingFlipWorkspace({ projectName, notify, navigate }: ViewProp
               {openScope?.quantity && <div><dt>Quantity</dt><dd>{openScope.quantity.value.toLocaleString()} {openScope.quantity.unit}</dd></div>}
               <div><dt>On {page.sheet}</dt><dd>{[openItem.regionIds.length ? count(openItem.regionIds.length, "highlight") : "", openItem.lines.length ? count(openItem.lines.length, "printed line") : ""].filter(Boolean).join(" · ")}</dd></div>
             </dl>
-            {!openScope && <p className="flip-item-note">{openItem.regionIds.length ? "This highlight isn't linked to a bid-form line yet: link one in its detail below." : "The read of every sheet gave this printed line to the trade, but no bid-form line quotes it yet. Right-click the sheet to add one."}</p>}
+            {!openScope && <p className="flip-item-note">{openItem.regionIds.length ? "This highlight isn't linked to a bid-form line yet: link one in its detail below." : openItem.elsewhere.length ? `${nameOf(openItem.packageId)}'s bid form says this note for other sheets, but none of its lines is from ${page.sheet}. If ${page.sheet}'s work is in one of them, nothing is missing; if not, right-click the sheet to add a line, or move the note to the trade it belongs to.` : `No ${nameOf(openItem.packageId)} bid-form line says this note yet. If it's another trade's work, move it there; to price it here, right-click the sheet and add it as a line.`}</p>}
+            {!openScope && openItem.elsewhere.length > 0 && <div className="flip-item-elsewhere" role="group" aria-label={`${nameOf(openItem.packageId)} lines that say it for other sheets`}>{openItem.elsewhere.map(id => { const s = procurement.scopes.find(x => x.id === id); return s ? <button key={id} title="Open in Scopes & bid forms" onClick={() => openInScopes(id)}><span><strong>{s.title}</strong><small>{s.source}</small></span><ExternalLink size={13}/></button> : null; })}</div>}
             <div className="flip-item-actions">
               {openScope && <Button variant="primary" onClick={() => openInScopes(openScope.id)}><ExternalLink size={15}/>Open in Scopes & bid forms</Button>}
               {openItem.regionIds[0] && <Button onClick={() => zoomTo(openItem.regionIds[0])}><ZoomIn size={15}/>Zoom to it</Button>}
+              {procurement.packages.length > 1 && <Button onClick={() => setMoving({ key: openItem.key, to: "", skip: [], add: true })}><MoveRight size={15}/>Move to another trade</Button>}
             </div>
           </div>
           {areaHere && <div className="flip-item-areas" role="status"><Highlighter size={15}/><span>{areaHere.state === "finding" ? `Finding every area it covers on ${page.sheet}…` : areaHere.state === "failed" ? areaHere.note : areaSummary(areaHere.result!, page.sheet)}</span>{areaHere.result && (areaHere.result.areas.length > 0 || areaHere.result.marks.length > 0) && <button onClick={() => setAreasOn(on => !on)}>{areasOn ? "Hide" : "Show"}</button>}</div>}
@@ -861,6 +924,18 @@ export function DrawingFlipWorkspace({ projectName, notify, navigate }: ViewProp
     {pageEditor && <PageEditor errors={errors} onClose={() => { setPageEditor(false); setErrors({}); }} onSave={draft => { if (act(current => addPage(current, { ...draft, pageNumber: Number(draft.pageNumber) }), "Drawing page added.")) setPageEditor(false); }}/>}
     {regionEditor && <RegionEditor packages={procurement.packages} errors={errors} onClose={() => { setRegionEditor(false); setErrors({}); }} onSave={draft => { const x = Number(draft.x) / 100, y = Number(draft.y) / 100, width = Math.min(Number(draft.width) / 100, 1 - x), height = Math.min(Number(draft.height) / 100, 1 - y); if (act(current => addRegion(current, procurement, { pageId: activePageId, label: draft.label, packageId: draft.packageId, polygon: rectangle(x, y, width, height), notes: draft.notes }, CURRENT_USER), "Reviewed estimator region added.")) setRegionEditor(false); }}/>}
     {reassignOpen && selected && <Modal title={`Correct ${selected.number}'s trade`} subtitle="This approves the region and keeps the old assignment in its history." onClose={() => setReassignOpen(false)}><form onSubmit={event => { event.preventDefault(); if (act(current => reassignRegion(current, procurement, selected.id, reassignTo, CURRENT_USER, reassignReason), `${selected.number} reassigned.`)) setReassignOpen(false); }}>{Object.keys(errors).length > 0 && <div className="flip-error"><CircleDot size={15}/>{firstError(errors)}</div>}<label className="ui-field">Correct trade<select autoFocus required value={reassignTo} onChange={event => setReassignTo(event.target.value)}><option value="">Choose trade…</option>{procurement.packages.filter(pkg => pkg.id !== selected.packageId).map(pkg => <option value={pkg.id} key={pkg.id}>{pkg.code} · {pkg.name}</option>)}</select></label><label className="ui-field">Reason for correction<textarea rows={4} value={reassignReason} onChange={event => setReassignReason(event.target.value)} placeholder="Explain why this trade owns the work."/></label><div className="flip-form-actions"><Button onClick={() => setReassignOpen(false)}>Cancel</Button><Button type="submit" variant="primary">Save correction</Button></div></form></Modal>}
+    {moveItem && movePlan && moving && page && <Modal title="Move to another trade" subtitle={moveItem.title} onClose={() => setMoving(null)}><form className="flip-move" onSubmit={event => { event.preventDefault(); moveToTrade(); }}>
+      <label className="ui-field">Move to<select autoFocus required value={moving.to} onChange={event => setMoving(m => m && { ...m, to: event.target.value })}><option value="">Choose trade…</option>{procurement.packages.filter(pkg => pkg.id !== moveItem.packageId).map(pkg => <option value={pkg.id} key={pkg.id}>{pkg.code} · {pkg.name}{pkg.owner ? ` · ${pkg.owner}` : ""}</option>)}</select></label>
+      <div className="flip-move-what"><span id="flip-move-what">What moves</span><div className="flip-move-list" role="group" aria-labelledby="flip-move-what">
+        {movePlan.lines.map(s => <label key={s.id}><input type="checkbox" checked={!moving.skip.includes(s.id)} onChange={event => { const on = event.target.checked; setMoving(m => m && { ...m, skip: on ? m.skip.filter(id => id !== s.id) : [...m.skip, s.id] }); }}/><span><strong>{s.title}</strong><small>Bid-form line{s.source ? ` · ${s.source}` : ""} · {s.status === "approved" ? "approved" : "needs review"}</small></span></label>)}
+        {moveItem.lines.length > 0 && <div><Check size={15}/><span><strong>“{moveItem.lines[0]}”{moveItem.lines.length > 1 ? ` and ${moveItem.lines.length - 1} more` : ""}</strong><small>{!movePlan.notesMove ? `Printed note · found by ${nameOf(moveItem.packageId)}'s own words on the sheet, so it stays` : movePlan.copies.length ? `Printed note${movePlan.trades.length ? ` · in ${movePlan.trades.join(" and ")} now` : ""} · moves on ${sheetList(movePlan.sheets)}` : "Printed note · already there"}</small></span></div>}
+        {movePlan.regions.length > 0 && (() => { const here = movePlan.regions.filter(r => r.pageId === page.id).length, elsewhere = movePlan.regions.length - here; return <div><Check size={15}/><span><strong>{count(movePlan.regions.length, "highlight")}</strong><small>{[here ? `${here} on ${page.sheet}` : "", elsewhere ? `${elsewhere} on other sheets, linked only to these lines` : ""].filter(Boolean).join(" · ")}</small></span></div>; })()}
+        {movePlan.offerAdd && <label><input type="checkbox" checked={moving.add} onChange={event => { const on = event.target.checked; setMoving(m => m && { ...m, add: on }); }}/><span><strong>Add it to {moving.to ? nameOf(moving.to) : "that trade"}'s bid form</strong><small>No bid-form line says it yet. It goes in for approval, citing every sheet it is printed on.</small></span></label>}
+        {movePlan.shared.map(s => <div key={s.id} className="stays"><span><strong>{s.title}</strong><small>All-trades line · stays in every trade's bid form</small></span></div>)}
+      </div></div>
+      <p className="flip-move-note">Lines that move go back to review and {moving.to && ownerOf(moving.to) ? ownerOf(moving.to) : "the trade's owner"} is tagged. Highlights are approved in the new trade and keep the old one in their history. The next read of the sheets keeps the note where you put it.</p>
+      <div className="flip-form-actions"><Button onClick={() => setMoving(null)}>Cancel</Button><Button type="submit" variant="primary" disabled={!moving.to || !(movePlan.any || movePlan.add)}><MoveRight size={15}/>Move</Button></div>
+    </form></Modal>}
     {notesOpen && selected && <Modal title={`Notes for ${selected.number}`} subtitle={selected.label} onClose={() => setNotesOpen(false)}><form onSubmit={event => { event.preventDefault(); if (act(current => editRegionNotes(current, selected.id, notes, CURRENT_USER), "Region notes saved.")) setNotesOpen(false); }}><label className="ui-field">Review notes<textarea autoFocus rows={6} value={notes} onChange={event => setNotes(event.target.value)} placeholder="Record what the estimator confirmed."/></label><div className="flip-form-actions"><Button onClick={() => setNotesOpen(false)}>Cancel</Button><Button type="submit" variant="primary">Save notes</Button></div></form></Modal>}
   </div>;
 }

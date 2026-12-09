@@ -39,6 +39,24 @@ async function setLegends(documents: StoredDocument[], doc: StoredDocument, page
   return pages.filter(p => legendPages.has(p.page)).flatMap(p => legendRows(p.text));
 }
 
+/** A finish legend or schedule row with the sheet it is printed on. */
+export type SheetLegendRow = LegendRow & { sheet: string };
+const projectLegends = new Map<string, Promise<SheetLegendRow[]>>();
+/**
+ * Every finish legend and schedule row in the project's drawings (sheets titled FINISH, LEGEND or SCHEDULE), with its sheet:
+ * what a tag on the drawings is (Scopes & bid forms' search). Read once per set of sheets; a sheet that can't be read adds none.
+ */
+export function legendRowsOf(documents: StoredDocument[]): Promise<SheetLegendRow[]> {
+  const sheets = drawingRegister(documents).filter(r => /FINISH|LEGEND|SCHEDULE/i.test(r.title));
+  const key = sheets.map(r => `${r.doc.id}:${r.page}`).join("|");
+  if (!projectLegends.has(key)) {
+    projectLegends.set(key, Promise.all(sheets.map(r => readStoredText(r.doc, { first: r.page, last: r.page })
+      .then(pages => pages.flatMap(p => legendRows(p.text).map(row => ({ ...row, sheet: r.sheet }))), () => [] as SheetLegendRow[]))).then(lists => lists.flat()));
+    while (projectLegends.size > 3) projectLegends.delete(projectLegends.keys().next().value!);
+  }
+  return projectLegends.get(key)!;
+}
+
 /**
  * Every area an item covers on a stored sheet. `texts`: what the item says (title, detail, the words its findings quote).
  * Rejects when the sheet can't be opened.
