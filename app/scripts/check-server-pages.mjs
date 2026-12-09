@@ -132,6 +132,19 @@ const pixels = async dataUrl => {
   await S.renderRegion({ key: "tiles", size: tileBytes.length, read: async (b, e) => tileBytes.slice(b, e) }, 1, [0, 0, 1, 1], { size: 1500 });
   assert.ok(P.scratchCanvases.reused >= 300 && P.scratchCanvases.made <= 8, `Scratch canvases handed out again (${P.scratchCanvases.made} made, ${P.scratchCanvases.reused} reused)`);
 
+  // A page is read once to be drawn (9 Dec: reading its drawing steps on their own first made pdf.js read it again to paint
+  // and keep both, every image decoded twice; Whittier Vol 1 p92 held 1.6 GB of stamps and ran busy servers out of memory).
+  const probe = await P.openServerPdf(tileBytes.length, async (b, e) => tileBytes.slice(b, e));
+  const pageKind = Object.getPrototypeOf(await probe.pdf.getPage(1)), ownList = pageKind.getOperatorList;
+  await probe.destroy();
+  let lists = 0;
+  pageKind.getOperatorList = function (...args) { lists++; return ownList.apply(this, args); };
+  try {
+    const once = await S.renderRegion({ key: "tiles-once", size: tileBytes.length, read: async (b, e) => tileBytes.slice(b, e) }, 1, [0, 0, 1, 1], { size: 600 });
+    assert.match(once.image, /^data:image\/jpeg;base64,/);
+  } finally { pageKind.getOperatorList = ownList; }
+  assert.equal(lists, 0, "Drawing a page doesn't read its drawing steps a second time");
+
   // A job that never settles (its bytes never come) fails as too slow once its time is up, and the page asked after it is
   // drawn (8 Dec on Vercel: requests waited 290 s behind one that never finished).
   const limit = S.jobLimits.ms;

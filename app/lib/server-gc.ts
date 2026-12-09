@@ -25,7 +25,7 @@ export const rssMb = () => Math.round(process.memoryUsage.rss() / 1e6);
 /** The server's memory in MB: resident, JavaScript's heap, memory outside it that it knows of, and its array buffers. */
 export function memoryNow(): string {
   const m = process.memoryUsage();
-  return `rss ${Math.round(m.rss / 1e6)}, heap ${Math.round(m.heapUsed / 1e6)}, external ${Math.round(m.external / 1e6)}, buffers ${Math.round(m.arrayBuffers / 1e6)} MB`;
+  return `rss ${Math.round(m.rss / 1e6)}, heap ${Math.round(m.heapUsed / 1e6)} of ${Math.round(m.heapTotal / 1e6)}, external ${Math.round(m.external / 1e6)}, buffers ${Math.round(m.arrayBuffers / 1e6)} MB`;
 }
 
 /**
