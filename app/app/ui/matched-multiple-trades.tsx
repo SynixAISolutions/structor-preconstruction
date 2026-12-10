@@ -79,7 +79,7 @@ export function MatchedMultipleTrades({ packages, addLines, notify }: { packages
     notify(trades.length ? `Added to ${trades.map(id => names.get(id)).join(" and ")}${where} for approval.` : "Left out. It isn't any trade's work.");
   }
 
-  return <Panel title="Matched multiple trades" subtitle="Notes on the drawings that fit more than one trade. Choose where each belongs; a note printed on several sheets is chosen once. Structor AI can place the ones whose trade is clear and add them to those bid forms for approval." className="proc-scope-panel multi-trades">
+  return <Panel title="Matched multiple trades" subtitle="Notes on the drawings that more than one trade could price, such as a sump pit (Concrete or Plumbing). For each, choose the trade that prices it: the note goes into that trade's bid form for approval. Each of them gives it to every trade shown; None of them leaves it out of every bid form. A note printed on several sheets is decided once. Let Structor AI place them decides the clear ones for you." className="proc-scope-panel multi-trades">
     {!saved ? <Empty title="The drawings haven't been read yet" description="After every sheet is read, notes that fit more than one trade wait here for you."/>
       : !waiting.length ? <Empty title="Nothing to choose" description={saved.partial ? "Sheets are still being read. Notes that fit more than one trade will show here." : placed.length ? "Structor AI placed every note that fit more than one trade. Its placements are listed below." : "Every note on the drawings went to one trade."}/>
       : <div className="multi-trades-list">
@@ -92,7 +92,7 @@ export function MatchedMultipleTrades({ packages, addLines, notify }: { packages
           return <article key={matchKey(first)} className="multi-trades-note">
             <blockquote>{first.line}</blockquote>
             <p className="multi-trades-sheets">{group.length === 1 ? "On " : `On ${group.length} sheets: `}{group.slice(0, SHEETS_SHOWN).map(m => <button type="button" key={matchKey(m)} title={`See it on ${m.sheet} · ${m.title}`} onClick={() => setViewing(m)}><Eye size={12}/>{m.sheet}</button>)}{group.length > SHEETS_SHOWN && <small>+{group.length - SHEETS_SHOWN} more</small>}</p>
-            <div className="multi-trades-actions">
+            <div className="multi-trades-actions"><span className="multi-trades-ask">Who prices it?</span>
               {trades.map(id => <Button key={id} onClick={() => choose(group, [id])}><Check size={14}/>{names.get(id)}</Button>)}
               {trades.length > 1 && <Button onClick={() => choose(group, trades)}>Each of them</Button>}
               <Button onClick={() => choose(group, [])}><X size={14}/>None of them</Button>

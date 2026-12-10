@@ -108,7 +108,7 @@ export function wallLayerGroup(level: SchematicLevel, index: number, layers: Wal
     return group;
   }
   const slabs = diagram ? [] : layerSlabs(layers, wall.thickness);
-  const gap = layerGap(length);
+  const gap = layerGap(length, level.height);
   group.userData.gap = gap;
   layers.forEach((layer, i) => {
     const slab = slabs[i], center = slab?.center ?? 0;
