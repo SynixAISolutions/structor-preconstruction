@@ -118,7 +118,8 @@ export type TradePackage = {
 export type InvitationStatus = "invited" | "bidding" | "declined" | "submitted";
 export type Invitation = { id: string; packageId: string; bidderId: string; status: InvitationStatus; invitedAt: string; by: string };
 
-export type OutreachKind = "call" | "note" | "message";
+/** "email": an email Structor sent or the estimator wrote from Structor (lib/bid-emails). */
+export type OutreachKind = "call" | "note" | "message" | "email";
 export type OutreachEntry = { id: string; packageId: string; bidderId: string; kind: OutreachKind; text: string; at: string; by: string };
 
 export type NotificationKind = "scope-moved" | "scope-applied-to-all" | "bid-form-published" | "invited" | "bid-received" | "bid-message" | "bid-declined";

@@ -158,6 +158,7 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
       { name: "Subcontractor portal", detail: "Each invited company opens a private link, with no account: it answers and prices every line of its bid form, asks questions and sends revised proposals, from the first to the best and final.", screen: "portal" },
       { name: "Proposals read against the bid form", detail: "A subcontractor's proposal is read line by line against the published form: what is included, priced or excluded.", screen: "packages" },
       { name: "Bid leveling", detail: "Leveled bids side by side for each trade, with the low bidder, the budget and plugs for missing scope priced from the takeoff.", screen: "leveling" },
+      { name: "Email to bidders", detail: "Invitations, reminders to the companies still to bid, the award notice and a thank-you to the others, each written once with the due date and the company's private link. Structor sends them once the workspace has an email service, or opens them in the estimator's own email program, and logs each on the company's outreach.", screen: "packages" },
       { name: "Compliance", detail: "Whether invited and awarded companies meet the RFP's certification goals, such as CBE and First Source, and its wage scale, and how much participation is still needed from trades not yet awarded.", screen: "compliance" },
       { name: "Estimator workload", detail: "Who carries which trades and bids across every project, against the team's own limits.", screen: "workload" },
     ],
@@ -220,7 +221,6 @@ export type RoadmapItem = { name: string; detail: string; stage: RoadmapStage; t
 export const ROADMAP: RoadmapItem[] = [
   { stage: "testing", theme: "Accuracy", name: "Reading with tools", detail: "The AI works through the set like an estimator: it lists the sheets and sections, searches, reads what each trade needs and checks every line on its page before finishing. Being measured against the contractor's bid forms before it replaces today's reading." },
   { stage: "next", theme: "Bidding & contracts", name: "Contract rounds to a signed subcontract", detail: "Every round of the subcontract with the subcontractor kept as a version, ending in the DocuSign-executed final." },
-  { stage: "next", theme: "Bidding & contracts", name: "Email that sends itself", detail: "Invitations, reminders and award notices emailed by Structor. Today the estimator sends each subcontractor its portal link." },
   { stage: "next", theme: "Drawings & 3D", name: "Revit and IFC models", detail: "The architect's model, exported from Revit as IFC, opened beside the drawings, with its quantities." },
   { stage: "next", theme: "Drawings & 3D", name: "Exterior model, stage 2", detail: "Windows by type with their sizes, railings and screens as pieces, the facade on the Site render, and wall-section layers." },
   { stage: "next", theme: "Drawings & 3D", name: "Finish areas into the takeoff", detail: "The square footage of each interior finish, from the model, flowing into each trade's detailed takeoff." },

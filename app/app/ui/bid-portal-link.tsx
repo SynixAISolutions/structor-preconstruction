@@ -4,6 +4,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Copy, ExternalLink, Link2Off, Mail, Send } from "lucide-react";
 import { addBidMessage, BID_MESSAGES_KEY, markMessagesRead, type BidMessage } from "../../lib/bid-portal";
 import { requestPortalLink, revokePortalLink } from "../../lib/bid-portal-client";
+import { invitationEmail, mailto, sendable } from "../../lib/bid-emails";
+import { sendBidEmail, useEmailSetup } from "../../lib/email-client";
 import type { Procurement } from "../../lib/procurement";
 import { useLocalDraft } from "../../lib/use-local-draft";
 import { Button, Empty, Modal } from "./shared";
@@ -18,10 +20,12 @@ export const useBidMessages = () => useLocalDraft<BidMessage[]>(BID_MESSAGES_KEY
  * A company's private link to bid. Automatic emails would need an email service, so the estimator sends this: copied, or
  * through their own email with the message written for them.
  */
-export function PortalLinkDialog({ projectId, projectName, invitationId, trade, company, contact, email, by, notify, onClose }: {
-  projectId: string; projectName: string; invitationId: string; trade: string; company: string; contact: string; email: string; by: string;
-  notify: (message: string) => void; onClose: () => void;
+export function PortalLinkDialog({ projectId, projectName, invitationId, trade, company, contact, email, due, by, notify, onSent, onClose }: {
+  projectId: string; projectName: string; invitationId: string; trade: string; company: string; contact: string; email: string; due?: string; by: string;
+  notify: (message: string) => void; onSent?: (subject: string) => void; onClose: () => void;
 }) {
+  const setup = useEmailSetup();
+  const [sending, setSending] = useState(false);
   const [link, setLink] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -30,8 +34,14 @@ export function PortalLinkDialog({ projectId, projectName, invitationId, trade, 
     void requestPortalLink({ projectId, invitationId, projectName, company, contact, email, by }).then(made => { if (live) setLink(made); }).catch(e => { if (live) setError(e instanceof Error ? e.message : "The link could not be made."); });
     return () => { live = false; };
   }, [projectId, invitationId, projectName, company, contact, email, by]);
-  const subject = `Invitation to bid: ${trade}, ${projectName}`;
-  const body = `Hi ${contact || company},\n\nYou're invited to bid on ${trade} for ${projectName}. This private page has the bid documents and the bid form, and it's where you submit your price and your proposal and can message me:\n\n${link}\n\nThe link is for your company only, so please don't forward it.\n\n${by}`;
+  // The invitation as every email to a subcontractor is written (lib/bid-emails), sent by Structor or from one's own email program.
+  const invitation = invitationEmail({ projectName, trade, company, contact, to: email, from: by, due, link });
+  async function sendInvitation() {
+    setSending(true); setError("");
+    try { await sendBidEmail(invitation); onSent?.(invitation.subject); notify(`Invitation sent to ${company}.`); }
+    catch (e) { setError(e instanceof Error ? e.message : "The invitation couldn't be sent."); }
+    finally { setSending(false); }
+  }
   async function copy() {
     try { await navigator.clipboard.writeText(link); notify("Link copied."); }
     catch { setError("The browser refused to copy. Select the link and copy it by hand."); }
@@ -48,7 +58,8 @@ export function PortalLinkDialog({ projectId, projectName, invitationId, trade, 
         <label className="ui-field">Link<input readOnly value={link} onFocus={event => event.target.select()}/></label>
         <div className="bid-link-actions">
           <Button variant="primary" onClick={() => void copy()}><Copy size={14}/>Copy link</Button>
-          <a className="ui-btn secondary" href={`mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`}><Mail size={14}/>Write the email</a>
+          {setup?.configured && sendable(email) && <Button disabled={sending} onClick={() => void sendInvitation()}><Send size={14}/>{sending ? "Sending…" : "Send the invitation"}</Button>}
+          <a className="ui-btn secondary" href={mailto(invitation)} onClick={() => onSent?.(`${invitation.subject} (written in your email program)`)}><Mail size={14}/>Write the email</a>
           <a className="ui-btn secondary" href={link} target="_blank" rel="noreferrer"><ExternalLink size={14}/>Open their page</a>
           <Button disabled={busy} onClick={() => void turnOff()}><Link2Off size={14}/>Turn this link off</Button>
         </div></>}

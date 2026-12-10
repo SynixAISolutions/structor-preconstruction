@@ -1,0 +1,18 @@
+/* Emails to subcontractors (lib/bid-emails): reminders and award notices. Theme colours throughout. */
+.bid-emails { display: grid; gap: 12px; }
+.bid-emails-how { margin: 0; color: var(--nl-muted, #5f6f78); font-size: 13px; line-height: 1.6; }
+.bid-emails-rows { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; border: 1px solid var(--nl-line, #e3e8ec); border-radius: 10px; overflow: hidden; }
+.bid-emails-rows li { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-top: 1px solid var(--nl-line, #e3e8ec); }
+.bid-emails-rows li:first-child { border-top: 0; }
+.bid-emails-rows input { flex: 0 0 auto; width: 15px; height: 15px; accent-color: var(--nl-action, #e9703e); }
+.bid-emails-rows li > span:not(.bid-emails-sent) { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.bid-emails-rows strong { display: flex; align-items: center; gap: 8px; color: var(--nl-ink, #2f4457); font-size: 13px; }
+.bid-emails-rows strong small { font-weight: 500; font-size: 11px; color: var(--nl-muted, #8a97a3); }
+.bid-emails-rows small { color: var(--nl-muted, #8a97a3); font-size: 11.5px; overflow-wrap: anywhere; }
+.bid-emails-subject { font-style: italic; }
+.bid-emails-rows .ui-btn.disabled { opacity: .5; pointer-events: none; }
+.bid-emails-sent { display: inline-flex; align-items: center; gap: 4px; color: var(--nl-positive, #2f7d55); font-size: 12px; font-weight: 600; }
+.bid-emails-preview summary { cursor: pointer; color: var(--nl-ink, #2f4457); font-size: 12.5px; font-weight: 600; }
+.bid-emails-preview pre { margin: 8px 0 0; padding: 10px 12px; border-radius: 8px; background: var(--nl-surface-quiet, #f7f9fa); color: var(--nl-ink, #2f4457); font: 12px/1.55 inherit; white-space: pre-wrap; max-height: 220px; overflow: auto; }
+.bid-emails-errors { margin: 0; padding-left: 18px; color: var(--nl-danger, #b84a3a); font-size: 12px; line-height: 1.5; }
+.bid-emails-link-error { color: var(--nl-danger, #b84a3a) !important; }
