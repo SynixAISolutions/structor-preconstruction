@@ -84,7 +84,7 @@ import { ScopeMatrixView } from "./scope-matrix";
 import { notOnSheet } from "../../lib/extraction";
 import { GeneralScopes } from "./general-scopes";
 import { ScopeExportButton } from "./scope-export";
-import { QuantityChip, ScopeQuantityPanel } from "./scope-quantity";
+import { FindQuantitiesButton, QuantityChip, ScopeQuantityPanel } from "./scope-quantity";
 import { AiScopeWriter } from "./ai-scope-writer";
 import { ProposalWorkspace } from "./proposal-review";
 import { useLocalDraft } from "../../lib/use-local-draft";
@@ -321,7 +321,7 @@ export function ProcurementScopesView({ projectName, notify, navigate }: ViewPro
           <AskAboutTrade trade={activePackage.name} code={activePackage.code}/>
         </div>
         {packageView === "General scope" ? <StandardScopePanel key={activePackage.id} state={state} pkg={activePackage} run={run} notify={notify} by={CURRENT_USER}/> : <>
-        <div className="ui-toolbar"><SearchBox value={query} onChange={setQuery} placeholder="Search this bid form…"/><RepeatedLines key={activePackage.id} pkg={activePackage} items={form} merge={groups => review.mergeRepeats(groups, CURRENT_USER)} notify={notify}/><Button onClick={approveAll}><CheckCheck size={15}/>Approve visible form</Button></div>
+        <div className="ui-toolbar"><SearchBox value={query} onChange={setQuery} placeholder="Search this bid form…"/><RepeatedLines key={activePackage.id} pkg={activePackage} items={form} merge={groups => review.mergeRepeats(groups, CURRENT_USER)} notify={notify}/><Button onClick={approveAll}><CheckCheck size={15}/>Approve visible form</Button><FindQuantitiesButton pkg={activePackage} state={state} run={run} notify={notify} by={CURRENT_USER}/></div>
         <TagSearchHint query={query} rows={legend.rows} reading={legend.reading} others={others} onOpen={setPackageId}/>
         <PossibleRepeats key={`repeats-${activePackage.id}`} pkg={activePackage} items={form} merge={groups => review.mergeRepeats(groups, CURRENT_USER)} by={CURRENT_USER} notify={notify}/>
         {tickedIds.length > 0 && <div className="proc-bulk-bar" role="region" aria-label="Ticked lines">

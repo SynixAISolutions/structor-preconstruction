@@ -168,6 +168,7 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
     summary: "The estimate, the budget and the savings, built from the same scope.",
     features: [
       { name: "Quantity takeoffs", detail: "Each trade's detailed takeoff: every bid-form line with its quantity, unit price and extended total, and the in-house estimate. Exports the takeoff workbook in the contractor's own format.", screen: "takeoffs" },
+      { name: "Quantities from the drawings", detail: "The AI reads the sheets a trade's lines are on and gives a quantity where the sheet prints one: a schedule, printed dimensions, tags it counts, a note. It quotes the words and states its arithmetic, Structor works it out, and each quantity waits Not checked until an estimator checks it on the sheet. The detailed takeoff fills itself.", screen: "takeoffs" },
       { name: "Budget summary", detail: "Direct and indirect costs by trade and cost code, forecasts from the in-house estimate or the leveled bids, budget versions and their trends. The owner's budget file can be read in.", screen: "budget" },
       { name: "Value engineering", detail: "A target reduction, ideas priced by subcontractors, and accepted savings applied to the bid and the budget.", screen: "value-engineering" },
       { name: "Allowances", detail: "Amounts held for work not yet defined, with their source, owner and decision.", screen: "allowances" },
@@ -217,7 +218,6 @@ export type RoadmapItem = { name: string; detail: string; stage: RoadmapStage; t
 
 export const ROADMAP: RoadmapItem[] = [
   { stage: "testing", theme: "Accuracy", name: "Reading with tools", detail: "The AI works through the set like an estimator: it lists the sheets and sections, searches, reads what each trade needs and checks every line on its page before finishing. Being measured against the contractor's bid forms before it replaces today's reading." },
-  { stage: "testing", theme: "Estimating", name: "Quantities from the drawings", detail: "A quantity for every scope line, read from the drawings, with Structor doing the arithmetic. Each stays Not checked until an estimator confirms it, and the detailed takeoff fills itself." },
   { stage: "next", theme: "Platform", name: "Accounts and permissions", detail: "A sign-in for each person with roles for project managers, estimators and division leaders, in place of the shared team password." },
   { stage: "next", theme: "Bidding & contracts", name: "Contract rounds to a signed subcontract", detail: "Every round of the subcontract with the subcontractor kept as a version, ending in the DocuSign-executed final." },
   { stage: "next", theme: "Bidding & contracts", name: "Email that sends itself", detail: "Invitations, reminders and award notices emailed by Structor. Today the estimator sends each subcontractor its portal link." },

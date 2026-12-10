@@ -139,3 +139,13 @@ html.new-look[data-structor-theme="dark"] .proc-scope-row.ticked{background:var(
 html.new-look[data-structor-theme="dark"] .proc-bulk-bar{background:var(--nl-surface);border-color:var(--nl-line);box-shadow:none}
 html.new-look[data-structor-theme="dark"] .proc-bulk-bar>strong{color:var(--nl-accent-text)}
 html.new-look[data-structor-theme="dark"] .proc-bulk-bar select{background:var(--nl-surface);border-color:var(--nl-line);color:var(--nl-ink)}
+/* Find quantities with AI (lib/quantity-ai): theme colours, so the window reads in the dark theme too. */
+.proc-ai-quantities{display:flex;flex-direction:column;gap:12px}
+.proc-ai-quantities>p{margin:0;color:var(--nl-muted,#5f6f78);font-size:13px;line-height:1.6}
+.proc-ai-quantities>p.proc-ai-progress{padding:9px 12px;border-radius:7px;background:var(--nl-positive-surface,#f4f8f6);color:var(--nl-ink,#3f6150);font-size:12px;font-weight:600}
+.proc-ai-result{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid var(--nl-line,#e3e8e5);border-radius:8px}
+.proc-ai-result strong{color:var(--nl-ink,#3f5260);font-size:13px}
+.proc-ai-result small{color:var(--nl-muted,#8b979e);font-size:11px}
+.proc-ai-result details{color:var(--nl-muted,#5f6f78);font-size:12px}
+.proc-ai-result summary{cursor:pointer;font-weight:600}
+.proc-ai-result ul{margin:6px 0 0;padding-left:18px;max-height:180px;overflow:auto;line-height:1.6}
