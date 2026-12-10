@@ -28,7 +28,7 @@ import {
   Badge, Button, Empty, Modal, PageHeader, Panel, PreviewNote, Stats, Tabs,
   downloadText, usd, type Screen, type ViewProps,
 } from "./shared";
-import { AwardNotices } from "./bid-emails-ui";
+import { AgreementEmail, AwardNotices } from "./bid-emails-ui";
 import { exhibitADocuments } from "../../lib/project-scopes";
 import { useProjectDocuments } from "../../lib/project-files-client";
 import { OtherExhibits, ContractScopeDraft, AssetLink } from "./contract-files";
@@ -455,6 +455,8 @@ export function AwardView({ projectName, notify, navigate, project }: ViewProps 
             {award && review && <>
               <BallInCourt ball={ballInCourt(award)} side="contractor">
                 {review.status === "with-subcontractor" && sub?.status === "draft" && <Button onClick={previewAsSubcontractor}><Eye size={15}/>See it as {award.snapshot.company.name}</Button>}
+                {pkg && review.status === "with-subcontractor" && sub?.status === "draft" && <AgreementEmail projectId={projectId} projectName={projectName} pkg={pkg} state={procurement} award={award} stage="review" directory={directory} run={runProcurement} notify={notify} by={actor}/>}
+                {pkg && sub?.status === "executed" && <AgreementEmail projectId={projectId} projectName={projectName} pkg={pkg} state={procurement} award={award} stage="executed" directory={directory} run={runProcurement} notify={notify} by={actor}/>}
                 {review.status === "agreed" && sub?.status === "draft" && <><Button onClick={() => { setReopenReason(""); setErrors({}); setReopenOpen(true); }}><Undo2 size={15}/>Reopen</Button><Button variant="primary" onClick={executeNow}><FileCheck2 size={15}/>{docusign.ready ? "Execute with DocuSign" : "Execute subcontract"}</Button></>}
                 {sub?.status === "executed" && <Button variant="primary" onClick={() => downloadText(`${slug(award.snapshot.packageName)}-executed-subcontract.txt`, sub.executedCopy ?? renderDocumentText(sub.content))}><Download size={15}/>Executed copy</Button>}
               </BallInCourt>

@@ -5,8 +5,8 @@
 // replies to each comment and sends it back, until both sides agree. Execute subcontract then puts the final copy in the
 // sub's portal, and Scope review & buyout shows the trade as Awarded.
 //
-// Nothing is emailed: the app has no outgoing mail (only a read-only Gmail connection), so the sub sees each round in their
-// portal and the team is told in Contracts and under the bell. With DocuSign connected, an agreed subcontract can go out for
+// The sub sees each round in their portal and the team is told in Contracts and under the bell; Email them (lib/bid-emails,
+// 11 Dec) tells the sub it's their turn, or that the executed copy is there, sent by Structor or from one's own email. With DocuSign connected, an agreed subcontract can go out for
 // signature there instead, and it is executed when DocuSign completes it (lib/award applyEnvelope).
 //
 // The records are lib/award's: an Award with `review` (AgreementReview), whose `subcontract` is the agreement as last sent.

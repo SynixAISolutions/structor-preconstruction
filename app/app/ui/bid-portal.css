@@ -17,3 +17,7 @@
 @media(max-width:700px){.bid-portal-main{padding:14px 12px 22px}.bid-portal-main h1{font-size:20px}}
 /* The bid's certification declarations (17 Nov), padded like the other panels' bodies. */
 .bid-portal-certs { padding: 0 24px 22px; }
+
+/* What an AI-drafted reply needs a person to check before it's sent (lib/bid-reply-ai). */
+.bid-thread-confirm { padding: 8px 12px; border-radius: 8px; background: var(--nl-caution-surface, #fdf3e6); color: var(--nl-ink, #5a4520); font-size: 12px; line-height: 1.5; }
+.bid-thread-confirm ul { margin: 4px 0 0; padding-left: 18px; }
