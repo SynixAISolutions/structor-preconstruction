@@ -43,7 +43,8 @@ export type ScopeQuantity = {
   unit: string;
   /** Where the number comes from, in words: the takeoff line, or the sheet and what was measured or counted. */
   basis: string;
-  origin: "estimator" | "takeoff" | "ai";
+  /** "model": a finish area from the 3D model (lib/model-takeoff). */
+  origin: "estimator" | "takeoff" | "ai" | "model";
   /** The Quantity takeoffs line (origin "takeoff") or AI finding (origin "ai") it was taken from. */
   ref: string | null;
   /** An estimator has checked it. One from a takeoff line nobody has reviewed, or proposed by AI, starts unchecked and holds publishing. */

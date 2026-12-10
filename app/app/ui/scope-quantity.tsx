@@ -22,7 +22,7 @@ import { Badge, Button, Modal } from "./shared";
 
 type Run = (action: (current: Procurement) => Procurement) => string | null;
 
-const originLabel = (q: ScopeQuantity) => q.origin === "estimator" ? "Entered by an estimator" : q.origin === "takeoff" ? "From Quantity takeoffs" : q.checked ? "Read from the drawings by AI, checked" : "Proposed by AI from the drawings";
+const originLabel = (q: ScopeQuantity) => q.origin === "estimator" ? "Entered by an estimator" : q.origin === "takeoff" ? "From Quantity takeoffs" : q.origin === "model" ? (q.checked ? "From the 3D model, checked" : "From the 3D model") : q.checked ? "Read from the drawings by AI, checked" : "Proposed by AI from the drawings";
 
 /** The quantity beside a line in the list; amber until checked. */
 export function QuantityChip({ quantity }: { quantity: ScopeQuantity }) {

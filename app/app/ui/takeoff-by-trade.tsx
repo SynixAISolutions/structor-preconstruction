@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, type KeyboardEvent } from "react";
-import { Download, Ruler } from "lucide-react";
+import { Boxes, Download, Ruler } from "lucide-react";
 import type { Project } from "../../lib/projects";
 import { setScopeQuantity, setScopeUnitPrice, type Procurement, type ScopeItem } from "../../lib/procurement";
 import { ISSUE_LABEL, priceSuggestions, takeoffByTrade, tradeTakeoff, type PriceSuggestion, type TakeoffLine } from "../../lib/takeoff-by-trade";
@@ -11,6 +11,7 @@ import { downloadText } from "../../lib/format";
 import type { TakeoffRow } from "../../lib/data/preconstruction";
 import { useLocalDraft } from "../../lib/use-local-draft";
 import { FindQuantitiesButton, QuantityChip, QuantityEditor } from "./scope-quantity";
+import { applyModelQuantities, modelQuantities, type ModelArea } from "../../lib/model-takeoff";
 import { tagQuantities } from "../../lib/tag-search";
 import { useTagSearch } from "../../lib/tag-search-client";
 import { TagCountOffers } from "./tag-search";
@@ -64,7 +65,7 @@ export type TakeoffRecords = { procurement: Procurement; runProcurement: (action
  * One trade's detailed takeoff: its own bid-form lines in order, each with its quantity (set here or in Scopes & bid
  * forms) and the contractor's unit price, typed or picked from what's offered.
  */
-export function DetailedTakeoff({ packageId, project, notify, records }: { packageId: string; project: Project; notify: (m: string) => void; records: TakeoffRecords }) {
+export function DetailedTakeoff({ packageId, project, notify, records, modelAreas = [] }: { packageId: string; project: Project; notify: (m: string) => void; records: TakeoffRecords; modelAreas?: readonly ModelArea[] }) {
   const { procurement: state, runProcurement: run, rows } = records;
   const [costs] = useLocalDraft<UnitCostState>(UNIT_COSTS_KEY, EMPTY_UNIT_COSTS);
   // A job never benchmarks itself.
@@ -72,6 +73,13 @@ export function DetailedTakeoff({ packageId, project, notify, records }: { packa
   const takeoff = useMemo(() => tradeTakeoff(state, packageId), [state, packageId]);
   // The lines without a quantity can be read off the drawings (lib/quantity-ai; Danial, 10 Dec).
   const pkg = state.packages.find(p => p.id === packageId);
+  // The finish areas the 3D model measures, for the lines that name their tag (lib/model-takeoff).
+  const fromModel = useMemo(() => modelQuantities(state.scopes.filter(s => s.packageId === packageId && !s.allTrades), modelAreas), [state.scopes, packageId, modelAreas]);
+  function takeModelAreas() {
+    let added = 0;
+    const message = run(current => { const next = applyModelQuantities(current, fromModel, actor); added = next.added; return next.state; });
+    notify(message ?? `${added} quantit${added === 1 ? "y" : "ies"} from the 3D model's finish areas, Not checked: check each against the finish plan.`);
+  }
   // Confirmed door and window counts from Tags on sheets (lib/tag-search), offered to the lines that name them.
   const { rows: tagRows } = useTagSearch();
   const [filter, setFilter] = useState<Filter>("All lines");
@@ -89,7 +97,7 @@ export function DetailedTakeoff({ packageId, project, notify, records }: { packa
       { label: "Takeoff total", value: estimateMoney(takeoff.total), detail: "Priced lines only, for plugs and a rough figure" },
     ]}/>
     <p className="tbt-note">Every line of this trade's bid form, as detailed as its scope. Unit prices stay with your team: bidders see a line's quantity, never its price. When a bidder leaves a line out, Bid leveling plugs it from here. The lines for every trade aren't measured, so they aren't listed.</p>
-    <div className="ui-toolbar tbt-toolbar"><div className="ui-tabs" role="tablist">{FILTERS.map(f => <button key={f} role="tab" aria-selected={f === filter} className={f === filter ? "active" : ""} onClick={() => setFilter(f)}>{f}</button>)}</div><SearchBox value={query} onChange={setQuery} placeholder="Search this trade's lines…"/>{pkg && <FindQuantitiesButton pkg={pkg} state={state} run={run} notify={notify} by={actor}/>}</div>
+    <div className="ui-toolbar tbt-toolbar"><div className="ui-tabs" role="tablist">{FILTERS.map(f => <button key={f} role="tab" aria-selected={f === filter} className={f === filter ? "active" : ""} onClick={() => setFilter(f)}>{f}</button>)}</div><SearchBox value={query} onChange={setQuery} placeholder="Search this trade's lines…"/>{pkg && <FindQuantitiesButton pkg={pkg} state={state} run={run} notify={notify} by={actor}/>}{fromModel.length > 0 && <Button onClick={takeModelAreas}><Boxes size={15}/>Use the model&apos;s areas ({fromModel.length})</Button>}</div>
     <div className="ui-table-wrap"><table className="ui-table tbt-table">
       <thead><tr><th>#</th><th>Scope line</th><th>Quantity</th><th>Unit price</th><th>Extended</th></tr></thead>
       <tbody>{shown.map(line => {
