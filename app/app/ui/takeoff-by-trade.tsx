@@ -10,7 +10,7 @@ import { benchmarks, EMPTY_UNIT_COSTS, UNIT_COSTS_KEY, type UnitCostState } from
 import { downloadText } from "../../lib/format";
 import type { TakeoffRow } from "../../lib/data/preconstruction";
 import { useLocalDraft } from "../../lib/use-local-draft";
-import { QuantityChip, QuantityEditor } from "./scope-quantity";
+import { FindQuantitiesButton, QuantityChip, QuantityEditor } from "./scope-quantity";
 import { tagQuantities } from "../../lib/tag-search";
 import { useTagSearch } from "../../lib/tag-search-client";
 import { TagCountOffers } from "./tag-search";
@@ -70,6 +70,8 @@ export function DetailedTakeoff({ packageId, project, notify, records }: { packa
   // A job never benchmarks itself.
   const list = useMemo(() => benchmarks(costs.entries.filter(e => e.projectId !== project.id)), [costs.entries, project.id]);
   const takeoff = useMemo(() => tradeTakeoff(state, packageId), [state, packageId]);
+  // The lines without a quantity can be read off the drawings (lib/quantity-ai; Danial, 10 Dec).
+  const pkg = state.packages.find(p => p.id === packageId);
   // Confirmed door and window counts from Tags on sheets (lib/tag-search), offered to the lines that name them.
   const { rows: tagRows } = useTagSearch();
   const [filter, setFilter] = useState<Filter>("All lines");
@@ -87,7 +89,7 @@ export function DetailedTakeoff({ packageId, project, notify, records }: { packa
       { label: "Takeoff total", value: estimateMoney(takeoff.total), detail: "Priced lines only, for plugs and a rough figure" },
     ]}/>
     <p className="tbt-note">Every line of this trade's bid form, as detailed as its scope. Unit prices stay with your team: bidders see a line's quantity, never its price. When a bidder leaves a line out, Bid leveling plugs it from here. The lines for every trade aren't measured, so they aren't listed.</p>
-    <div className="ui-toolbar tbt-toolbar"><div className="ui-tabs" role="tablist">{FILTERS.map(f => <button key={f} role="tab" aria-selected={f === filter} className={f === filter ? "active" : ""} onClick={() => setFilter(f)}>{f}</button>)}</div><SearchBox value={query} onChange={setQuery} placeholder="Search this trade's lines…"/></div>
+    <div className="ui-toolbar tbt-toolbar"><div className="ui-tabs" role="tablist">{FILTERS.map(f => <button key={f} role="tab" aria-selected={f === filter} className={f === filter ? "active" : ""} onClick={() => setFilter(f)}>{f}</button>)}</div><SearchBox value={query} onChange={setQuery} placeholder="Search this trade's lines…"/>{pkg && <FindQuantitiesButton pkg={pkg} state={state} run={run} notify={notify} by={actor}/>}</div>
     <div className="ui-table-wrap"><table className="ui-table tbt-table">
       <thead><tr><th>#</th><th>Scope line</th><th>Quantity</th><th>Unit price</th><th>Extended</th></tr></thead>
       <tbody>{shown.map(line => {
