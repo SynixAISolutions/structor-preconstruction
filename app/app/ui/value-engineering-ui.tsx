@@ -25,8 +25,8 @@ import { useSubmissions } from "../../lib/use-submissions";
 import { acceptOwnerVe } from "../../lib/ve-bids";
 import type { Project } from "../../lib/projects";
 import "./value-engineering.css";
+import { CURRENT_USER as actor } from "../../lib/current-user";
 
-const actor = "Marcel Khoury";
 const statusLabels = { idea: "Idea", pricing: "Pricing", priced: "Priced", accepted: "Accepted", rejected: "Rejected" } as const;
 const statusTone = (status: VeIdea["status"]) => status === "accepted" ? "green" : status === "rejected" ? "red" : status === "priced" ? "blue" : "amber";
 const signed = (value: number) => value > 0 ? `+${usd(value)}` : usd(value);

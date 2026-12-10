@@ -111,8 +111,8 @@ import { DrawingReadNotice } from "./drawing-references";
 import { onDrawing } from "../../lib/scope-evidence";
 import { useScopeEvidence } from "../../lib/use-scope-evidence";
 import { offeredScreen } from "../../lib/screens";
+import { CURRENT_USER } from "../../lib/current-user";
 
-const CURRENT_USER = "Marcel Khoury";
 
 type ScopeDraft = Pick<ScopeItem, "title" | "detail" | "source" | "origin"> & { id?: string; packageId: string };
 type OutreachTarget = { packageId: string; bidderId: string };

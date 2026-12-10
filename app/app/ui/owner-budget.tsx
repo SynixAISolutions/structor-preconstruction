@@ -11,8 +11,8 @@ import type { Project } from "../../lib/projects";
 import type { Screen } from "../../lib/screens";
 import { Badge, Button, Empty, Panel, usd } from "./shared";
 import "./owner-budget.css";
+import { CURRENT_USER as actor } from "../../lib/current-user";
 
-const actor = "Marcel Khoury";
 
 /**
  * The owner's budget, read from its file (Marcel, 24 Oct: "the budget upload is optional and the AI extracts from

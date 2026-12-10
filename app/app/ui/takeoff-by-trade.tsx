@@ -17,12 +17,12 @@ import { TagCountOffers } from "./tag-search";
 import { estimateMoney } from "./estimate-format";
 import { Badge, Button, Empty, Modal, SearchBox, Stats } from "./shared";
 import "./takeoff-by-trade.css";
+import { CURRENT_USER as actor } from "../../lib/current-user";
 
 // Takeoff by trade (Marcel's issues log, item 16): every line of the trade's bid form, with its quantity and the
 // contractor's unit price, the extended amount and the trade's total, and his ROM unit-pricing workbook to send to
 // bidders (lib/takeoff-by-trade, lib/takeoff-workbook). The prices stay with the team.
 
-const actor = "Marcel Khoury";
 type Filter = "All lines" | "Need a quantity" | "Need a price";
 const FILTERS: Filter[] = ["All lines", "Need a quantity", "Need a price"];
 

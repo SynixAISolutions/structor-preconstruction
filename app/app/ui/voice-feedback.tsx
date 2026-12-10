@@ -6,6 +6,7 @@ import { MAX_VOICE_BYTES, MAX_VOICE_SECONDS, micSound, transcriptsText, type Fee
 import { screenLabel } from "../../lib/screens";
 import { Button, Modal, Tabs } from "./shared";
 import "./voice-feedback.css";
+import { CURRENT_USER } from "../../lib/current-user";
 
 type Phase = "idle" | "requesting" | "recording" | "review" | "sending" | "sent";
 type Draft = { id: string; blob: Blob; url: string; duration: number; page: FeedbackPage; silent: boolean };
@@ -41,7 +42,7 @@ export function PageVoiceFeedback({ page, notify, onOpenPage }: {
   const [phase, setPhase] = useState<Phase>("idle");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [target, setTarget] = useState(page);
-  const [author, setAuthor] = useState("Marcel Khoury");
+  const [author, setAuthor] = useState(CURRENT_USER);
   const [note, setNote] = useState("");
   const [elapsed, setElapsed] = useState(0);
   const [sound, setSound] = useState<MicSound>("unknown");

@@ -1,4 +1,5 @@
 import { renameForProject } from "../../../../lib/demo-names";
+import { mayChangeWork } from "../../../../lib/request-session";
 import { validId, withOcrPage, type PageText } from "../../../../lib/project-files";
 import { readText, saveText } from "../../../../lib/project-files-store";
 
@@ -18,6 +19,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const refused = await mayChangeWork(request, 'store page text');
+  if (refused) return refused;
   const raw = await request.text();
   if (raw.length > 4_000_000) return json({ error: "Send fewer pages at a time." }, 413);
   let body: { projectId?: unknown; docId?: unknown; chunk?: unknown; pages?: unknown };
@@ -35,6 +38,8 @@ export async function POST(request: Request) {
  * Refused for a page that already has a real text layer.
  */
 export async function PATCH(request: Request) {
+  const refused = await mayChangeWork(request, 'store page text');
+  if (refused) return refused;
   const raw = await request.text();
   if (raw.length > 400_000) return json({ error: "That page's text is too long." }, 413);
   let body: { projectId?: unknown; docId?: unknown; chunk?: unknown; page?: unknown; text?: unknown };

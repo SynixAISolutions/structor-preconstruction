@@ -31,8 +31,8 @@ import { BudgetTrendsView } from "./budget-trends";
 import { BasisOfEstimateView } from "./basis-of-estimate";
 import { estimateStageLabel, type Project } from "../../lib/projects";
 import { Badge, Button, Empty, ExportButton, Modal, PageHeader, Panel, PreviewNote, Source, Stats, Tabs, exportRows, usd, type ViewProps } from "./shared";
+import { CURRENT_USER as actor } from "../../lib/current-user";
 
-const actor = "Marcel Khoury";
 const palette = ["#f47640", "#3e6a81", "#759283", "#c2a276", "#8996b2", "#6f8c72"];
 const allowanceLabels = { review: "Needs review", included: "Included", excluded: "Excluded" } as const;
 const usdPerSquareFoot = (value: number | null) => value === null ? "—" : `${new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(value)}/SF`;

@@ -66,3 +66,6 @@
 }
 @media (prefers-reduced-motion: reduce) { .signin-spin { animation: none; } .signin-submit, .signin-input { transition: none; } }
 @media (prefers-reduced-transparency: reduce) { .signin-card { background: #1c1a17; -webkit-backdrop-filter: none; backdrop-filter: none; } }
+
+/* The email field is optional: empty, the password is the team password (lib/roles). */
+.signin-optional { font-weight: 400; opacity: .7; }

@@ -11,7 +11,9 @@ import type { MemoryCounts } from "./memory-store";
 import type { LeveledLine } from "./word-levels";
 
 /** Who changes the memory, until accounts exist (the name the app shows). */
-export const MEMORY_ACTOR = "Marcel Khoury";
+import { CURRENT_USER as MEMORY_ACTOR } from "./current-user";
+/** Who acts here: the signed-in person (lib/current-user). */
+export { MEMORY_ACTOR };
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, { ...init, cache: "no-store", headers: { "content-type": "application/json", "x-by": MEMORY_ACTOR, ...(init?.headers ?? {}) } });

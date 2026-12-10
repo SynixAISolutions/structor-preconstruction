@@ -13,6 +13,7 @@ import { EstimatorSubmissions } from "./submission-ui";
 import { SourcePdf } from "./source-pdf";
 import { ProposalReader } from "./proposal-reader";
 import "./proposal-review.css";
+import { CURRENT_USER } from "../../lib/current-user";
 
 type Review = ReturnType<typeof useProposals>;
 const lineText = (value: string) => value.split("\n").map(text => text.trim()).filter(Boolean);
@@ -42,7 +43,7 @@ export function ProposalWorkspace({ projectName, notify, navigate, initialPackag
       <Panel title={`${pkg.name} · Proposal readings`}><div className="proposal-reading-list">{readings.map(r => <article key={r.id}><strong>{directory.find(b => b.id === r.bidderId)?.company ?? r.bidderId}</strong><small>{r.document.name} · Bid form v{r.formVersion}</small><Badge tone={r.status === "pending-review" ? "amber" : r.status === "applied" ? "green" : "neutral"}>{r.status === "pending-review" ? "Needs review" : r.status === "applied" ? `Applied · revision ${r.applied?.revisionNumber}` : "Discarded"}</Badge>{r.engine.mode === "sample" && <PreviewNote>Illustrative sample — no proposal was read.</PreviewNote>}<Button onClick={() => setReadingId(r.id)}><FileText size={14}/>{r.status === "pending-review" ? "Review proposal" : "View reviewed proposal"}</Button></article>)}</div>{!readings.length && <Empty title="No proposal readings for this trade" description="Completed proposal readings will appear here for review before submission."/>}</Panel>
       <Panel title="Submitted bid revisions" subtitle="Confirmed proposals appear here immediately."><EstimatorSubmissions packageId={pkg.id} procurement={review.procurement} submissions={review.submissions} directory={directory}/></Panel>
     </> : <Empty title="No bid packages yet" description="Proposal review begins after a trade form is published and a company is invited."/>}
-    {reading && <ProposalReview key={reading.id} reading={reading} review={review} company={directory.find(b => b.id === reading.bidderId)?.company ?? reading.bidderId} by="Marcel Khoury" notify={notify} sourceFile={source?.readingId === reading.id ? source.file : undefined} onClose={() => setReadingId(null)} onLeveling={() => navigate("leveling")}/>}
+    {reading && <ProposalReview key={reading.id} reading={reading} review={review} company={directory.find(b => b.id === reading.bidderId)?.company ?? reading.bidderId} by={CURRENT_USER} notify={notify} sourceFile={source?.readingId === reading.id ? source.file : undefined} onClose={() => setReadingId(null)} onLeveling={() => navigate("leveling")}/>}
   </div>;
 }
 

@@ -33,12 +33,12 @@ import { ModelAssemblyCard } from "./model-assembly-card";
 import { assemblyInspection, disposeInspection, elevationFixtures } from "./model-inspection";
 import { inspectionLayers, type ModelDetails } from "../../lib/model-details";
 import { useModelDetails } from "../../lib/use-model-details";
+import { CURRENT_USER } from "../../lib/current-user";
 
 type ViewOptions = { explode: number; view: ModelView; level: LevelId | ""; voids: boolean; cutaway: boolean; color: boolean; labels: boolean; walls: boolean; ceilings: boolean; finishes: boolean; walkthrough: boolean; selectedIds: string[]; visibleIds: string[]; isolated: string };
 type ViewerHandle = { home: () => void; top: () => void; zoom: (factor: number) => void; focus: () => void; walk: (direction: WalkDirection) => void; hold: (direction: WalkDirection, down: boolean) => void; update: (options: ViewOptions) => void };
 type Filters = { query: string; level: string; division: string; kind: string; review: string };
 
-const CURRENT_USER = "Marcel Khoury";
 const viewCopy: Record<ModelView, { eyebrow: string; description: string; scene: string }> = {
   interior: { eyebrow: "FINISHES, WITH CONTEXT", description: "Inspect rooms, finishes, walls, storefront and doors with quantities and drawing evidence.", scene: "Interior finish and enclosure study" },
   mep: { eyebrow: "SYSTEMS, IN THE SAME SPACE", description: "Review mechanical, plumbing, electrical and fire-protection objects with their assumed routes and properties.", scene: "MEP coordination study" },

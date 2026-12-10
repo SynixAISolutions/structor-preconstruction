@@ -14,8 +14,8 @@ import { screenLabel } from "../../lib/screens";
 import { matchTextura, parseCsv, readTexturaTable, type TexturaMatch, type TexturaMiss } from "../../lib/textura-import";
 import { readDraft, useLocalDraft } from "../../lib/use-local-draft";
 import { Badge, Button, Empty, ExportButton, Modal, PageHeader, Panel, PreviewNote, Stats, exportRows, usd, type ViewProps } from "./shared";
+import { CURRENT_USER as actor } from "../../lib/current-user";
 
-const actor = "Marcel Khoury";
 const money = (value: number | null) => value === null ? "—" : usd(value);
 const status = (e: Exposure) => e.overAggregate ? { tone: "red", label: "Over aggregate limit" } : e.overSingle ? { tone: "red", label: "Over single-project limit" } : e.limit ? { tone: "green", label: "Within limits" } : { tone: "neutral", label: "No limits set" };
 function FieldError({ error }: { error?: string }) { return error ? <small className="cm-form-error">{error}</small> : null; }

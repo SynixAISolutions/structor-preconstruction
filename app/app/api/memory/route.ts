@@ -1,4 +1,5 @@
 import { MemoryRuleError, MEMORY_KINDS, MEMORY_ORIGINS, MEMORY_STATUSES, type MemoryChange, type MemoryInput, type MemoryKind, type MemoryOrigin, type MemoryStatus } from "../../../lib/memory";
+import { mayChangeWork } from "../../../lib/request-session";
 import { memoryStore } from "../../../lib/memory-store";
 
 // The AI memory (lib/memory, lib/memory-store):
@@ -37,6 +38,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const refused = await mayChangeWork(request, 'change the AI memory');
+  if (refused) return refused;
   const store = memoryStore();
   if (!store) return notSetUp();
   let body: { entry?: MemoryInput; learn?: MemoryInput[]; status?: { ids?: unknown; to?: unknown } };
@@ -53,6 +56,8 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
+  const refused = await mayChangeWork(request, 'change the AI memory');
+  if (refused) return refused;
   const store = memoryStore();
   if (!store) return notSetUp();
   let body: { id?: unknown; version?: unknown; change?: MemoryChange };

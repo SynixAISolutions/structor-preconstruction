@@ -1,0 +1,32 @@
+/* People & roles (lib/roles): your account, the team's accounts and the team password. Theme colours throughout. */
+.team-accounts { display: grid; gap: 18px; }
+.team-you { display: grid; gap: 12px; justify-items: start; }
+.team-you p, .team-note { margin: 0; color: var(--nl-muted, #5f6f78); font-size: 13px; line-height: 1.6; max-width: 70ch; }
+.team-you strong { color: var(--nl-ink, #2f4457); }
+.team-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px 12px; align-items: end; width: 100%; }
+.team-form .ui-field { margin: 0; }
+.team-add { margin: 16px 0; padding: 14px; border: 1px solid var(--nl-line, #e3e8ec); border-radius: 12px; }
+.team-add > strong { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; color: var(--nl-ink, #2f4457); font-size: 13px; }
+.team-table td { vertical-align: middle; }
+.team-table td strong { margin-right: 6px; }
+.team-table select { min-height: 32px; border-radius: 8px; border: 1px solid var(--nl-line, #d9dee2); background: transparent; color: inherit; font: inherit; font-size: 12.5px; padding: 0 8px; }
+.team-state { min-height: 28px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--nl-line, #d9dee2); background: transparent; color: inherit; font: inherit; font-size: 12px; cursor: pointer; transition: background-color .15s ease; }
+.team-state.on { color: var(--nl-positive, #2f7d55); }
+.team-state.off { color: var(--nl-muted, #8a97a3); }
+.team-state:hover:not(:disabled) { background: color-mix(in srgb, currentColor 8%, transparent); }
+.team-actions { display: flex; gap: 6px; justify-content: flex-end; align-items: center; }
+.team-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.team-roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin: 0; }
+.team-roles div { padding: 10px 12px; border: 1px solid var(--nl-line, #e3e8ec); border-radius: 10px; }
+.team-roles dt { color: var(--nl-ink, #2f4457); font-size: 13px; font-weight: 600; }
+.team-roles dd { margin: 3px 0 0; color: var(--nl-muted, #6b7880); font-size: 12px; line-height: 1.5; }
+.team-signin { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--nl-line, #e3e8ec); }
+.team-signin > div { flex: 1 1 320px; min-width: 0; }
+.team-signin strong { color: var(--nl-ink, #2f4457); font-size: 13px; }
+.team-signin p { margin: 4px 0 0; color: var(--nl-muted, #6b7880); font-size: 12.5px; line-height: 1.55; }
+.team-password-card { display: grid; gap: 8px; justify-items: start; margin-bottom: 14px; padding: 14px; border-radius: 12px; border: 1px solid var(--nl-line, #e3e8ec); background: var(--nl-positive-surface, #f2f7f5); }
+.team-password-card strong { color: var(--nl-ink, #2f4457); font-size: 13px; }
+.team-password-card span { display: flex; align-items: center; gap: 10px; }
+.team-password-card code { font-size: 16px; letter-spacing: .04em; color: var(--nl-ink, #1d2f3c); }
+.team-password-card small { color: var(--nl-muted, #5f6f78); font-size: 12px; line-height: 1.5; }
+.team-error { margin: 0 0 12px; color: var(--nl-danger, #b84a3a); font-size: 13px; }

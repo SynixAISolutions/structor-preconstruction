@@ -9,6 +9,7 @@
 // in stay theirs. Without a database (no DATABASE_URL), nothing changes: every screen keeps saving in the browser only.
 
 import { useEffect, useSyncExternalStore } from "react";
+import { announceRefusal } from "./current-user";
 import { GLOBAL_DRAFT_KEYS, draftStorageKey } from "./project-scope";
 import { mergeJson, ORG_SCOPE, sameJson } from "./shared-merge";
 import { packDraft, unpackDraft } from "./draft-codec";
@@ -207,6 +208,15 @@ async function send(scope: string, key: string): Promise<void> {
       }
       // Its project was deleted by someone: the draft goes from this browser too, never sent again.
       if (response.status === 410) { forgetProject(scope); setWaiting(scope, key, false); return; }
+      // The signed-in role can't change this (lib/roles): the team's copy comes back over the change, and the screen says why.
+      if (response.status === 403) {
+        const message = (await response.json().catch(() => null))?.error ?? "Your role can't change this.";
+        const theirs = await fetchValue(scope, key);
+        if (theirs) { setVersion(slotId, theirs.version); bases.set(slotId, theirs.value); place.write(theirs.value); }
+        setWaiting(scope, key, false);
+        announceRefusal(message);
+        return;
+      }
       if (response.status !== 409) throw new Error((await response.json().catch(() => null))?.error ?? `The shared copy answered ${response.status}.`);
       // Someone else's save landed first: keep both changes and try again over theirs.
       const theirs = await fetchValue(scope, key);

@@ -48,8 +48,8 @@ import {
 } from "../../lib/subcontract-review";
 import { AgreementLog, AgreementThread, BallInCourt } from "./agreement-review";
 import "./award-ui.css";
+import { CURRENT_USER as actor } from "../../lib/current-user";
 
-const actor = "Marcel Khoury";
 const basisLabels: Record<LevelingBasis, string> = {
   base: "Base bid", provisional: "Provisional leveled total", reviewed: "Reviewed leveled total",
 };

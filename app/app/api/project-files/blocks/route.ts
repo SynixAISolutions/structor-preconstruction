@@ -1,4 +1,5 @@
 import { renameForProject } from "../../../../lib/demo-names";
+import { mayChangeWork } from "../../../../lib/request-session";
 import { validId, type PageText } from "../../../../lib/project-files";
 import { readBlocks, saveBlocks } from "../../../../lib/project-files-store";
 
@@ -19,6 +20,8 @@ export async function GET(request: Request) {
 
 /** Pages laid out in a browser, put into their chunk; a page laid out again replaces its old blocks. */
 export async function POST(request: Request) {
+  const refused = await mayChangeWork(request, "store the sheets' layout");
+  if (refused) return refused;
   const raw = await request.text();
   if (raw.length > 4_000_000) return json({ error: "Send fewer pages at a time." }, 413);
   let body: { projectId?: unknown; docId?: unknown; chunk?: unknown; pages?: unknown };

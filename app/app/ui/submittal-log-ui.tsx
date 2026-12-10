@@ -22,8 +22,8 @@ import type { ViewProps } from "../../lib/screens";
 import { Badge, Button, Empty, ExportButton, Modal, PageHeader, Panel, PreviewNote, SearchBox, Stats, Tabs, exportRows } from "./shared";
 import "./submittal-log-ui.css";
 import "./leveling-home.css";
+import { CURRENT_USER as ACTOR } from "../../lib/current-user";
 
-const ACTOR = "Marcel Khoury";
 const today = () => new Date().toISOString().slice(0, 10);
 const bytes = (value: number) => value < 1024 * 1024 ? `${Math.max(1, Math.ceil(value / 1024))} KB` : `${(value / 1024 / 1024).toFixed(1)} MB`;
 const label = (value: string) => value.replaceAll("-", " ").replace(/\b\w/g, character => character.toUpperCase());

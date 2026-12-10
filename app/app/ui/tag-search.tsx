@@ -9,13 +9,13 @@ import { FAMILY_NAMES, LIKELY, TAG_FAMILIES, VIEW_NAMES, familyTotals, reviewTag
 import { searchTags, showOnDrawings, stopTagSearch, tagSearchKey, useTagSearch, useTagSearchRun } from "../../lib/tag-search-client";
 import { Badge, Button, Empty, Panel, SearchBox, Stats } from "./shared";
 import "./tag-search.css";
+import { CURRENT_USER as actor } from "../../lib/current-user";
 
 // Wall, door and window tags on every sheet (Danial, 27 Nov; lib/tag-search): each code the project's legends and schedules
 // define, the sheets it is printed on and how often, for a person to confirm or reject hit by hit or a sheet at a time. Each
 // sheet opens in Drawing Flip with the code marked. Confirmed door and window counts are offered as quantities in the trade's
 // detailed takeoff (TagCountOffers). Free: the search reads the sheets in this browser, with no AI.
 
-const actor = "Marcel Khoury";
 const kindOf = (r: TagRow) => r.family === "door" ? (r.kind === "mark" ? "Door mark" : "Door type") : r.family === "window" ? "Window type" : "Wall type";
 const level = (c: number) => c >= 0.75 ? { label: "High", tone: "green" } : c >= LIKELY ? { label: "Medium", tone: "amber" } : { label: "Low", tone: "orange" };
 const when = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });

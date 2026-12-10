@@ -1,4 +1,5 @@
 import { renameForProject } from "../../../lib/demo-names";
+import { mayChangeWork } from "../../../lib/request-session";
 import { parseDocument, validId, type StoredDocument, isHash, parseSheetsAndSections, reuseDocument } from "../../../lib/project-files";
 import { readIndex, registerDocument, removeDocument, removeProject, renameDocument, updateDocument, findCopy } from "../../../lib/project-files-store";
 import { sharedStore } from "../../../lib/shared-store";
@@ -17,6 +18,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const refused = await mayChangeWork(request, "change the project's files");
+  if (refused) return refused;
   let body: Record<string, any>;
   try { body = await request.json(); } catch { return json({ error: "The request isn't valid JSON." }, 400); }
   const projectId = body?.projectId;

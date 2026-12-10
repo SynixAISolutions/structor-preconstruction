@@ -16,7 +16,9 @@ import { Button, Empty, SearchBox } from "./shared";
 import { ContentViewer, type ContentLocation } from "./content-viewer";
 import "./project-content.css";
 
-export const CONTENT_ACTOR = "Marcel Khoury";
+import { CURRENT_USER as CONTENT_ACTOR } from "../../lib/current-user";
+/** Who acts here: the signed-in person (lib/current-user). */
+export { CONTENT_ACTOR };
 export type ContentRecord = ContentLink & { status: string };
 export type SaveContent = (ops: ContentOp[]) => Promise<ProjectContent | null>;
 

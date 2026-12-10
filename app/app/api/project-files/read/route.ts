@@ -1,4 +1,5 @@
 import { readPdfPages } from "../../../../lib/pdf-page-text";
+import { mayChangeWork } from "../../../../lib/request-session";
 import { storedRanges } from "../../../../lib/server-pdfjs";
 import { MAX_READ_PAGES, MAX_SOURCE_BYTES, sourcePath, validId, type DocKind } from "../../../../lib/project-files";
 
@@ -13,6 +14,8 @@ const KINDS: DocKind[] = ["drawings", "manual", "other"];
 const whole = (n: unknown, min: number, max: number): n is number => Number.isInteger(n) && (n as number) >= min && (n as number) <= max;
 
 export async function POST(request: Request) {
+  const refused = await mayChangeWork(request, 'upload files');
+  if (refused) return refused;
   const body = await request.json().catch(() => null) as { projectId?: unknown; docId?: unknown; url?: unknown; size?: unknown; kind?: unknown; first?: unknown; last?: unknown } | null;
   const { projectId, docId, url, size, kind, first, last } = body ?? {};
   if (!validId(projectId) || !validId(docId) || typeof url !== "string" || !KINDS.includes(kind as DocKind)) return Response.json({ error: "Name the project, the file and its kind." }, { status: 400 });

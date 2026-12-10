@@ -15,8 +15,8 @@ import { CHECK_STATUS_LABELS, ComplianceRuleError, EMPTY_COMPLIANCE, complianceC
 import { EMPTY_REQUIREMENTS, REQUIREMENTS_KEY, type RequirementsState } from "../../lib/rfp-requirements";
 import type { Project } from "../../lib/projects";
 import "./compliance.css";
+import { CURRENT_USER as ACTOR } from "../../lib/current-user";
 
-const ACTOR = "Marcel Khoury";
 const percentText = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(2)}%`;
 
 const INVITATION_LABELS: Record<string, string> = { invited: "Invited", bidding: "Bidding", declined: "Declined", submitted: "Bid received" };
