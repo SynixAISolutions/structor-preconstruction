@@ -7,6 +7,7 @@
 // lost. Pure: the AI job is "repeated-lines" (lib/ai-jobs-more), the screen app/ui/repeated-lines.
 
 import { ExtractionRuleError, type ReviewRecords } from "./extraction";
+import { generalBasis, generalItems } from "./general-scope";
 import { addRepeat, type ScopeItem } from "./procurement";
 import { addsWords, workConflict } from "./same-work";
 
@@ -77,12 +78,15 @@ export function mergeLines(records: ReviewRecords, keepId: string, ids: string[]
   if (!gone.size) return records;
   const to = (id: string) => gone.has(id) ? keepId : id;
   const unique = (list: string[]) => [...new Set(list.map(to))];
+  // Headings that were current stay current: merging moves a line under its kept line's heading, it doesn't change the work.
+  const before = records.procurement.packages.find(p => p.id === keep.packageId);
+  const current = !!before?.general && before.general.basis === generalBasis(generalItems(records.procurement, keep.packageId));
+  const merged = { ...procurement, scopes: procurement.scopes.filter(s => !gone.has(s.id)) };
   return {
     ...records,
     procurement: {
-      ...procurement,
-      scopes: procurement.scopes.filter(s => !gone.has(s.id)),
-      packages: procurement.packages.map(p => p.general && p.id === keep.packageId ? { ...p, general: { ...p.general, lines: p.general.lines.map(l => ({ ...l, members: unique(l.members) })) } } : p),
+      ...merged,
+      packages: procurement.packages.map(p => p.general && p.id === keep.packageId ? { ...p, general: { ...p.general, lines: p.general.lines.map(l => ({ ...l, members: unique(l.members) })), ...(current ? { basis: generalBasis(generalItems(merged, p.id)) } : {}) } } : p),
     },
     extraction: {
       ...records.extraction,

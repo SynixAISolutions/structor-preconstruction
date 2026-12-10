@@ -3,7 +3,7 @@
 import { useRef, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronRight, Copy, Pencil, Plus, RefreshCw, Sparkles, Trash2, X } from "lucide-react";
 import { Button } from "./shared";
-import { addGeneralLine, editGeneralLine, generalItems, generalStale, removeGeneralLine, uncovered, type GeneralLine } from "../../lib/general-scope";
+import { addGeneralLine, editGeneralLine, generalItems, generalStale, keepGeneral, removeGeneralLine, uncovered, type GeneralLine } from "../../lib/general-scope";
 import { writeGeneralScope } from "../../lib/general-scope-client";
 import type { Procurement, ScopeItem, TradePackage } from "../../lib/procurement";
 import { displayDate } from "../../lib/format";
@@ -122,7 +122,8 @@ export function ScopeHeadings({ projectId, state, pkg, run, by, notify, items, q
         {all.length > 0 && <Button variant={general ? undefined : "primary"} disabled={busy || !!allBusy} onClick={() => void write()}>{general ? <RefreshCw size={14}/> : <Sparkles size={14}/>}{busy ? "Writing…" : general ? "Rewrite headings" : "Group under headings"}</Button>}</span>
     </div>
     {!general && all.length > 0 && <p className="scope-headings-note">Structor AI groups this trade&apos;s lines under a few headings, the way your bid forms read, so subcontractors get general scope language with the detail under it.</p>}
-    {general && (stale || missing.length > 0) && <p className="general-scope-stale" role="status">{missing.length ? `${missing.length} detailed line${missing.length === 1 ? " isn't" : "s aren't"} under a heading${stale ? ": the detailed scope changed since the headings were written" : ""}.` : "The detailed scope changed since the headings were written."} Rewrite the headings to include {missing.length === 1 ? "it" : "them"}.</p>}
+    {general && missing.length > 0 && <p className="general-scope-stale" role="status">{missing.length} detailed line{missing.length === 1 ? " isn't" : "s aren't"} under a heading{stale ? ": the detailed scope changed since the headings were written" : ""}. Rewrite the headings to include {missing.length === 1 ? "it" : "them"}.</p>}
+    {general && stale && !missing.length && <p className="general-scope-stale" role="status">Lines were merged, edited or removed since the headings were written; every line is still under a heading. Rewrite the headings if their wording should change, or <button type="button" className="general-scope-keep" onClick={() => { const message = run(current => keepGeneral(current, pkg.id, by)); notify(typeof message === "string" && message ? message : "Headings kept for the detailed scope as it is now."); }}>keep these headings</button>.</p>}
     {top}
     {groups.length > 0 && <ol className="general-scope-lines scope-heading-list" role="list">{groups.map(g => {
       const expanded = isOpen(g), evidence = g.line ? lineEvidence(g.line.members) : [];

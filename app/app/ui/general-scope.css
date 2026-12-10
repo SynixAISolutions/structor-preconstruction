@@ -3,6 +3,7 @@
 .general-scope-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; color: #6f7f79; font-size: 11px; }
 .general-scope-actions { display: flex; gap: 6px; }
 .general-scope-stale { margin: 0; padding: 8px 10px; border-radius: 7px; background: #fdf3e6; color: #8a5a12; font-size: 11px; }
+.general-scope-keep { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
 .general-scope-lines { display: grid; gap: 6px; margin: 0; padding: 0 0 0 22px; }
 .general-scope-lines > li { padding: 8px 10px; border: 1px solid #e3e8e3; border-radius: 8px; background: #fff; }
 .general-scope-lines > li::marker { color: #7a8881; font-size: 11px; font-weight: 600; }

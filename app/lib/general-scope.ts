@@ -95,6 +95,16 @@ export function applyGeneralScope(state: Procurement, packageId: string, lines: 
 export const generalStale = (state: Procurement, pkg: TradePackage): boolean =>
   !!pkg.general && pkg.general.basis !== generalBasis(generalItems(state, pkg.id));
 
+/**
+ * Keeps a trade's headings as they are for its detailed scope as it is now, without asking the AI (Test 25, 7 Dec: after
+ * repeats were merged every trade said its scope had changed, though every line was still under a heading). Lines no
+ * longer on the bid form leave the headings.
+ */
+export function keepGeneral(state: Procurement, packageId: string, by: string, at = new Date().toISOString()): Procurement {
+  const items = generalItems(state, packageId), here = new Set(items.map(i => i.id));
+  return change(state, packageId, g => ({ ...g, basis: generalBasis(items), at, by: by.trim() || g.by, lines: g.lines.map(l => ({ ...l, members: l.members.filter(m => here.has(m)) })) }));
+}
+
 /** Detailed items no general line covers (added since, or left out by the AI). */
 export const uncovered = (state: Procurement, pkg: TradePackage): ScopeItem[] => {
   const covered = new Set(pkg.general?.lines.flatMap(l => l.members) ?? []);

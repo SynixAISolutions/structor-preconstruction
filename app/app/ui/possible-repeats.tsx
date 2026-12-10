@@ -36,7 +36,7 @@ export function PossibleRepeats({ pkg, items, merge, by, notify }: { pkg: TradeP
   return <details className="possible-repeats" aria-label={`Possible duplicates in ${pkg.name}`}>
     <summary>
       <CopyMinus size={22} aria-hidden="true"/>
-      <span className="possible-repeats-title"><strong>Possible duplicates · {groups.length}</strong><span>Please make sure whether you want to merge or dismiss each one.</span></span>
+      <span className="possible-repeats-title"><strong>Possible duplicates · {groups.length}</strong><span>Merge keeps the line marked Keep and takes the ticked lines off the bid form: their sheets, highlights and wording move onto the kept line. Dismiss leaves every line as it is.</span></span>
       <span className="possible-repeats-toggle"><span className="when-closed">Review</span><span className="when-open">Hide</span><ChevronDown size={18} aria-hidden="true"/></span>
     </summary>
     <div className="possible-repeats-body">

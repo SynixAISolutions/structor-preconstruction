@@ -101,6 +101,18 @@ assert.deepEqual(merged.extraction.drafts.map(d => d.acceptedId), [ids.a, ids.a,
 assert.deepEqual(merged.flip.regions.map(r => r.scopeIds), [[ids.a], [ids.a], [ids.d]], "Their highlights do too, once each");
 assert.deepEqual(merged.procurement.packages[0].general.lines[0].members, [ids.a, ids.d], "The general scope follows");
 assert.equal(records.procurement.scopes.length, 6, "The records given are unchanged");
+// Headings that were current stay current through a merge (Test 25, 7 Dec: every trade said its scope had changed after the
+// repeats were merged); headings already out of date stay out of date. "Keep these headings" clears it without the AI.
+const G = await import("../lib/general-scope.ts");
+const currentProc = { ...proc, packages: [{ ...pkg, general: { ...proc.packages[0].general, basis: G.generalBasis(G.generalItems(proc, pkg.id)) } }] };
+assert.equal(G.generalStale(currentProc, currentProc.packages[0]), false);
+const kept = R.mergeLines({ ...records, procurement: currentProc }, ids.a, [ids.b, ids.c], "Sadie", at).procurement;
+assert.equal(G.generalStale(kept, kept.packages[0]), false, "Merging repeats leaves current headings current");
+assert.equal(G.generalStale(merged.procurement, merged.procurement.packages[0]), true, "Headings out of date before stay so");
+const keptByHand = G.keepGeneral(merged.procurement, pkg.id, "Sadie", at);
+assert.equal(G.generalStale(keptByHand, keptByHand.packages[0]), false, "Keep these headings: current, no AI");
+const removed = { ...currentProc, scopes: currentProc.scopes.filter(s => s.id !== ids.d) };
+assert.deepEqual(G.keepGeneral(removed, pkg.id, "Sadie", at).packages[0].general.lines[0].members, [ids.a, ids.b], "A line no longer on the bid form leaves its heading");
 
 // ── What can't be merged ──
 const touched = P.approveScope(proc, ids.b, "Sadie", at);

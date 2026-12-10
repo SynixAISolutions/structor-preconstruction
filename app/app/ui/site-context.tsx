@@ -62,7 +62,7 @@ export function SiteContext({ project, draft }: { project: Project; draft: SiteL
     finally { setBusy(false); }
   }
 
-  return <Panel title="Site and surroundings" subtitle="The building's real neighbourhood in Google's photorealistic 3D map: drag to orbit, scroll to zoom."><div className="site-body">
+  return <Panel title="Site and surroundings" subtitle="The building's real neighbourhood in Google's photorealistic 3D map: drag to orbit, hold Ctrl (⌘ on a Mac) and scroll to zoom."><div className="site-body">
     <form className="site-form" onSubmit={locate}>
       <label className="site-field"><MapPin size={15}/><span className="mu-sr">Site address</span><input value={address} onChange={e => setAddress(e.target.value)} placeholder="Site street address, e.g. 123 Main St NW, Washington, DC"/></label>
       <Button type="submit" disabled={busy}>{busy ? "Finding…" : "Show site"}</Button>
