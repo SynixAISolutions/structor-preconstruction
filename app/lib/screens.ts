@@ -166,9 +166,10 @@ export const inMenu = (screen: ScreenDef): boolean => !screen.parent;
  * only the pages MCN tests — creating a project (All projects, Project information, Project files), RFP requirements,
  * Scopes & bid forms, Drawing Flip, Structor Check & RFIs, the 3D model studio and the project schedule — and no AI cost or model names
  * (lib/clean-demo). Every other page is off the menu and quick find, and a link to one opens Project information.
- * Turn it off after the test to bring the full site back; the full site as it was is also on branch snapshot/live-2026-12-07.
+ * Turn it off after the test to bring the full site back. Off on branch snapshot/live-2026-12-07, the full-site copy: every
+ * page, with the work held back from the clean site (Danial, 10 Dec: build the held-back features there).
  */
-export const CLEAN_DEMO = true;
+export const CLEAN_DEMO = false;
 // Marcel, 7 Dec: "the schedule option we need ... keep Operations and just schedule": Project schedule is offered too.
 const CLEAN_DEMO_SCREENS: ReadonlySet<Screen> = new Set<Screen>([
   "projects", "features", "information", "documents", "rfp-requirements", "scopes", "drawing-flip", "checks",
