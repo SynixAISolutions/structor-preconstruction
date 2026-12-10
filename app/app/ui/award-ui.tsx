@@ -28,6 +28,7 @@ import {
   Badge, Button, Empty, Modal, PageHeader, Panel, PreviewNote, Stats, Tabs,
   downloadText, usd, type Screen, type ViewProps,
 } from "./shared";
+import { AwardNotices } from "./bid-emails-ui";
 import { exhibitADocuments } from "../../lib/project-scopes";
 import { useProjectDocuments } from "../../lib/project-files-client";
 import { OtherExhibits, ContractScopeDraft, AssetLink } from "./contract-files";
@@ -137,7 +138,7 @@ export function ContractsTabs({ screen, navigate }: { screen: Screen; navigate: 
 const errorText = (errors: AwardErrors | null) => errors ? [...new Set(Object.values(errors).filter(Boolean))].join(" ") || "That isn't allowed right now." : null;
 
 export function AwardView({ projectName, notify, navigate, project }: ViewProps & { project: Project }) {
-  const { projectId, procurement, submissions } = useSubmissions();
+  const { projectId, procurement, runProcurement, submissions } = useSubmissions();
   const { requests: clarifications, loading: clarificationsLoading, error: clarificationsError, reload: reloadClarifications } = useClarifications(projectId);
   const { state: budget } = useBudget();
   const { state, run } = useAward();
@@ -245,7 +246,7 @@ export function AwardView({ projectName, notify, navigate, project }: ViewProps 
     const bestAndFinal = chosen.offer && chosen.offer.amount === amount ? offerOf(chosen.offer) : null;
     const templates = { exhibit: templateFor(company, "exhibit-a", DEFAULT_EXHIBIT_TEMPLATE), subcontract: templateFor(company, "subcontract", DEFAULT_SUBCONTRACT_TEMPLATE) };
     if (perform(current => awardSubcontract(current, context, { invitationId: chosen.invitationId, amount, contractorName, budgetLineId: budgetLineId || null, allowanceIds, bestAndFinal }, actor, undefined, templates),
-      `${pkg.name} awarded to ${chosen.company}. The agreement is in their portal: ball in court – Subcontractor. No email was sent.`, () => setAwardOpen(false))) {
+      `${pkg.name} awarded to ${chosen.company}. The agreement is in their portal: ball in court – Subcontractor. Tell the bidders sends the award notice and the thank-you to the others.`, () => setAwardOpen(false))) {
       setTab("Subcontract agreement"); setRevisionNumber(0);
     }
   }
@@ -406,6 +407,8 @@ export function AwardView({ projectName, notify, navigate, project }: ViewProps 
             <div className="award-summary-value"><small>SUBCONTRACT AMOUNT</small><strong>{usd(award.amount)}</strong><span>{award.bestAndFinal ? "Best and final" : basisLabels[award.basis]}</span></div>
             <Badge tone={stage === "executed" ? "green" : stage === "cancelled" ? "red" : "amber"}>{stage ? stageLabels[stage] : "Awarded"}</Badge>
             {stage !== "executed" && <button className="award-cancel" onClick={() => { setCancelOpen(true); setCancelReason(""); setErrors({}); }}>Cancel award</button>}
+            {/* The award notice and the thank-you to the others (lib/bid-emails), sent or written by a person. */}
+            {pkg && stage !== "cancelled" && <AwardNotices projectId={projectId} projectName={projectName} pkg={pkg} state={procurement} award={award} directory={directory} run={runProcurement} notify={notify} by={actor}/>}
           </section>}
 
           {award && stage && (review
