@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Bell, Check, Mail, Send } from "lucide-react";
 import type { Award } from "../../lib/award";
-import { awardEmail, mailto, regretEmail, reminderEmail, sendable, stillToBid, type BidEmail, type BidEmailFacts } from "../../lib/bid-emails";
+import { agreementEmail, awardEmail, mailto, regretEmail, reminderEmail, sendable, stillToBid, type BidEmail, type BidEmailFacts } from "../../lib/bid-emails";
 import { requestPortalLink } from "../../lib/bid-portal-client";
 import type { Bidder } from "../../lib/data/commercial";
 import { sendBidEmail, useEmailSetup } from "../../lib/email-client";
@@ -21,7 +21,7 @@ type Notify = (message: string) => void;
 type Row = { invitationId: string; bidderId: string; company: string; contact: string; email: string; needsLink: boolean; make: (link: string) => BidEmail };
 type Common = { projectId: string; projectName: string; pkg: TradePackage; directory: Bidder[]; run: Run; notify: Notify; by: string };
 
-const KIND_LABEL: Record<BidEmail["kind"], string> = { invitation: "Invitation", reminder: "Reminder", award: "Award notice", regret: "Not selected" };
+const KIND_LABEL: Record<BidEmail["kind"], string> = { invitation: "Invitation", reminder: "Reminder", award: "Award notice", regret: "Not selected", agreement: "Subcontract" };
 const facts = (c: Common, bidder: Bidder | undefined, bidderId: string): Omit<BidEmailFacts, "link"> => ({
   projectName: c.projectName, trade: c.pkg.name, company: bidder?.company ?? bidderId, contact: bidder?.name ?? "", to: bidder?.email ?? "", from: c.by, due: c.pkg.due,
 });
@@ -111,5 +111,23 @@ export function AwardNotices(props: Common & { state: Procurement; award: Award 
   return <>
     <Button onClick={() => setOpen(true)}><Mail size={15}/>Tell the bidders</Button>
     {open && <EmailWindow title="Tell the bidders" subtitle={`${pkg.name}: the award notice, and a thank-you to the others`} rows={rows} common={props} onClose={() => setOpen(false)}/>}
+  </>;
+}
+
+/**
+ * Email them, on the subcontract (lib/subcontract-review; Marcel's issue 12, each round of the subcontract with the company):
+ * that it is in their court for review, or that the executed copy is in their portal.
+ */
+export function AgreementEmail(props: Common & { state: Procurement; award: Award; stage: "review" | "executed" }) {
+  const [open, setOpen] = useState(false);
+  const { state, pkg, directory, award, stage } = props;
+  const rows = useMemo(() => state.invitations.filter(i => i.id === award.invitationId).map((i): Row => {
+    const bidder = directory.find(b => b.id === i.bidderId), f = facts(props, bidder, i.bidderId);
+    return { invitationId: i.id, bidderId: i.bidderId, company: f.company, contact: f.contact, email: f.to, needsLink: true, make: link => agreementEmail({ ...f, link }, stage) };
+  }), [state, directory, award, stage]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!rows.length) return null;
+  return <>
+    <Button onClick={() => setOpen(true)}><Mail size={15}/>Email them</Button>
+    {open && <EmailWindow title={stage === "review" ? "The subcontract is with them" : "The subcontract is executed"} subtitle={`${pkg.name}: ${rows[0].company}`} rows={rows} common={props} onClose={() => setOpen(false)}/>}
   </>;
 }

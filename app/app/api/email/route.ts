@@ -9,7 +9,7 @@ import { canSave } from "../../../lib/roles";
 //                                             bidding, award and regret notices by whoever may change the awards (lib/roles)
 export const runtime = "nodejs";
 
-const KINDS: readonly BidEmailKind[] = ["invitation", "reminder", "award", "regret"];
+const KINDS: readonly BidEmailKind[] = ["invitation", "reminder", "award", "regret", "agreement"];
 
 export async function GET(request: Request) {
   if (!(await requestSession(request))) return signedOut();
@@ -22,8 +22,8 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null) as { kind?: unknown; to?: unknown; subject?: unknown; text?: unknown } | null;
   const kind = KINDS.find(k => k === body?.kind);
   if (!kind) return refuse("Say which email this is.", 400);
-  const record = kind === "award" || kind === "regret" ? "awards" : "procurement";
-  if (!canSave(session.acting, record)) return refuse(kind === "award" || kind === "regret" ? "Award notices are sent by a project manager or a division leader." : "Your role can't email subcontractors.");
+  const record = kind === "award" || kind === "regret" || kind === "agreement" ? "awards" : "procurement";
+  if (!canSave(session.acting, record)) return refuse(kind === "award" || kind === "regret" || kind === "agreement" ? "Award and subcontract notices are sent by a project manager or a division leader." : "Your role can't email subcontractors.");
   if (!sendable(body?.to)) return refuse("The company has no email address to send to. Add one in the directory.", 400);
   const subject = typeof body?.subject === "string" ? body.subject.replace(/\s+/g, " ").trim() : "";
   const text = typeof body?.text === "string" ? body.text.trim() : "";

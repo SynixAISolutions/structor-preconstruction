@@ -5,7 +5,8 @@
 
 import type { Procurement } from "./procurement";
 
-export type BidEmailKind = "invitation" | "reminder" | "award" | "regret";
+/** "agreement": the subcontract is in the company's court (lib/subcontract-review), or executed. */
+export type BidEmailKind = "invitation" | "reminder" | "award" | "regret" | "agreement";
 export type BidEmail = { kind: BidEmailKind; to: string; subject: string; text: string };
 /** Who and what an email is about. `due`: the trade's bid due date (yyyy-mm-dd), if set. `link`: the company's private bid page. */
 export type BidEmailFacts = { projectName: string; trade: string; company: string; contact: string; to: string; from: string; due?: string; link?: string };
@@ -39,6 +40,18 @@ export function awardEmail(f: BidEmailFacts): BidEmail {
 export function regretEmail(f: BidEmailFacts): BidEmail {
   return { kind: "regret", to: f.to, subject: `${f.trade} bid result, ${f.projectName}`,
     text: `${greeting(f)}\n\nThank you for your bid on ${f.trade} for ${f.projectName} and for the time you put into it. We have awarded this subcontract to another firm. We value your interest and hope to work with ${f.company} on another project.${sign(f)}` };
+}
+
+/**
+ * The subcontract's rounds (lib/subcontract-review, Marcel's issue 12): "review" when it goes to the company (first sent,
+ * or sent back with answers to their comments), "executed" when the final copy is in their portal.
+ */
+export function agreementEmail(f: BidEmailFacts, stage: "review" | "executed"): BidEmail {
+  return stage === "review"
+    ? { kind: "agreement", to: f.to, subject: `Subcontract for your review: ${f.trade}, ${f.projectName}`,
+      text: `${greeting(f)}\n\nThe ${f.trade} subcontract for ${f.projectName} is ready for your review on your bid page. Please read it there, comment on anything you would change, and send it back, or agree to it:\n\n${f.link ?? ""}${sign(f)}` }
+    : { kind: "agreement", to: f.to, subject: `Executed subcontract: ${f.trade}, ${f.projectName}`,
+      text: `${greeting(f)}\n\nThe ${f.trade} subcontract for ${f.projectName} is executed. The final copy is on your bid page:\n\n${f.link ?? ""}${sign(f)}` };
 }
 
 /** A mailto link for the same email, for the estimator's own email program. */

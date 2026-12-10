@@ -29,6 +29,9 @@ const regret = E.regretEmail(facts);
 assert.equal(regret.subject, "Drywall bid result, Whittier ES");
 assert.match(regret.text, /awarded this subcontract to another firm/);
 assert.doesNotMatch(regret.text, /portal\/bid/, "The others get no link");
+assert.equal(E.agreementEmail(facts, "review").subject, "Subcontract for your review: Drywall, Whittier ES");
+assert.match(E.agreementEmail(facts, "review").text, /comment on anything you would change, and send it back, or agree to it:\n\nhttps:/);
+assert.equal(E.agreementEmail(facts, "executed").subject, "Executed subcontract: Drywall, Whittier ES");
 assert.equal(E.mailto(invite), `mailto:dana%40acewalls.example?subject=${encodeURIComponent(invite.subject)}&body=${encodeURIComponent(invite.text)}`);
 assert.deepEqual(E.stillToBid({ invitations: [
   { id: "1", packageId: "dw", status: "invited" }, { id: "2", packageId: "dw", status: "bidding" }, { id: "3", packageId: "dw", status: "submitted" },
@@ -74,6 +77,7 @@ try {
   const viewer = await accountStore().create({ name: "Rawad", email: "rawad@mcn.example", role: "viewer", hash: "x" });
   assert.equal((await post(E.reminderEmail(facts), `account:${estimator.id}`)).status, 200, "An estimator reminds bidders");
   assert.equal((await post(E.awardEmail(facts), `account:${estimator.id}`)).status, 403, "but award notices are a manager's");
+  assert.equal((await post(E.agreementEmail(facts, "review"), `account:${estimator.id}`)).status, 403, "and so are the subcontract's");
   assert.equal((await post(E.invitationEmail(facts), `account:${viewer.id}`)).status, 403, "A viewer sends nothing");
   process.env.DEMO_PASSWORD = "team-password-for-checks";
   assert.equal((await post(E.awardEmail(facts), "team")).status, 200, "The team password sends award notices");

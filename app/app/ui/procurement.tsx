@@ -417,7 +417,8 @@ function BidderInvite({ state, pkgId, directory, sample, project, setDirectory, 
   </Modal>;
 }
 
-function OutreachDialog({ state, target, directory, run, notify, onClose, messages, setMessages }: {
+function OutreachDialog({ state, target, directory, run, notify, onClose, messages, setMessages, projectName }: {
+  projectName: string;
   messages: ReturnType<typeof useBidMessages>[0];
   setMessages: ReturnType<typeof useBidMessages>[1];
   state: Procurement;
@@ -438,7 +439,7 @@ function OutreachDialog({ state, target, directory, run, notify, onClose, messag
     if (runAndNotify(run, current => logOutreach(current, { ...target, kind, text: entry }, CURRENT_USER), notify, "Outreach added to the company log.")) setEntry("");
   }
   return <Modal title={bidder?.company ?? "Bidder outreach"} subtitle={`${pkg?.name ?? "Trade package"} · Calls, notes, and messages`} onClose={onClose} wide>
-    {invitation && <BidThread messages={messages} setMessages={setMessages} procurement={state} invitationId={invitation.id} company={bidder?.company ?? "this company"} by={CURRENT_USER} notify={notify}/>}
+    {invitation && <BidThread messages={messages} setMessages={setMessages} procurement={state} invitationId={invitation.id} company={bidder?.company ?? "this company"} by={CURRENT_USER} projectName={projectName} notify={notify}/>}
     <h3>Your own log</h3>
     <form className="proc-outreach-form" onSubmit={save}><label className="ui-field">Contact type<select value={kind} onChange={event => setKind(event.target.value as OutreachKind)}><option value="call">Call</option><option value="note">Internal note</option><option value="message">Message</option></select></label><label className="ui-field">What happened?<textarea required rows={3} value={entry} onChange={event => setEntry(event.target.value)} placeholder="Record the question, response, or next step."/></label><Button type="submit" variant="primary"><Plus size={14}/>Add to log</Button></form>
     <div className="proc-outreach-log">{history.map(item => <article key={item.id}><span>{item.kind === "call" ? <Phone size={14}/> : item.kind === "message" ? <MessageSquareText size={14}/> : item.kind === "email" ? <Mail size={14}/> : <FileText size={14}/>}</span><div><strong>{item.kind}</strong><p>{item.text}</p><small>{item.by} · {eventTime(item.at)}</small></div></article>)}</div>
@@ -510,6 +511,6 @@ function PackagesWorkspace({ projectName, notify, navigate, onProposals, project
       const invitation = state.invitations.find(item => item.id === linkFor), bidder = directory.find(item => item.id === invitation?.bidderId), pkg = state.packages.find(item => item.id === invitation?.packageId);
       return invitation ? <PortalLinkDialog projectId={projectId} projectName={projectName} invitationId={invitation.id} trade={pkg?.name ?? "this trade"} company={bidder?.company ?? invitation.bidderId} contact={bidder?.name ?? ""} email={bidder?.email ?? ""} due={pkg?.due} by={CURRENT_USER} notify={notify} onSent={subject => run(current => logOutreach(current, { packageId: invitation.packageId, bidderId: invitation.bidderId, kind: "email", text: `Invitation sent: ${subject}` }, CURRENT_USER))} onClose={() => setLinkFor(null)}/> : null;
     })()}
-    {outreach && <OutreachDialog messages={bidMessages} setMessages={setBidMessages} state={state} target={outreach} directory={directory} run={run} notify={notify} onClose={() => setOutreach(null)}/>}
+    {outreach && <OutreachDialog projectName={projectName} messages={bidMessages} setMessages={setBidMessages} state={state} target={outreach} directory={directory} run={run} notify={notify} onClose={() => setOutreach(null)}/>}
   </div>;
 }
