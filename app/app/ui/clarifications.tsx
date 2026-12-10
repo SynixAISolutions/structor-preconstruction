@@ -6,8 +6,8 @@ import { cancelClarificationRequest, clarificationLink, ClarificationConflict, r
 import type { LevelingBidder, LevelingScopeItem } from "../../lib/leveling-import";
 import "./clarifications.css";
 import { LinkedProjectContent } from "./project-content-links";
+import { CURRENT_USER as actor } from "../../lib/current-user";
 
-const actor = "Marcel Khoury";
 const usd = (amount: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(amount);
 const messageOf = (error: unknown) => error instanceof Error ? error.message : "Please try again.";
 export function AnswerText({ line }: { line: ClarificationLine }) {

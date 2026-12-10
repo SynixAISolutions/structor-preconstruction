@@ -8,12 +8,13 @@ import type { useEstimate } from "../../lib/use-estimate";
 import { Badge, Button, Empty, Modal, Panel, type ViewProps } from "./shared";
 import { estimateMoney } from "./estimate-format";
 import "./workflow-features.css";
+import { CURRENT_USER } from "../../lib/current-user";
 
 export function AddScopeToEstimate({ procurement, scope, packageId, notify, navigate }: { procurement: Procurement; scope: ScopeItem; packageId: string } & Pick<ViewProps, "notify" | "navigate">) {
   const [drafts, setDrafts] = useLocalDraft<ScopeEstimateDraft[]>("scope-estimate-drafts", []);
   const added = drafts.some(d => d.scopeId === scope.id && d.packageId === packageId);
   return <><Button disabled={scope.status !== "approved" || added} onClick={() => {
-    try { setDrafts(queueScopeEstimate(drafts, procurement, packageId, scope.id, "Marcel Khoury")); notify("Added to estimate drafts. Enter the quantity, unit and rate in Quantity takeoffs."); }
+    try { setDrafts(queueScopeEstimate(drafts, procurement, packageId, scope.id, CURRENT_USER)); notify("Added to estimate drafts. Enter the quantity, unit and rate in Quantity takeoffs."); }
     catch (cause) { notify(cause instanceof Error ? cause.message : "The draft could not be added."); }
   }}>{added ? "Queued for estimate" : "Add to estimate"}</Button>{added && <Button onClick={() => navigate("takeoffs")}>Open estimate drafts</Button>}{scope.status !== "approved" && <small>Approve the scope before adding it to the estimate.</small>}</>;
 }

@@ -202,6 +202,7 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
     id: "everywhere",
     title: "Across Structor",
     features: [
+      { name: "Accounts and roles", detail: "Each person signs in with their own email and password and acts under their own name. Division leaders manage the team; project managers run the projects; estimators write scopes, take off and level bids but don't award or delete; viewers see everything and change nothing. The server enforces it on every save.", screen: "settings" },
       { name: "Ask Structor", detail: "Ask about the project in plain words from any page, or press Ctrl K to jump to any screen." },
       { name: "Voice notes", detail: "Speak feedback on any page and Structor writes it down, ready to copy." },
       { name: "Heavy work on Structor's servers", detail: "Drawing and reading sheets runs on Structor's servers, so a set of several hundred sheets doesn't slow the estimator's computer." },
@@ -218,7 +219,6 @@ export type RoadmapItem = { name: string; detail: string; stage: RoadmapStage; t
 
 export const ROADMAP: RoadmapItem[] = [
   { stage: "testing", theme: "Accuracy", name: "Reading with tools", detail: "The AI works through the set like an estimator: it lists the sheets and sections, searches, reads what each trade needs and checks every line on its page before finishing. Being measured against the contractor's bid forms before it replaces today's reading." },
-  { stage: "next", theme: "Platform", name: "Accounts and permissions", detail: "A sign-in for each person with roles for project managers, estimators and division leaders, in place of the shared team password." },
   { stage: "next", theme: "Bidding & contracts", name: "Contract rounds to a signed subcontract", detail: "Every round of the subcontract with the subcontractor kept as a version, ending in the DocuSign-executed final." },
   { stage: "next", theme: "Bidding & contracts", name: "Email that sends itself", detail: "Invitations, reminders and award notices emailed by Structor. Today the estimator sends each subcontractor its portal link." },
   { stage: "next", theme: "Drawings & 3D", name: "Revit and IFC models", detail: "The architect's model, exported from Revit as IFC, opened beside the drawings, with its quantities." },

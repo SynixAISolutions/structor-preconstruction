@@ -1,5 +1,7 @@
 import { gunzipSync, gzipSync } from "node:zlib";
 import { MAX_SAVED_BYTES, ORG_SCOPE, sharedStore, validKey, validScope } from "../../../lib/shared-store";
+import { refuse, requestSession, signedOut } from "../../../lib/request-session";
+import { canDeleteProject, canSave, refusal } from "../../../lib/roles";
 
 // Shared saving (lib/shared-store, lib/shared-sync): every screen's saved data, one row per project and draft name.
 //   GET  ?scope=<project>             the scope's rows and versions
@@ -20,6 +22,8 @@ const failed = (error: unknown) => json({ error: `The shared copy couldn't be re
 export async function GET(request: Request) {
   const store = sharedStore();
   if (!store) return notSetUp();
+  // Every signed-in role reads everything (lib/roles); a removed or turned-off person, nothing.
+  if (!(await requestSession(request))) return signedOut();
   const params = new URL(request.url).searchParams;
   const scope = params.get("scope"), key = params.get("key"), every = params.get("every");
   try {
@@ -42,6 +46,9 @@ export async function GET(request: Request) {
 export async function DELETE(request: Request) {
   const store = sharedStore();
   if (!store) return notSetUp();
+  const session = await requestSession(request);
+  if (!session) return signedOut();
+  if (!canDeleteProject(session.acting)) return refuse("A project is deleted by a project manager or a division leader.");
   const scope = new URL(request.url).searchParams.get("scope");
   if (!validScope(scope) || scope === ORG_SCOPE) return json({ error: "Name the project." }, 400);
   try {
@@ -71,7 +78,12 @@ export async function PUT(request: Request) {
   // Only readable JSON is kept: a broken save must not become everyone's copy.
   let incoming: unknown;
   try { incoming = JSON.parse(gunzipSync(body).toString("utf8")); } catch { return json({ error: "The saved draft isn't compressed JSON." }, 400); }
-  const by = (request.headers.get("x-by") ?? "").trim().slice(0, 80);
+  // Each role saves what it may (lib/roles: a viewer nothing, an estimator not the awards or the buyout), under its name.
+  const session = await requestSession(request);
+  if (!session) return signedOut();
+  if (!canSave(session.acting, key)) return refuse(refusal(session.acting, key));
+  if (key === "project" && (incoming as { deleted?: unknown } | null)?.deleted && !canDeleteProject(session.acting)) return refuse("A project is deleted by a project manager or a division leader.");
+  const by = (session.name || request.headers.get("x-by") || "").trim().slice(0, 80);
   try {
     // A deleted project stays deleted (19 Nov: a tab still on the code from before Delete project read the markers,
     // dropped the mark it didn't know, and saved the projects back, so all eight came back for everyone).

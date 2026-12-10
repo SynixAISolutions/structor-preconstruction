@@ -1,4 +1,5 @@
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
+import { mayChangeWork } from "../../../../lib/request-session";
 import { MAX_SOURCE_BYTES, validId } from "../../../../lib/project-files";
 
 // Issues a short-lived token so the browser can send a large PDF straight to the private Blob store
@@ -6,6 +7,8 @@ import { MAX_SOURCE_BYTES, validId } from "../../../../lib/project-files";
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+  const refused = await mayChangeWork(request, 'upload files');
+  if (refused) return refused;
   const body = await request.json() as HandleUploadBody;
   try {
     const result = await handleUpload({

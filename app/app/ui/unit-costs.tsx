@@ -11,8 +11,8 @@ import { useEstimate } from "../../lib/use-estimate";
 import { useLocalDraft } from "../../lib/use-local-draft";
 import { Badge, Button, Empty, ExportButton, Modal, PageHeader, Panel, SearchBox, Stats, Tabs, exportRows, type ViewProps } from "./shared";
 import "./unit-costs.css";
+import { CURRENT_USER as actor } from "../../lib/current-user";
 
-const actor = "Marcel Khoury";
 const TABS = ["Unit costs", "This project", "Cost per SF"];
 const rate = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const percent = (n: number) => `${n > 0 ? "+" : ""}${Math.round(n * 100)}%`;

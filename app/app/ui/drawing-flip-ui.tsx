@@ -73,8 +73,8 @@ import { findItemAreas } from "../../lib/sheet-areas-client";
 import { Badge, Button, Empty, Modal, PageHeader, Panel, PreviewNote, Stats, type ViewProps } from "./shared";
 import "./drawing-flip-ui.css";
 import { StayOnPageNote, useStayOnPage } from "./stay-on-page";
+import { CURRENT_USER } from "../../lib/current-user";
 
-const CURRENT_USER = "Marcel Khoury";
 /** The text mark of a code opened from Tags on sheets: not a trade's, so clicking it filters nothing. */
 const TAG_MARK = "tag-search";
 /**

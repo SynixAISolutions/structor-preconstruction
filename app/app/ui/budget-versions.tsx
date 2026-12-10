@@ -10,6 +10,7 @@ import { noteDraftSaved } from "../../lib/shared-sync";
 import { Badge, Button, Empty, Modal, Panel, Stats, exportRows, type ViewProps } from "./shared";
 import { estimateMoney } from "./estimate-format";
 import "./workflow-features.css";
+import { CURRENT_USER } from "../../lib/current-user";
 
 export function BudgetVersionsView({ budget, project, notify }: { budget: BudgetState; project: Project; notify: ViewProps["notify"] }) {
   const [saved, setSaved] = useLocalDraft<BudgetVersion[]>("budget-versions", []);
@@ -26,7 +27,7 @@ export function BudgetVersionsView({ budget, project, notify }: { budget: Budget
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); const form = new FormData(event.currentTarget);
     try {
-      const next = saveBudgetVersion(saved, budget, { projectId: project.id, name: String(form.get("name")), stage: String(form.get("stage")) as BudgetVersionStage, reason: String(form.get("reason")), by: "Marcel Khoury", at: new Date().toISOString() });
+      const next = saveBudgetVersion(saved, budget, { projectId: project.id, name: String(form.get("name")), stage: String(form.get("stage")) as BudgetVersionStage, reason: String(form.get("reason")), by: CURRENT_USER, at: new Date().toISOString() });
       try { localStorage.setItem(draftStorageKey(project.id, "budget-versions"), JSON.stringify(next)); noteDraftSaved(project.id, "budget-versions"); }
       catch { throw new Error("The version was not saved. Browser storage is unavailable or full; export your current budget before leaving."); }
       setSaved(next); setAfterId(next.at(-1)!.id); setSaving(false); setError(""); notify("Budget version saved. Earlier versions and the current budget keep their values.");

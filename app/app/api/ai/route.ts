@@ -1,4 +1,5 @@
 import { AiJobError, parseProposalJob, parseScopeJob, proposalMessages, scopeMessages, screenProposal, screenScope } from "../../../lib/ai-jobs";
+import { mayChangeWork } from "../../../lib/request-session";
 import { DeepSeekError, textModel } from "../../../lib/deepseek";
 import { parseDrawingJob, drawingMessages, screenDrawing } from "../../../lib/drawing-ai";
 import { contractScopeJob } from "../../../lib/contract-scope-ai";
@@ -37,6 +38,8 @@ export function GET() {
 }
 
 export async function POST(request: Request) {
+  const refused = await mayChangeWork(request, 'run the AI');
+  if (refused) return refused;
   const key = process.env.DEEPSEEK_API_KEY?.trim() ?? "";
   if (!key && !usesClaude()) return json({ error: "Structor's AI isn't set up on this server: add ANTHROPIC_API_KEY (Claude) or DEEPSEEK_API_KEY." }, 503);
   if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY) return json({ error: "Too much text in one request; send fewer pages." }, 413);

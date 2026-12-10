@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { addPackage, editPackage, moveScope, removePackage, STANDARD_TRADES, type Procurement, type TradePackage } from "../../lib/procurement";
 import { Button, Modal } from "./shared";
+import { CURRENT_USER } from "../../lib/current-user";
 
 type Fields = { id: string; name: string; code: string; owner: string; due: string; splitFrom: string };
 const empty: Fields = { id: "", name: "", code: "", owner: "", due: "", splitFrom: "" };
@@ -22,7 +23,7 @@ export function TradePackageControls({ state, run, combine, notify, addOnly = fa
       if (fields.id) return editPackage(current, fields.id, fields);
       let next = addPackage(current, { name: fields.name, code: fields.code, owner: fields.owner, due: fields.due });
       const added = next.packages.at(-1)!;
-      for (const id of selected) next = moveScope(next, id, added.id, "Marcel Khoury");
+      for (const id of selected) next = moveScope(next, id, added.id, CURRENT_USER);
       return next;
     });
     setError(message ?? "");

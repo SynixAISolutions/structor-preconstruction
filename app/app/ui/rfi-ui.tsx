@@ -75,8 +75,8 @@ import {
 } from "./shared";
 import "./rfi-ui.css";
 import { LinkedProjectContent } from "./project-content-links";
+import { CURRENT_USER } from "../../lib/current-user";
 
-const CURRENT_USER = "Marcel Khoury";
 const origins: IssueOrigin[] = ["ai", "team", "subcontractor", "email"];
 const statuses: IssueStatus[] = ["pending-review", "open", "in-rfi", "resolved", "dismissed", "combined"];
 const severities: Severity[] = ["high", "medium", "low"];

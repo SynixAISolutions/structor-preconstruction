@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } 
 import { draftStorageKey, startingDraft, useActiveProject } from "./project-scope";
 import { announceDraftChange, DRAFT_CHANGED, freeStorage, noteDraftSaved } from "./shared-sync";
 import { packDraft, unpackDraft } from "./draft-codec";
+import { CURRENT_ROLE, mayChange } from "./current-user";
+import { canSave, refusal } from "./roles";
 
 /** A project's saved draft as its screen would load it: the saved copy, else its starting value. */
 export function readDraft<T>(projectId: string, key: string, initial: T): T {
@@ -21,6 +23,8 @@ export function readDraft<T>(projectId: string, key: string, initial: T): T {
  * The change then goes to the team's shared copy (lib/shared-sync).
  */
 export function writeDraft<T>(projectId: string, key: string, value: T): void {
+  // The signed-in role saves only what it may (lib/roles): a viewer nothing, an estimator not the awards or the buyout.
+  if (!canSave(CURRENT_ROLE, key)) throw new Error(refusal(CURRENT_ROLE, key));
   // Large drafts are stored packed (lib/draft-codec): a whole project's scope run didn't fit in Chrome.
   const storageKey = draftStorageKey(projectId, key), text = packDraft(JSON.stringify(value));
   try { localStorage.setItem(storageKey, text); }
@@ -63,11 +67,12 @@ export function useLocalDraft<T>(key: string, initial: T) {
     } catch { /* Keep the current session editable when storage is full. */ }
   }, [draft, storageKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const setValue: Dispatch<SetStateAction<T>> = useCallback(next => setDraft(current => ({
+  // A change the signed-in role can't make (lib/roles) isn't made; the screen says why (lib/current-user).
+  const setValue: Dispatch<SetStateAction<T>> = useCallback(next => { if (mayChange(key)) setDraft(current => ({
     storageKey: current.storageKey,
     value: typeof next === "function" ? (next as (previous: T) => T)(current.value) : next,
     edited: true,
-  })), []);
+  })); }, [key]);
 
   const value = draft.storageKey === storageKey ? draft.value : startingDraft(projectId, key, initial);
   return [value, setValue] as const;

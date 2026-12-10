@@ -18,8 +18,8 @@ import { useProcurement } from "../../lib/use-procurement";
 import { ScheduleAiSuggest } from "./schedule-ai";
 import { Badge, Button, Empty, Modal, PageHeader, Panel, PreviewNote, Stats, type ViewProps } from "./shared";
 import "./schedule-ui.css";
+import { CURRENT_USER as ACTOR } from "../../lib/current-user";
 
-const ACTOR = "Marcel Khoury";
 const dateMs = (value: string) => Date.parse(`${value}T00:00:00Z`);
 const currentDay = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const firstError = (errors: ScheduleErrors) => Object.values(errors)[0] ?? "Check this activity.";

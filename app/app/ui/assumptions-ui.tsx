@@ -14,8 +14,8 @@ import { useSubmissions } from "../../lib/use-submissions";
 import { initialBidders, type Bidder } from "../../lib/data/commercial";
 import type { Project } from "../../lib/projects";
 import "./assumptions.css";
+import { CURRENT_USER as ACTOR } from "../../lib/current-user";
 
-const ACTOR = "Marcel Khoury";
 
 /**
  * Assumptions & clarifications (Marcel's features list, item 35): each trade's list, written by its division leader and

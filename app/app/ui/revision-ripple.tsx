@@ -7,6 +7,7 @@ import type { useProcurement } from "../../lib/use-procurement";
 import type { Submission } from "../../lib/submissions";
 import { Badge, Button, Panel, type ViewProps } from "./shared";
 import "./revision-ripple.css";
+import { CURRENT_USER } from "../../lib/current-user";
 
 type ProcurementHook = ReturnType<typeof useProcurement>;
 type Props = {
@@ -24,7 +25,7 @@ export function RevisionRipple({ sheets, procurement, submissions, run, notify, 
   function add(trade: RippleTrade) {
     let added = 0;
     const error = run(state => {
-      const next = applyRipple(state, trade, "Marcel Khoury");
+      const next = applyRipple(state, trade, CURRENT_USER);
       added = next.scopes.length - state.scopes.length;
       return next;
     });
