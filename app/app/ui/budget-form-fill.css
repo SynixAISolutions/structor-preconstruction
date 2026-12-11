@@ -1,0 +1,22 @@
+/* The owner's budget form, filled from the budget (lib/budget-form). Theme colours throughout. */
+.budget-form-pick { position: relative; overflow: hidden; cursor: pointer; }
+.budget-form-pick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.budget-form-empty { display: grid; justify-items: center; gap: 8px; padding: 28px 12px; color: var(--nl-muted, #5f6f78); text-align: center; }
+.budget-form-empty p { max-width: 520px; margin: 0; font-size: 13px; line-height: 1.55; }
+.budget-form-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-bottom: 12px; color: var(--nl-muted, #5f6f78); font-size: 12.5px; }
+.budget-form-controls strong { color: var(--nl-ink, #2f4457); font-size: 13.5px; }
+.budget-form-controls label { display: inline-flex; align-items: center; gap: 6px; }
+.budget-form-controls select, .budget-form-amount { padding: 6px 8px; border: 1px solid var(--nl-line, #d9e0e5); border-radius: 7px; background: var(--nl-surface, #fff); color: var(--nl-ink, #2f4457); font: inherit; font-size: 13px; }
+.budget-form-amount { width: 140px; text-align: right; font-variant-numeric: tabular-nums; }
+.budget-form-table td:first-child { color: var(--nl-muted, #8a97a3); font-variant-numeric: tabular-nums; }
+.budget-form-table td:last-child, .budget-form-table th:last-child { text-align: right; }
+.budget-form-from { display: grid; gap: 2px; color: var(--nl-ink, #2f4457); font-size: 12.5px; }
+.budget-form-from small { color: var(--nl-muted, #8a97a3); font-size: 11px; }
+.budget-form-none { color: var(--nl-muted, #8a97a3); font-size: 12px; font-style: italic; }
+.budget-form-formula td { opacity: .75; }
+.budget-form-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; color: var(--nl-muted, #5f6f78); font-size: 13px; }
+.budget-form-foot strong { color: var(--nl-ink, #2f4457); }
+.budget-form-unplaced { margin-top: 12px; padding: 10px 14px; border-radius: 9px; background: color-mix(in srgb, var(--nl-warning, #c98a1b) 12%, transparent); color: var(--nl-ink, #2f4457); font-size: 12.5px; line-height: 1.55; }
+.budget-form-note, .budget-form-error { margin: 0 0 10px; font-size: 12.5px; }
+.budget-form-note { color: var(--nl-muted, #5f6f78); }
+.budget-form-error { color: var(--nl-danger, #b84a3a); }

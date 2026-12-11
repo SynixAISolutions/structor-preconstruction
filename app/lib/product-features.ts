@@ -171,6 +171,7 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
     features: [
       { name: "Quantity takeoffs", detail: "Each trade's detailed takeoff: every bid-form line with its quantity, unit price and extended total, and the in-house estimate. Exports the takeoff workbook in the contractor's own format.", screen: "takeoffs" },
       { name: "Finish areas into the takeoff", detail: "A line that names a finish tag, such as LVT-1 or ACP-1, takes the 3D model's total area for that tag as its quantity, Not checked, to check against the finish plan.", screen: "takeoffs" },
+      { name: "The owner's budget form, filled in", detail: "Choose the client's own Excel budget form: Structor puts each division, trade and cost of the budget on its line, lists what has no place on it, and gives the form back with its formatting and formulas untouched.", screen: "budget" },
       { name: "Subcontractor ratings", detail: "Rate each subcontractor after a job on your company's own criteria, 1 to 5 with a note; every company gets a weighted scorecard shared by every project, and the directory shows it.", screen: "ratings" },
       { name: "Pay applications", detail: "Each awarded trade keeps its schedule of values and change orders, and each month's AIA G702 and G703 application: work this period, materials stored, retainage and the payment due, certified and downloaded as Excel.", screen: "contracts" },
       { name: "Every awarded job teaches the memory", detail: "Once a subcontract is executed, its approved bid-form lines and the sections they cite go to the AI memory for approval, so the next job starts from what this one settled.", screen: "contracts" },
@@ -231,7 +232,6 @@ export const ROADMAP: RoadmapItem[] = [
   { stage: "next", theme: "Bidding & contracts", name: "Textura connection", detail: "Percent complete pulled from Textura directly, once the contractor's Textura administrator issues access. Today it is imported from Textura's own export." },
   { stage: "planned", theme: "Accuracy", name: "Notes drawn as linework", detail: "Sheets whose notes are drawn as lines rather than text, read by text recognition, so no note is skipped." },
   { stage: "planned", theme: "Drawings & 3D", name: "Devices from ceiling and power plans", detail: "Lights, outlets and devices from the reflected ceiling and power plans placed on the 3D model with their trades." },
-  { stage: "planned", theme: "Estimating", name: "The owner's budget form, filled in", detail: "Structor fills the client's own budget form from the estimate." },
   { stage: "planned", theme: "Estimating", name: "RSMeans cost data", detail: "Published unit costs beside the company's own history." },
   { stage: "planned", theme: "Drawings & 3D", name: "Code checks", detail: "Drawings checked against the requirements of local agencies such as DOB, DOT and DOE." },
   { stage: "planned", theme: "Drawings & 3D", name: "Site logistics animation", detail: "Cranes, laydown areas and deliveries animated on the 3D site." },
