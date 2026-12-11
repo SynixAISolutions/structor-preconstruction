@@ -19,8 +19,11 @@
 import type { Procurement } from "./procurement";
 
 export type Severity = "high" | "medium" | "low";
-/** Who raised the issue: Ask Structor (when asked to), the team, a subcontractor (portal), or an email. */
-export type IssueOrigin = "ai" | "team" | "subcontractor" | "email";
+/**
+ * Who raised the issue: Ask Structor (when asked to), the team, a subcontractor (portal), an email, or Structor's own
+ * scan of the documents (lib/document-check, 11 Dec 2026).
+ */
+export type IssueOrigin = "ai" | "team" | "subcontractor" | "email" | "check";
 /**
  * pending-review (AI and subcontractor issues) → open (reviewed) → in-rfi → resolved.
  * Also: dismissed (not a real issue), or combined into another reviewed issue.
@@ -55,6 +58,8 @@ export type StructorIssue = {
   rfiId: string | null;
   resolution: { note: string; by: string; at: string } | null;
   createdAt: string; updatedAt: string;
+  /** For an issue the document check raised: what it found (lib/document-check Finding.key), so it is never raised twice. */
+  scanKey?: string;
 };
 
 export type DesignTeamContact = { name: string; company: string; email: string };
@@ -135,7 +140,7 @@ function findRfi(state: StructorCheckState, id: string): Rfi {
 const putIssue = (state: StructorCheckState, issue: StructorIssue) => ({ ...state, issues: state.issues.map(i => i.id === issue.id ? issue : i) });
 const putRfi = (state: StructorCheckState, rfi: Rfi) => ({ ...state, rfis: state.rfis.map(r => r.id === rfi.id ? rfi : r) });
 /** AI and subcontractor issues must be reviewed by the contractor before anything else happens to them. */
-const needsReview = (origin: IssueOrigin) => origin === "ai" || origin === "subcontractor";
+const needsReview = (origin: IssueOrigin) => origin === "ai" || origin === "subcontractor" || origin === "check";
 const reviewed = (i: StructorIssue) => !needsReview(i.origin) || !!i.reviewedBy;
 /** The issue a combined issue now lives in (itself when not combined). */
 function currentIssue(state: StructorCheckState, issue: StructorIssue): StructorIssue {
@@ -235,6 +240,27 @@ export function addIssue(state: StructorCheckState, input: IssueInput, by: strin
     rfiId: null, resolution: null, createdAt: at, updatedAt: at,
   };
   return { ...state, lastIssueNumber: n, issues: [...state.issues, issue] };
+}
+
+/** Who the document check's issues are raised by. */
+export const DOCUMENT_CHECK = "Structor's document check";
+
+/**
+ * What the document check found (lib/document-check), as issues awaiting the contractor's review: each finding once,
+ * whatever has happened to it since (answered, dismissed, combined), so a scan can be run again at any time.
+ */
+export function addFindings(state: StructorCheckState, findings: readonly { key: string; title: string; detail: string; category: string; severity: Severity; source: string; trade: string }[], by: string, at = now()): { state: StructorCheckState; added: number } {
+  const seen = new Set(state.issues.map(i => i.scanKey).filter(Boolean));
+  let next = state, added = 0;
+  for (const f of findings) {
+    if (seen.has(f.key)) continue;
+    seen.add(f.key);
+    next = addIssue(next, { title: f.title, detail: f.detail, category: f.category, severity: f.severity, trade: f.trade, source: f.source, origin: "check", raisedBy: DOCUMENT_CHECK }, by, at);
+    const issue = next.issues.at(-1)!;
+    next = { ...next, issues: next.issues.map(i => i.id === issue.id ? { ...i, scanKey: f.key } : i) };
+    added++;
+  }
+  return { state: next, added };
 }
 
 /** Editable while waiting for review or open. Who raised it (origin, raisedBy) never changes. */

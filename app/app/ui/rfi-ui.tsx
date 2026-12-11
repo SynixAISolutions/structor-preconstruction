@@ -76,12 +76,14 @@ import {
 import "./rfi-ui.css";
 import { LinkedProjectContent } from "./project-content-links";
 import { CURRENT_USER } from "../../lib/current-user";
+import { DocumentCheckButton } from "./document-check-ui";
 
-const origins: IssueOrigin[] = ["ai", "team", "subcontractor", "email"];
+const origins: IssueOrigin[] = ["check", "ai", "team", "subcontractor", "email"];
 const statuses: IssueStatus[] = ["pending-review", "open", "in-rfi", "resolved", "dismissed", "combined"];
 const severities: Severity[] = ["high", "medium", "low"];
 
 const originLabel: Record<IssueOrigin, string> = {
+  check: "Document check",
   ai: "Structor AI",
   team: "Project team",
   subcontractor: "Subcontractor",
@@ -285,10 +287,10 @@ export function RfiWorkspace({ projectName, notify }: ViewProps) {
   const rfiIssueNames = useMemo(() => new Map(state.issues.map(issue => [issue.id, `${issue.number} · ${issue.title}`])), [state.issues]);
 
   return <div className="rfi-view">
-    <PageHeader eyebrow={`${projectName} / Quality & coordination`} title="Structor Check & RFIs" description="Review document issues, package approved questions for the architect, and return answers to the affected subcontractors." actions={<><Button onClick={() => setNotificationsOpen(true)}><Bell size={16}/>{unread.length ? `${unread.length} unread` : "Notifications"}</Button><Button variant="primary" onClick={newIssue}><Plus size={16}/>Add issue</Button></>}/>
+    <PageHeader eyebrow={`${projectName} / Quality & coordination`} title="Structor Check & RFIs" description="Review document issues, package approved questions for the architect, and return answers to the affected subcontractors." actions={<><Button onClick={() => setNotificationsOpen(true)}><Bell size={16}/>{unread.length ? `${unread.length} unread` : "Notifications"}</Button><DocumentCheckButton run={run} notify={notify}/><Button variant="primary" onClick={newIssue}><Plus size={16}/>Add issue</Button></>}/>
     <PreviewNote>Sending and sharing are recorded here. No email is sent.</PreviewNote>
     <Stats items={[
-      { label: "Awaiting contractor review", value: summary.pendingReview, detail: "From Ask Structor and subcontractors", tone: summary.pendingReview ? "orange" : "green" },
+      { label: "Awaiting contractor review", value: summary.pendingReview, detail: "From the document check, Ask Structor and subcontractors", tone: summary.pendingReview ? "orange" : "green" },
       { label: "Reviewed open issues", value: summary.open, detail: `${summary.openHigh} high severity` },
       { label: "RFI approval", value: summary.awaitingApproval + summary.readyToSend, detail: `${summary.awaitingApproval} draft · ${summary.readyToSend} ready to send` },
       { label: "Awaiting architect", value: summary.awaitingResponse, detail: `${summary.overdue} overdue` },
@@ -297,7 +299,7 @@ export function RfiWorkspace({ projectName, notify }: ViewProps) {
     <Tabs tabs={["Issue review", "RFI log", "Subcontractor view"]} value={tab} onChange={setTab}/>
 
     {tab === "Issue review" && <div className="rfi-issue-layout">
-      <Panel title="Contractor review queue" subtitle="Issues your team adds, questions subcontractors ask from the portal, and issues Ask Structor raises when you ask it stay here until the contractor decides what happens next." action={<ExportButton onClick={() => exportRows("structor-check-issues.csv", [["Issue", "Title", "Category", "Severity", "Trade", "Origin", "Raised by", "Source", "Cross-reference", "Status", "RFI"], ...state.issues.map(issue => [issue.number, issue.title, issue.category, issue.severity, issue.trade, originLabel[issue.origin], issue.raisedBy, issue.source, issue.crossReference, statusLabel[issue.status], state.rfis.find(rfi => rfi.id === issue.rfiId)?.number ?? ""])])}/> }>
+      <Panel title="Contractor review queue" subtitle="Issues your team adds, questions subcontractors ask from the portal, what the document check finds, and issues Ask Structor raises when you ask it stay here until the contractor decides what happens next." action={<ExportButton onClick={() => exportRows("structor-check-issues.csv", [["Issue", "Title", "Category", "Severity", "Trade", "Origin", "Raised by", "Source", "Cross-reference", "Status", "RFI"], ...state.issues.map(issue => [issue.number, issue.title, issue.category, issue.severity, issue.trade, originLabel[issue.origin], issue.raisedBy, issue.source, issue.crossReference, statusLabel[issue.status], state.rfis.find(rfi => rfi.id === issue.rfiId)?.number ?? ""])])}/> }>
         <div className="rfi-filters"><SearchBox value={query} onChange={setQuery} placeholder="Search issues and references…"/><select aria-label="Filter by trade" value={trade} onChange={event => setTrade(event.target.value)}><option value="">All trades</option>{issueTrades(state).map(item => <option key={item}>{item}</option>)}</select><select aria-label="Filter by severity" value={severity} onChange={event => setSeverity(event.target.value)}><option value="">All severities</option>{severities.map(item => <option value={item} key={item}>{item[0].toUpperCase() + item.slice(1)}</option>)}</select><select aria-label="Filter by status" value={status} onChange={event => setStatus(event.target.value)}><option value="">All statuses</option>{statuses.map(item => <option value={item} key={item}>{statusLabel[item]}</option>)}</select><select aria-label="Filter by origin" value={origin} onChange={event => setOrigin(event.target.value)}><option value="">All origins</option>{origins.map(item => <option value={item} key={item}>{originLabel[item]}</option>)}</select></div>
         {selectedIssueIds.length > 0 && <div className="rfi-selection-bar"><span><CheckCircle2 size={16}/><strong>{selectedIssueIds.length}</strong> open issue{selectedIssueIds.length === 1 ? "" : "s"} reviewed for packaging</span><Button variant="primary" onClick={() => openRfiEditor(selectedIssueIds)}><FileQuestion size={15}/>Package into RFI draft</Button></div>}
         <div className="ui-table-wrap"><table className="ui-table rfi-issue-table"><thead><tr><th><span className="sr-only">Select</span></th><th>Issue</th><th>Severity</th><th>Trade / source</th><th>Origin</th><th>Status</th><th></th></tr></thead><tbody>{visible.map(issue => <tr key={issue.id} className={issue.id === selectedIssue?.id ? "selected" : ""}><td><input type="checkbox" aria-label={`Select ${issue.number} for an RFI`} disabled={issue.status !== "open"} checked={selectedIssueIds.includes(issue.id)} onChange={event => setSelectedIssueIds(ids => event.target.checked ? [...ids, issue.id] : ids.filter(id => id !== issue.id))}/></td><td><button className="rfi-row-title" onClick={() => setSelectedIssueId(issue.id)}><strong>{issue.number} · {issue.title}</strong><small>{issue.category}</small></button></td><td><Badge tone={issue.severity === "high" ? "red" : issue.severity === "medium" ? "orange" : "neutral"}>{issue.severity}</Badge></td><td><span className="rfi-cell-stack"><strong>{issue.trade || "Unassigned"}</strong><small>{issue.source || "No source reference"}</small></span></td><td><span className={`rfi-origin ${issue.origin}`}>{originLabel[issue.origin]}</span></td><td><Badge tone={statusTone(issue.status)}>{statusLabel[issue.status]}</Badge></td><td><button className="ui-icon-btn" aria-label={`Open ${issue.number}`} onClick={() => setSelectedIssueId(issue.id)}><ChevronRight size={16}/></button></td></tr>)}</tbody></table></div>

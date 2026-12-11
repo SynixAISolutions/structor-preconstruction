@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ChevronLeft, ChevronRight, Maximize, ZoomIn, ZoomOut } from "lucide-react";
-import { readPageTextBoxes, renderStoredPage } from "../../lib/project-files-client";
+import { drawnSmall, readPageTextBoxes, renderStoredPage } from "../../lib/project-files-client";
 import { revisionLabel, type StoredDocument } from "../../lib/project-files";
 import { findOnSheet, growToNote, type Box } from "../../lib/text-anchor";
 import { findInSheetImage, type OcrProgress } from "../../lib/sheet-ocr";
@@ -18,8 +18,12 @@ export function StoredPage({ doc, page, size = 2000, alt, onAspect }: { doc: Sto
     renderStoredPage(doc, page, size).then(result => { if (live) { setState({ key, page: at, image: result.image }); onAspect?.(result.aspect); } }, error => { if (live) setState({ key, page: at, error: error instanceof Error ? error.message : "The page could not be rendered." }); });
     return () => { live = false; };
   }, [key]);
-  // While a sharper render of the same page comes (zooming in), the one on screen stays.
+  // While a sharper render of the same page comes (zooming in), the one on screen stays; opening a page whose thumbnail
+  // was drawn shows that at once, scaled up, until the sharp one is ready.
   const stale = state.key !== key;
+  const small = stale && !(state.page === at && state.image) ? drawnSmall(doc.id, page) : null;
+  useEffect(() => { if (small) onAspect?.(small.aspect); }, [small?.image]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (small) return <img className="stored-page-image is-preview" src={small.image} alt={alt ?? `${doc.name}, page ${page}`} draggable={false} aria-busy="true"/>;
   if (stale && !(state.page === at && state.image)) return <p className="stored-page-status" role="status">Loading {doc.kind === "drawings" ? sheetLabel(doc, page) : `page ${page}`} from {doc.name}…</p>;
   if (!stale && state.error) return <p className="stored-page-status" role="alert">{state.error}</p>;
   return <img className="stored-page-image" src={state.image} alt={alt ?? `${doc.name}, page ${page}`} draggable={false}/>;
