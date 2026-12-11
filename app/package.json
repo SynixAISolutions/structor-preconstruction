@@ -136,6 +136,7 @@
     "node --experimental-strip-types --no-warnings scripts/check-model-takeoff.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-pay-apps.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-ratings.mjs",
+    "node --experimental-strip-types --no-warnings scripts/check-budget-form.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-spec-paragraphs.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-scope-agent.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-possible-repeats.mjs",

@@ -26,6 +26,7 @@ import { EstimateBasisLabel } from "./estimate-budget-choice";
 import { TradeVarianceReport } from "./trade-variance";
 import { ConceptBudgetView } from "./concept-budget";
 import { OwnerBudgetView } from "./owner-budget";
+import { BudgetFormFill } from "./budget-form-fill";
 import { BudgetVersionsView } from "./budget-versions";
 import { BudgetTrendsView } from "./budget-trends";
 import { BasisOfEstimateView } from "./basis-of-estimate";
@@ -194,8 +195,8 @@ export function BudgetView({ notify, navigate, project }: ViewProps & { project:
         <Button onClick={() => navigate("takeoffs")}>Open trade estimates</Button>
       </div>
     </Panel>
-    <Tabs tabs={["Budget lines", "Trade variance", "Owner's budget", "Budget versions", "Budget trends", "Historical concept budget"]} value={view} onChange={setView}/>
-    {view === "Owner's budget" ? <OwnerBudgetView key={project.id} project={project} budget={{ state, run }} notify={notify} navigate={navigate}/> : view === "Budget versions" ? <BudgetVersionsView key={project.id} budget={costPlan} project={project} notify={notify}/> : view === "Budget trends" ? <BudgetTrendsView key={project.id} budget={costPlan} project={project} onOpenVersions={() => setView("Budget versions")}/> : view === "Historical concept budget" ? <ConceptBudgetView key={project.id} project={project} budget={{ state, run }} notify={notify} navigate={navigate}/> : view === "Trade variance" ? <TradeVarianceReport estimate={estimate} budget={costPlan} candidates={candidates} loading={levelingLoading} message={levelingMessage} onRefresh={comparison.refresh}/> : <>
+    <Tabs tabs={["Budget lines", "Trade variance", "Owner's budget", "Owner's budget form", "Budget versions", "Budget trends", "Historical concept budget"]} value={view} onChange={setView}/>
+    {view === "Owner's budget" ? <OwnerBudgetView key={project.id} project={project} budget={{ state, run }} notify={notify} navigate={navigate}/> : view === "Owner's budget form" ? <BudgetFormFill key={project.id} budget={costPlan} notify={notify}/> : view === "Budget versions" ? <BudgetVersionsView key={project.id} budget={costPlan} project={project} notify={notify}/> : view === "Budget trends" ? <BudgetTrendsView key={project.id} budget={costPlan} project={project} onOpenVersions={() => setView("Budget versions")}/> : view === "Historical concept budget" ? <ConceptBudgetView key={project.id} project={project} budget={{ state, run }} notify={notify} navigate={navigate}/> : view === "Trade variance" ? <TradeVarianceReport estimate={estimate} budget={costPlan} candidates={candidates} loading={levelingLoading} message={levelingMessage} onRefresh={comparison.refresh}/> : <>
     {!state.lines.length && !state.allowances.length ? <Panel><Empty title="This project has no budget yet" description="Add the first direct or indirect cost line to start the cost plan." action={<Button variant="primary" onClick={() => setEdit("new")}><Plus size={16}/>Add budget line</Button>}/></Panel> : <>
       <Stats items={[
         { label: "Total cost", value: usd(totals.totalBudget), detail: `${usd(totals.direct)} trades · ${usd(totals.indirect)} indirect${totals.allowancesAdded ? ` · ${usd(totals.allowancesAdded)} allowances` : ""}` },
