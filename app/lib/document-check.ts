@@ -50,7 +50,8 @@ export function citedSheets(text: string, prefixes: string[]): string[] {
 export function citedSections(text: string): string[] {
   const out: string[] = [];
   const re = /\b(?:spec(?:ification)?s?\.?|sections?)\s*(?:no\.?\s*)?(\d{2})[\s-]?(\d{2})[\s-]?(\d{2})(?:\.\d{2})?\b/gi;
-  for (const m of text.matchAll(re)) if (Number(m[1]) <= 49) out.push(`${m[1]} ${m[2]} ${m[3]}`);
+  // "00 00 00" is a template's placeholder, not a section.
+  for (const m of text.matchAll(re)) if (Number(m[1]) <= 49 && `${m[1]}${m[2]}${m[3]}` !== "000000") out.push(`${m[1]} ${m[2]} ${m[3]}`);
   return out;
 }
 const sectionKey = (section: string) => section.replace(/\D/g, "").slice(0, 6);
@@ -94,13 +95,29 @@ export function findDocumentIssues(docs: readonly CheckDoc[], pages: readonly Ch
       cites.set(key, entry);
     }
   }
-  for (const [key, { sheet, at }] of cites) {
-    const fromIndex = index && index.keys.has(key) && at.includes(where(index.doc, index.page));
-    findings.push({ key: `missing-sheet:${key}`, category: "Missing sheet", severity: at.length > 1 || fromIndex ? "medium" : "low", trade: disciplineOf(sheet),
-      title: `Sheet ${sheet} is cited but isn't in the drawings`, source: `Cited on ${places(at)}`,
-      detail: `${fromIndex ? `The drawing index lists ${sheet}` : `${sheet} is referred to`}${at.length > 1 ? ` on ${at.length} sheets` : ""}, but no uploaded drawing set has it. It may be a sheet still to be issued, a misprint in a callout, or a set not uploaded yet; ask the architect if it isn't clear.` });
+  // Pages without a number could be any of the cited sheets: until (nearly) every page is named, say so instead.
+  const unnamed = drawings.map(d => ({ d, pages: d.sheets.filter(s => !sheetKey(s.sheet)).map(s => s.page) })).filter(u => u.pages.length);
+  const unnamedCount = unnamed.reduce((n, u) => n + u.pages.length, 0), total = drawings.reduce((n, d) => n + d.sheets.length, 0);
+  const judged = unnamedCount <= Math.max(3, total * 0.02);
+  if (!judged) for (const u of unnamed) findings.push({ key: `unnamed:${u.d.id}:${u.pages.length}`, category: "Sheet numbering", severity: "low", trade: "",
+    title: `${u.pages.length} pages of ${u.d.name} have no sheet number`, source: `${u.d.name}, pages ${places(u.pages.map(String))}`,
+    detail: `Structor couldn't read a sheet number on ${u.pages.length} pages of ${u.d.name}. Name them in Upload check (Project files), then check the documents again: until they are named, sheets cited on the drawings can't be told missing.` });
+  // Missing sheets, one issue per discipline, listing each with where it is cited.
+  const missingByDiscipline = new Map<string, { sheet: string; at: string[]; fromIndex: boolean }[]>();
+  if (judged) for (const [key, { sheet, at }] of cites) {
+    const fromIndex = Boolean(index && index.keys.has(key) && at.includes(where(index.doc, index.page)));
+    const discipline = disciplineOf(sheet);
+    missingByDiscipline.set(discipline, [...(missingByDiscipline.get(discipline) ?? []), { sheet, at, fromIndex }]);
   }
-  if (index) {
+  for (const [discipline, list] of missingByDiscipline) {
+    const sheets = list.map(m => m.sheet), one = list.length === 1;
+    findings.push({ key: `missing-sheets:${discipline}:${list.map(m => sheetKey(m.sheet)).sort().join(",")}`, category: "Missing sheet", trade: discipline,
+      severity: list.some(m => m.at.length > 1 || m.fromIndex) ? "medium" : "low",
+      title: one ? `Sheet ${sheets[0]} is cited but isn't in the drawings` : `${list.length} ${discipline.toLowerCase()} sheets are cited but aren't in the drawings`,
+      source: one ? `Cited on ${places(list[0].at)}` : `${places(sheets)}`,
+      detail: `${list.map(m => `${m.sheet}: ${m.fromIndex ? "listed in the drawing index" : "referred to"}${m.at.length ? ` on ${places(m.at)}` : ""}`).join("; ")}. No uploaded drawing set has ${one ? "it" : "them"}: ${one ? "it" : "each"} may be a sheet still to be issued, a misprint in a callout, or a set not uploaded yet. Ask the architect if it isn't clear.` });
+  }
+  if (index && judged) {
     const notListed = [...inSet].filter(([k]) => !index!.keys.has(k)).map(([, sheet]) => sheet);
     if (notListed.length) findings.push({ key: `not-in-index:${index.doc.id}:${notListed.map(sheetKey).sort().join(",")}`, category: "Sheet index", severity: "low", trade: "",
       title: `${notListed.length} sheet${notListed.length === 1 ? " isn't" : "s aren't"} in the drawing index`, source: `Index on ${where(index.doc, index.page)}`,
@@ -121,11 +138,17 @@ export function findDocumentIssues(docs: readonly CheckDoc[], pages: readonly Ch
         missing.set(key, entry);
       }
     }
-    for (const [key, { section, at }] of missing) {
-      const division = key.slice(0, 2);
-      findings.push({ key: `missing-section:${key}`, category: "Missing section", severity: at.length > 1 ? "medium" : "low", trade: CSI_DIVISIONS[division] ? `${division} · ${CSI_DIVISIONS[division]}` : "",
-        title: `Section ${section} is cited but isn't in the project manual`, source: `Cited in ${places(at)}`,
-        detail: `${at.length > 1 ? `${at.length} places refer` : "A note refers"} to specification section ${section}, but the project manual has no such section. The work it covers may have no specification: ask the architect for it, or which section governs instead.` });
+    // One issue per division, listing each section with where it is cited.
+    const byDivision = new Map<string, { section: string; at: string[] }[]>();
+    for (const [key, entry] of missing) byDivision.set(key.slice(0, 2), [...(byDivision.get(key.slice(0, 2)) ?? []), entry]);
+    for (const [division, list] of [...byDivision].sort(([a], [b]) => a.localeCompare(b))) {
+      const name = CSI_DIVISIONS[division], one = list.length === 1;
+      const fromDrawings = list.some(m => m.at.some(a => !/^Section |p\. \d/.test(a)));
+      findings.push({ key: `missing-sections:${division}:${list.map(m => sectionKey(m.section)).sort().join(",")}`, category: "Missing section",
+        severity: fromDrawings || list.some(m => m.at.length > 1) ? "medium" : "low", trade: name ? `${division} · ${name}` : "",
+        title: one ? `Section ${list[0].section} is cited but isn't in the project manual` : `${list.length} sections of Division ${division} are cited but aren't in the project manual`,
+        source: one ? `Cited in ${places(list[0].at)}` : places(list.map(m => m.section)),
+        detail: `${list.map(m => `${m.section}: cited in ${places(m.at.slice(0, 3))}`).join("; ")}. The project manual has no such section${one ? "" : "s"}: the work ${one ? "it covers" : "they cover"} may have no specification, or ${one ? "it is" : "they are"} on pages printed as images that haven't been read yet. Ask the architect, or which section governs instead.` });
     }
   }
   return findings;
