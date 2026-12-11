@@ -30,6 +30,7 @@ import {
 } from "./shared";
 import { AgreementEmail, AwardNotices } from "./bid-emails-ui";
 import { TeachMemory } from "./teach-memory";
+import { PayApplications } from "./pay-apps-ui";
 import { exhibitADocuments } from "../../lib/project-scopes";
 import { useProjectDocuments } from "../../lib/project-files-client";
 import { OtherExhibits, ContractScopeDraft, AssetLink } from "./contract-files";
@@ -65,7 +66,7 @@ const stageLabels: Record<AwardStage, string> = {
 const flow = ["Awarded", "Exhibit A", "Agreed", "Signatures", "Executed"];
 // Marcel, 4 Dec (item 2): an award made with Award subcontract goes back and forth until both sides agree, then is executed.
 const reviewFlow = ["Awarded", "Subcontractor review", "Both agree", "Executed"];
-const TABS = ["Exhibit A", "All other exhibits", "Subcontract agreement"];
+const TABS = ["Exhibit A", "All other exhibits", "Subcontract agreement", "Pay applications"];
 /** The tab another page asked for; the old Subcontract, Comments and Activity tabs are all under Subcontract agreement now. */
 const tabFor = (asked: string | null) => asked && TABS.includes(asked) ? asked : asked ? "Subcontract agreement" : "Exhibit A";
 
@@ -444,6 +445,8 @@ export function AwardView({ projectName, notify, navigate, project }: ViewProps 
             </Panel>}
           </div>)}
 
+          {tab === "Pay applications" && (award && stage !== "cancelled" ? <PayApplications key={award.id} award={award} projectName={projectName} executed={stage === "executed"} notify={notify}/>
+            : <Panel><Empty title={`${pkg.name} isn't awarded yet`} description="Pay applications start from the awarded subcontract: its schedule of values, then each month's G702 and G703."/></Panel>)}
           {tab === "All other exhibits" && (award ? <OtherExhibits key={award.id} award={award} locked={review?.status === "agreed" ? `${award.snapshot.company.name} agreed to this package. Reopen the agreement to change it.` : undefined} save={files => perform(current => setContractFiles(current, award.id, files), review ? "Contract package saved. It goes to the subcontractor with the next round." : "Contract package saved. Regenerate an existing draft to include the latest files.")}/>
             : <Panel><Empty title={`${pkg.name} isn't awarded yet`} description="Exhibit B (the list of documents) and Exhibits C to G are prepared on the trade's award, and go to the subcontractor with the agreement." action={<Button variant="primary" onClick={() => setTab("Subcontract agreement")}>Open Subcontract agreement<ArrowRight size={15}/></Button>}/></Panel>)}
 
