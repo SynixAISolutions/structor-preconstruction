@@ -13,7 +13,7 @@ export type Screen =
   | "packages" | "bidders" | "portal" | "leveling" | "budget" | "allowances" | "unit-costs"
   | "contracts" | "contract-compare" | "schedule" | "drawings" | "revisions" | "checks" | "specs"
   | "turnover" | "settings" | "model" | "specifications" | "value-engineering"
-  | "architect" | "ratings" | "prequalification" | "drawing-flip" | "buyout" | "model-mep" | "model-structural" | "model-exterior" | "model-site"
+  | "architect" | "ratings" | "prequalification" | "drawing-flip" | "buyout" | "model-mep" | "model-structural" | "model-exterior" | "model-site" | "ifc-model"
   | "rfp-requirements" | "compliance" | "assumptions" | "workload" | "exhibits" | "memory" | "features";
 
 export type ViewProps = { navigate: (screen: Screen) => void; notify: (message: string) => void; projectName: string };
@@ -97,6 +97,8 @@ export const SCREEN_GROUPS: ScreenGroup[] = [
     // and Site render places that building on the map.
     { id: "model-exterior", label: "Exterior model", icon: "Box", section: MODEL, keywords: ["3d exterior", "facade", "envelope", "elevations", "cladding", "precast", "brick", "storefront"] },
     { id: "model-site", label: "Site render", icon: "Box", section: MODEL, keywords: ["google maps", "3d map", "site", "surroundings", "place the building", "location"] },
+    // Marcel, 4 Dec 2026: the Revit model comes as an IFC export; its elements are a model takeoff (lib/ifc), 11 Dec.
+    { id: "ifc-model", label: "Revit model (IFC)", icon: "Box", section: MODEL, keywords: ["revit", "ifc", "bim", "model takeoff", "model quantities", "rvt", "export base quantities"] },
   ]},
   // Marcel's issues log, item 18 (18 Nov): "Create a main header titled contracts and procurement, let scope review and buy
   // out be under there, contracts & exhibits be titled contracts, and have one for exhibits, and have list of drawings and

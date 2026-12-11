@@ -14,6 +14,7 @@ import { AssumptionsView } from "./ui/assumptions-ui";
 import { WorkloadView } from "./ui/workload-ui";
 import { MemoryView } from "./ui/memory-ui";
 import { RatingsView } from "./ui/ratings-ui";
+import { IfcModelView } from "./ui/ifc-model";
 import { UnitCostsView } from "./ui/unit-costs";
 import { ContractCompareView } from "./ui/contract-compare";
 import { ContractsTabs } from "./ui/award-ui";
@@ -139,6 +140,7 @@ export default function StructorApp(){
       {['documents','scopes','drawing-flip','takeoffs','specs','checks','drawings','specifications','revisions'].includes(screen)&&<IntelligenceView key={project.id} {...props} project={project} screen={screen} quantityFilters={quantityFilters} onQuantityFilters={setQuantityFilters} onInspectModel={inspectModel}/>}
      {['packages','bidders','prequalification','portal','budget','allowances','value-engineering','contracts','exhibits','schedule'].includes(screen)&&<CommercialView {...props} screen={screen} project={project}/>}
      {screen==="ratings"&&<RatingsView {...props} projects={projects}/>}
+     {screen==="ifc-model"&&<IfcModelView key={project.id} {...props} project={project}/>}
      {screen==="buyout"&&<BuyoutView key={project.id} {...props}/>}
      {screen==="compliance"&&<ComplianceView key={project.id} {...props} project={project}/>}
      {screen==="assumptions"&&<AssumptionsView key={project.id} {...props} project={project}/>}

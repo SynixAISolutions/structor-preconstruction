@@ -145,6 +145,7 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
       { name: "Interior finishes", detail: "Rooms, walls, doors, levels and their printed heights, built from the floor plans. Click a wall to open it into its layers from the partition types sheet, and see symbols from the sheet legends in place.", screen: "model" },
       { name: "Exterior model", detail: "The facade read from the exterior elevations and their legends: each material placed on the building with its area in square feet.", screen: "model-exterior" },
       { name: "Site render", detail: "The building placed on Google's photorealistic 3D map at its address, with its real surroundings.", screen: "model-site" },
+      { name: "Revit model takeoff", detail: "The architect's Revit model, exported as IFC, read into a takeoff: every element counted and measured by type and level, in feet, and priced in a trade's estimate.", screen: "ifc-model" },
       { name: "MEP and structural models", detail: "MEP coordination and the structural model, traced for the sample project in the same studio.", screen: "model-mep", also: ["model-structural"] },
     ],
   },
@@ -226,7 +227,7 @@ export type RoadmapItem = { name: string; detail: string; stage: RoadmapStage; t
 
 export const ROADMAP: RoadmapItem[] = [
   { stage: "testing", theme: "Accuracy", name: "Reading with tools", detail: "The AI works through the set like an estimator: it lists the sheets and sections, searches, reads what each trade needs and checks every line on its page before finishing. Being measured against the contractor's bid forms before it replaces today's reading." },
-  { stage: "next", theme: "Drawings & 3D", name: "Revit and IFC models", detail: "The architect's model, exported from Revit as IFC, opened beside the drawings, with its quantities." },
+  { stage: "next", theme: "Drawings & 3D", name: "Revit and IFC models in 3D", detail: "The architect's IFC model shown in 3D beside the drawings; its takeoff is read already." },
   { stage: "next", theme: "Drawings & 3D", name: "Exterior model, stage 2", detail: "Windows by type with their sizes, railings and screens as pieces, the facade on the Site render, and wall-section layers." },
   { stage: "next", theme: "Estimating", name: "An AI-built budget", detail: "A first budget from the documents and the company's own unit cost history, shaped in a working session with the estimating team." },
   { stage: "next", theme: "Bidding & contracts", name: "Textura connection", detail: "Percent complete pulled from Textura directly, once the contractor's Textura administrator issues access. Today it is imported from Textura's own export." },

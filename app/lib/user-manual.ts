@@ -182,6 +182,24 @@ const workspaceGuides: ManualGuide[] = [
     related: ["model-exterior", "model"],
   },
   {
+    id: "ifc-model", group: "Preconstruction", title: "Revit model (IFC)",
+    purpose: "Read the architect's Revit model, exported as IFC, into a model takeoff: every wall, floor, door, window and fixture counted and measured by type and level, to check against the drawings and price by trade.",
+    steps: [
+      "In Revit, choose File > Export > IFC, IFC 2x3 Coordination View 2.0 (or IFC4 Reference View), Modify setup, and on the Property Sets tab tick Export base quantities. Export the .ifc file.",
+      "Choose the IFC file. It is read in your browser as it loads, so a large model never has to fit in memory whole, and it isn't uploaded. The takeoff is saved with the project, so the team sees it.",
+      "The model takeoff lists each type on each level: how many, and the length (LF), area (SF) and volume (CY) the model measures. Filter by element and level, or find a type or tag (door marks, wall tags).",
+      "Price it adds a line to a trade's estimate in Quantity takeoffs: walls, floors, roofs and finishes by area, railings, beams, ducts and pipes by length, footings, piles and columns by volume, and the rest by count. The line is Not checked, and keeps the model's quantity so a newer model shows the change.",
+      "Download Excel gives the whole takeoff. Read a newer IFC replaces it.",
+    ],
+    terms: [
+      { name: "IFC", meaning: "The open file format Revit and other design tools export models in, so other software can read the elements and their quantities." },
+      { name: "Base quantities", meaning: "The lengths, areas and volumes Revit writes with each element when Export base quantities is ticked. Without them Structor uses the dimensions Revit lists, and some elements have only a count." },
+    ],
+    example: "When Marcel's Jelleff IFC arrives, choose it here: the interior partition types come out with their square feet per level, ready to price in Drywall.",
+    reality: "The takeoff is the model as the architect drew it: what isn't modelled isn't counted, and a curtain wall's panels and mullions are listed as their own elements as well as the wall. Areas are as Revit measures them (net of openings for walls when base quantities are exported). There is no 3D view of the IFC yet; the 3D pages show the model built from the drawings.",
+    related: ["model", "model-exterior", "takeoffs"],
+  },
+  {
     id: "leveling", group: "Preconstruction", title: "Bid leveling",
     purpose: "Compare companies against the same checklist of work. Each scope row has a response, note, and adjustment for each bidder. A low price is only comparable after you have checked what it includes.",
     steps: [

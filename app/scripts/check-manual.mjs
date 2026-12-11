@@ -46,7 +46,7 @@ const guideIds = new Set(ids);
 const unique = (values, message) => assert.equal(new Set(values).size, values.length, message);
 const nonempty = (value, message) => assert(typeof value === "string" && value.trim(), message);
 
-assert.equal(screens.length, 40, "Expected coverage of all 40 current app screens (Features & roadmap, 9 Dec; Site render, 4 Dec; AI memory, 23 Nov; Exhibits, 20 Nov; (RFP requirements, Contract comparison and Unit cost database joined, 4 Nov; Compliance, Assumptions & clarifications and Estimator workload, 17 Nov)");
+assert.equal(screens.length, 41, "Expected coverage of all 41 current app screens (Revit model (IFC), 11 Dec 2026; Features & roadmap, 9 Dec; Site render, 4 Dec; AI memory, 23 Nov; Exhibits, 20 Nov; (RFP requirements, Contract comparison and Unit cost database joined, 4 Nov; Compliance, Assumptions & clarifications and Estimator workload, 17 Nov)");
 unique(screens, "Screen ids must be unique");
 unique(ids, "Manual article ids must be unique");
 unique(manualGroups, "Manual group names must be unique");
@@ -94,7 +94,7 @@ for (const group of SCREEN_GROUPS) {
 const { SUBCONTRACTOR_VIEW, PORTAL_PREVIEW_SCREEN } = load("lib/screens.ts");
 const precon = SCREEN_GROUPS.find(group => group.label === "PRECONSTRUCTION").items;
 assert.equal(precon[0].id, "turnover", "Preconstruction to-do opens the Preconstruction group");
-assert.deepEqual(precon.slice(-5).map(item => item.id), ["model", "model-mep", "model-structural", "model-exterior", "model-site"], "The 3D model studio closes the Preconstruction group");
+assert.deepEqual(precon.slice(-6).map(item => item.id), ["model", "model-mep", "model-structural", "model-exterior", "model-site", "ifc-model"], "The 3D model studio closes the Preconstruction group, the Revit model last");
 const sectionIds = section => precon.filter(item => item.section === section).map(item => item.id);
 assert.deepEqual(sectionIds("Subcontractor outreach"), ["packages", "leveling", "compliance"], "Marcel, 24 Oct: outreach is one flow; 18 Nov: buyout, contracts and the lists moved to Contracts & procurement");
 const checksAt = precon.findIndex(item => item.id === "checks");
