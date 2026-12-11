@@ -34,11 +34,11 @@ function usePayApps() {
 /** Dollars typed as "$12,500.50", "12500.5" or "-2,000"; NaN when it isn't a number. */
 const parseMoney = (text: string) => { const clean = text.replace(/[$,\s]/g, ""); return clean ? Number(clean) : 0; };
 
-/** A dollar field that commits on Enter or leaving it, so a half-typed amount is never checked. */
-function MoneyField({ value, onCommit, disabled, label }: { value: number; onCommit: (value: number) => void; disabled?: boolean; label: string }) {
+/** A dollar field that commits on Enter or leaving it, so a half-typed amount is never checked; a refused amount goes back. */
+function MoneyField({ value, onCommit, disabled, label }: { value: number; onCommit: (value: number) => boolean; disabled?: boolean; label: string }) {
   const [text, setText] = useState(value ? String(value) : "");
   useEffect(() => { setText(value ? String(value) : ""); }, [value]);
-  const commit = () => { const next = parseMoney(text); if (next !== value) onCommit(next); };
+  const commit = () => { const next = parseMoney(text); if (next !== value && !onCommit(next)) setText(value ? String(value) : ""); };
   return <input className="pay-money" aria-label={label} inputMode="decimal" value={text} disabled={disabled} placeholder="0"
     onChange={event => setText(event.target.value)} onBlur={commit} onKeyDown={event => { if (event.key === "Enter") (event.target as HTMLInputElement).blur(); }}/>;
 }
@@ -172,7 +172,7 @@ function PayAppDetail({ contract, appId, isLast, run, notify, onDownload }: { co
   const { rows, total } = g703(contract, appId);
   const s = g702(contract, appId);
   const locked = Boolean(app.certified);
-  const progress = (lineId: string, change: { thisPeriod?: number; stored?: number }) => { const message = run(st => setProgress(st, contract.awardId, appId, { lineId, ...change })); if (message) notify(message); };
+  const progress = (lineId: string, change: { thisPeriod?: number; stored?: number }) => { const message = run(st => setProgress(st, contract.awardId, appId, { lineId, ...change })); if (message) notify(message); return !message; };
   return <div className="pay-detail">
     <div className="pay-detail-head">
       <div><strong>Application {app.number}</strong><span>Period to {app.periodTo}{app.certified ? ` · certified by ${app.certified.by}, ${app.certified.at.slice(0, 10)}` : ` · started by ${app.createdBy}`}</span></div>
