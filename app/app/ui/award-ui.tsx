@@ -31,6 +31,7 @@ import {
 import { AgreementEmail, AwardNotices } from "./bid-emails-ui";
 import { TeachMemory } from "./teach-memory";
 import { PayApplications } from "./pay-apps-ui";
+import { RateCompanyButton } from "./ratings-ui";
 import { exhibitADocuments } from "../../lib/project-scopes";
 import { useProjectDocuments } from "../../lib/project-files-client";
 import { OtherExhibits, ContractScopeDraft, AssetLink } from "./contract-files";
@@ -451,6 +452,11 @@ export function AwardView({ projectName, notify, navigate, project }: ViewProps 
             : <Panel><Empty title={`${pkg.name} isn't awarded yet`} description="Exhibit B (the list of documents) and Exhibits C to G are prepared on the trade's award, and go to the subcontractor with the agreement." action={<Button variant="primary" onClick={() => setTab("Subcontract agreement")}>Open Subcontract agreement<ArrowRight size={15}/></Button>}/></Panel>)}
 
           {tab === "Subcontract agreement" && <>
+            {/* After execution: the trade's bid form to the AI memory, and the company's rating (either way the agreement was reached). */}
+            {award && pkg && sub?.status === "executed" && <div className="award-after">
+              <TeachMemory state={procurement} pkg={pkg} project={{ id: projectId, name: projectName }} notify={notify}/>
+              <RateCompanyButton companyId={award.bidderId} company={award.snapshot.company.name} project={{ id: projectId, name: projectName }} trade={pkg.name} notify={notify}/>
+            </div>}
             {!award && <Panel title={`Award the ${pkg.name} subcontract`} subtitle={pkg.published ? `${reviewed.length ? `${reviewed.length} compan${reviewed.length === 1 ? "y" : "ies"} from the scope review` : "No scope review recorded yet"} · ${choices.length} invited` : "Publish the bid form first: Exhibit A is drawn up from it."}>
               <div className="award-submit"><div><AwardIcon size={20}/><span><strong>Award subcontract</strong><small>Pick the subcontractor you held the scope review with, enter the amount, and the agreement goes to their portal for review.</small></span></div><Button variant="primary" disabled={!pkg.published || !choices.length} onClick={openAward}>Award subcontract<ArrowRight size={16}/></Button></div>
               {pkg.published && !choices.length && <Empty title="Nobody is invited to this trade" description="Invite companies in Bid packages and hold the scope review in Scope review & buyout." action={<Button onClick={() => navigate("packages")}>Open Bid packages</Button>}/>}
@@ -461,7 +467,6 @@ export function AwardView({ projectName, notify, navigate, project }: ViewProps 
                 {review.status === "with-subcontractor" && sub?.status === "draft" && <Button onClick={previewAsSubcontractor}><Eye size={15}/>See it as {award.snapshot.company.name}</Button>}
                 {pkg && review.status === "with-subcontractor" && sub?.status === "draft" && <AgreementEmail projectId={projectId} projectName={projectName} pkg={pkg} state={procurement} award={award} stage="review" directory={directory} run={runProcurement} notify={notify} by={actor}/>}
                 {pkg && sub?.status === "executed" && <AgreementEmail projectId={projectId} projectName={projectName} pkg={pkg} state={procurement} award={award} stage="executed" directory={directory} run={runProcurement} notify={notify} by={actor}/>}
-                {pkg && sub?.status === "executed" && <TeachMemory state={procurement} pkg={pkg} project={{ id: projectId, name: projectName }} notify={notify}/>}
                 {review.status === "agreed" && sub?.status === "draft" && <><Button onClick={() => { setReopenReason(""); setErrors({}); setReopenOpen(true); }}><Undo2 size={15}/>Reopen</Button><Button variant="primary" onClick={executeNow}><FileCheck2 size={15}/>{docusign.ready ? "Execute with DocuSign" : "Execute subcontract"}</Button></>}
                 {sub?.status === "executed" && <Button variant="primary" onClick={() => downloadText(`${slug(award.snapshot.packageName)}-executed-subcontract.txt`, sub.executedCopy ?? renderDocumentText(sub.content))}><Download size={15}/>Executed copy</Button>}
               </BallInCourt>

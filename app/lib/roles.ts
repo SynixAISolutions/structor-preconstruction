@@ -22,7 +22,7 @@ export const roleName = (role: Acting): string => role === "team" ? "Team passwo
  * Saved records only a project manager or a division leader changes: the awards (subcontract agreements, their
  * execution) and the buyout. An estimator recommends; a manager awards.
  */
-export const MANAGER_RECORDS: ReadonlySet<string> = new Set(["awards", "buyout", "pay-apps"]);
+export const MANAGER_RECORDS: ReadonlySet<string> = new Set(["awards", "buyout", "pay-apps", "rating-criteria"]);
 
 /** Whether this role may save a project's or the organization's record `key` (a draft name, lib/use-local-draft). */
 export const canSave = (role: Acting, key: string): boolean =>
@@ -31,6 +31,7 @@ export const canSave = (role: Acting, key: string): boolean =>
 /** Why a save is refused, for the person who tried. */
 export function refusal(role: Acting, key: string): string {
   if (role === "viewer") return "Viewers can look at everything but change nothing. A division leader can change your role.";
+  if (key === "rating-criteria") return "The rating criteria are changed by a project manager or a division leader; you can still rate subcontractors.";
   return MANAGER_RECORDS.has(key) ? "Awards, contracts, pay applications and the buyout are changed by a project manager or a division leader." : "Your role can't change this.";
 }
 

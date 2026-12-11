@@ -10,15 +10,15 @@ const F = await import("../lib/product-features.ts");
 const S = await import("../lib/screens.ts");
 const { AI_DETAILS, costNote, aiName } = await import("../lib/clean-demo.ts");
 
-// Every page is described: as a feature's page, or one it also covers. Settings and this page aren't features, and the
-// unbuilt ratings page is on the roadmap instead.
+// Every page is described: as a feature's page, or one it also covers. Settings and this page aren't features. Ratings
+// left the roadmap once it was built (11 Dec 2026).
 const features = F.FEATURE_GROUPS.flatMap(group => group.features);
 const described = new Set(features.flatMap(f => [f.screen, ...(f.also ?? [])]).filter(Boolean));
 for (const screen of S.ALL_SCREENS) {
-  if (["settings", "features", "ratings"].includes(screen.id)) continue;
+  if (["settings", "features"].includes(screen.id)) continue;
   assert(described.has(screen.id), `${screen.id} (${screen.label}) isn't described on Features & roadmap`);
 }
-assert(F.ROADMAP.some(item => /ratings/i.test(item.name)), "Subcontractor ratings, not built yet, are on the roadmap");
+assert(!F.ROADMAP.some(item => /ratings/i.test(item.name)) && features.some(f => f.screen === "ratings"), "Subcontractor ratings are a feature now, not a roadmap item");
 assert.equal(new Set(features.map(f => f.name)).size, features.length, "Feature names are unique");
 assert.equal(new Set(F.ROADMAP.map(item => item.name)).size, F.ROADMAP.length, "Roadmap names are unique");
 for (const { stage, items } of F.roadmapByStage()) assert(items.length, `The ${stage} stage has items`);

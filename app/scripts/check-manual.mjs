@@ -109,15 +109,15 @@ assert.equal(ALL_SCREENS.find(screen => screen.id === "prequalification").label,
 for (const [former, id] of [["prequalification", "prequalification"], ["Subcontractor prequalification", "prequalification"], ["preview as subcontractor", "portal"], ["spec matrix", "specs"], ["drawing register", "drawings"], ["bidder directory", "bidders"], ["project turnover", "turnover"], ["project setup", "turnover"], ["conversations", "packages"], ["documents", "documents"]]) {
   assert(searchScreens(former, false, false).some(screen => screen.id === id), `Quick find must still reach ${id} by its former name "${former}"`);
 }
-// Danial, 25 Nov ("clean up the misleading pages"): Ratings is off the menu until it's built; the traced MEP, structural and
+// Danial, 25 Nov ("clean up the misleading pages"): Ratings was off the menu until it was built (11 Dec 2026); the traced MEP, structural and
 // exterior models are Project 1's only (on another project they showed the same generated model as Interior finishes).
 {
   const { screenOffered, shownScreen } = load("lib/screens.ts");
   const offered = (sample, clean = false) => SCREEN_GROUPS.flatMap(group => group.items).filter(item => screenOffered(item, sample, clean)).map(item => item.id);
   for (const sample of [true, false]) {
-    assert(!offered(sample).includes("ratings"), "Ratings is not in the menu");
-    assert(!searchScreens("ratings", sample, false).length && !searchScreens("", sample, false).some(s => s.id === "ratings"), "Quick find doesn't offer Ratings");
-    assert.equal(shownScreen("ratings", sample, false), "bidders", "A link to Ratings opens the Subcontractor directory");
+    assert(offered(sample).includes("ratings"), "Ratings is in the menu, now it is built");
+    assert(searchScreens("ratings", sample, false).some(s => s.id === "ratings"), "Quick find offers Ratings");
+    assert.equal(shownScreen("ratings", sample, false), "ratings", "A link to Ratings opens it");
   }
   assert.deepEqual(offered(true).filter(id => id.startsWith("model")), ["model", "model-mep", "model-structural", "model-exterior", "model-site"], "Project 1 keeps all five 3D pages");
   // Marcel, 4 Dec 2026: every project's Exterior model is its drawings' building with the facade, and Site render its map.
@@ -133,7 +133,8 @@ for (const [former, id] of [["prequalification", "prequalification"], ["Subcontr
   for (const [id, shown] of [["turnover", "information"], ["budget", "information"], ["contracts", "information"], ["portal", "information"], ["architect", "information"], ["bidders", "projects"], ["ratings", "projects"], ["memory", "projects"], ["model-mep", "model"], ["scopes", "scopes"], ["settings", "settings"]])
     assert.equal(shownScreen(id, false, true), shown, `On the clean site ${id} opens ${shown}`);
   assert(!searchScreens("budget", false, true).length && searchScreens("rfp", false, true).some(s => s.id === "rfp-requirements"), "Quick find offers only the clean site's pages");
-  assert.equal(offered(false).length, SCREEN_GROUPS.flatMap(group => group.items).length - 3);
+  // Off the menu on another project: Project 1's traced MEP and structural models (Ratings joined the menu 11 Dec 2026).
+  assert.equal(offered(false).length, SCREEN_GROUPS.flatMap(group => group.items).length - 2);
 }
 // The manual follows the navigation: same group, and each title starts with the nav label.
 for (const screen of ALL_SCREENS) {

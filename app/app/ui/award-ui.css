@@ -22,3 +22,5 @@
 /* Each bidder's certification share while choosing (17 Nov, Marcel's feedback log). */
 .award-candidate-certs { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0 0; font-size: 11px; color: #3f8f5b; font-weight: 600; }
 .award-candidate-certs .unknown { color: #8a969a; font-weight: 500; }
+/* After execution: Teach the AI memory and Rate the company. */
+.award-after { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }

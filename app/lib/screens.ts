@@ -57,8 +57,8 @@ export const SCREEN_GROUPS: ScreenGroup[] = [
     // presentation leaves out and what ships next (lib/product-features). Also the top bar's highlighted link.
     { id: "features", label: "Features & roadmap", icon: "Rocket", keywords: ["roadmap", "what's next", "coming soon", "future", "features", "product overview", "what structor does", "why structor", "competitors", "accuracy", "investors"] },
     { id: "bidders", label: "Subcontractor directory", icon: "Users", keywords: ["bidder directory", "companies", "trade partners"] },
-    // A placeholder until the rating criteria are agreed: off the menu, so it doesn't read as a working page.
-    { id: "ratings", label: "Subcontractor ratings", icon: "Gauge", keywords: ["rate subcontractors", "reviews", "scorecard"], availability: "hidden", fallback: "bidders" },
+    // Built 11 Dec 2026 with the criteria the company edits itself (lib/ratings), since they were never agreed.
+    { id: "ratings", label: "Subcontractor ratings", icon: "Star", keywords: ["rate subcontractors", "reviews", "scorecard", "performance", "rating criteria"] },
     { id: "prequalification", label: "Subcontractor aggregate limits", icon: "ClipboardCheck", keywords: ["aggregate limit", "single project limit", "open contract value", "Textura", "bonding capacity", "Subcontractor prequalification", "prequal"] },
     // Marcel's features list, item 33: "track capacity of all estimators to make sure they are not over or under worked".
     { id: "workload", label: "Estimator workload", icon: "Users", keywords: ["resource tracking", "capacity", "estimators", "workload", "who is free", "over worked"] },
