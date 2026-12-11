@@ -138,6 +138,7 @@
     "node --experimental-strip-types --no-warnings scripts/check-ratings.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-budget-form.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-ifc.mjs",
+    "node --experimental-strip-types --no-warnings scripts/check-document-check.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-spec-paragraphs.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-scope-agent.mjs",
     "node --experimental-strip-types --no-warnings scripts/check-possible-repeats.mjs",

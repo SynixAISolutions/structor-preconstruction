@@ -324,7 +324,8 @@ export const pageGuides = [
     purpose: "One register of issues found in the documents and questions raised by the team and subcontractors, and the RFIs sent to the design team to settle them.",
     steps: [
       "Filter the table by trade, severity, status, or who raised the issue (Ask Structor, the team, a subcontractor, or email), or search by number, title, or sheet.",
-      "Review what Ask Structor raised and what subcontractors asked: each waits for contractor review. Edit it if needed, then approve it into the log, or answer or dismiss it straight away.",
+      "Choose Check the documents to have Structor look through the project's current drawings and project manual by itself: it raises a sheet cited on the drawings (a callout, a see-note, the sheet index) that isn't in the set, sheets the drawing index doesn't list, two pages with the same sheet number, and a specification section cited that the manual doesn't have. It reads the text already read at upload, with no AI. Each finding waits for your review, and is raised once: check again after each upload.",
+      "Review what the document check and Ask Structor raised and what subcontractors asked: each waits for contractor review. Edit it if needed, then approve it into the log, or answer or dismiss it straight away.",
       "Add your own issues: title, detail, category, severity, trade, and the sheet or specification section where it was found. Your own issues count as reviewed.",
       "Combine reviewed issues that ask the same thing into one. The others point to it, and any subcontractor who asked still gets the answer.",
       "Resolve an issue the team can answer itself, or dismiss one that is not a real problem. A subcontractor who asked the question is told the answer.",
@@ -336,11 +337,11 @@ export const pageGuides = [
     terms: [
       { name: "Severity", meaning: "High, medium, or low: how much the issue could affect scope, price, or schedule." },
       { name: "RFI", meaning: "Request for Information: a formal question to the design team to clear up a conflict, gap, or unclear requirement." },
-      { name: "Provenance", meaning: "Who raised an issue: Ask Structor (when you asked it to), the team, a subcontractor through the portal, or an email." },
+      { name: "Provenance", meaning: "Who raised an issue: Structor's document check, Ask Structor (when you asked it to), the team, a subcontractor through the portal, or an email." },
       { name: "Contractor review", meaning: "The team's check of an issue raised by Ask Structor or a subcontractor before it can be combined or sent to the design team. Subcontractors see nothing of an RFI until it is sent." },
     ],
     example: "An estimator notices that the door schedule and partition plan disagree on door D-104 and asks Structor to raise it. Review and approve the issue, package it into an RFI to the architect, approve and send it; when the answer comes back, share it with the doors, frames and hardware bidders and close the RFI.",
-    reality: "Structor does not check the documents for conflicts on its own: issues come from your team, from subcontractors' portal questions, and from Ask Structor when you ask it to raise one. Issues, RFIs, answers, and shares are saved for the team with the open project. Sending to the design team and sharing with subcontractors are recorded, not emailed. Project 1's sample issues are illustrative, and email import is not connected yet.",
+    reality: "Check the documents finds missing sheets and sections and numbering problems; it doesn't judge whether two drawings conflict (a door schedule against a plan), which comes from your team, from subcontractors' portal questions, and from Ask Structor when you ask it to raise one. A sheet cited for another set (existing conditions not uploaded) shows as missing until that set is uploaded or the finding is dismissed. Issues, RFIs, answers, and shares are saved for the team with the open project. Sending to the design team and sharing with subcontractors are recorded, not emailed. Project 1's sample issues are illustrative, and email import is not connected yet.",
     related: ["drawings", "packages", "portal"],
   },
   {

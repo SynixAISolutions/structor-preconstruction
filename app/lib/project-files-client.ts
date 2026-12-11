@@ -647,6 +647,26 @@ const renders = new Map<string, Promise<{ image: string; aspect: number }>>();
 const RENDERS_KEPT = 16;
 
 /**
+ * The small pictures of pages drawn so far in this tab (a thumbnail, at most 1,000 pixels), by page: the large viewer
+ * shows one at once, scaled up, while the sharp page is drawn (Danial, 10 Dec: "enlarged drawings in Upload check load
+ * slowly"). A few dozen small JPEGs, newest last.
+ */
+const smallPages = new Map<string, { size: number; image: string; aspect: number }>();
+const SMALL_SIZE = 1000, SMALL_KEPT = 60;
+/** A page already drawn small in this tab, to show while the sharp one comes; null when there is none. */
+export function drawnSmall(docId: string, pageNumber: number): { size: number; image: string; aspect: number } | null {
+  return smallPages.get(`${docId}:${pageNumber}`) ?? null;
+}
+function keepSmall(docId: string, pageNumber: number, size: number, drawn: { image: string; aspect: number }) {
+  if (size > SMALL_SIZE) return;
+  const key = `${docId}:${pageNumber}`, had = smallPages.get(key);
+  if (had && had.size >= size) return;
+  smallPages.delete(key);
+  smallPages.set(key, { size, ...drawn });
+  if (smallPages.size > SMALL_KEPT) smallPages.delete(smallPages.keys().next().value!);
+}
+
+/**
  * A page of a stored PDF as a JPEG data URL, longest side `size` pixels. A page drawn before, in this browser, comes from the
  * kept images (lib/page-image-cache) without fetching or drawing anything. Pages are drawn a few at a time in the whole tab
  * (lib/page-turns); a reader working through many sheets passes `behind`, so a page someone opens doesn't wait for it.
@@ -657,7 +677,7 @@ export function renderStoredPage(doc: StoredDocument, pageNumber: number, size =
     const job = keptPageImage(pageImageKey(doc.id, pageNumber, size)).then(kept => kept ?? drawStoredPage(doc, pageNumber, size, behind).then(drawn => {
       void keepPageImage(pageImageKey(doc.id, pageNumber, size), drawn.image, drawn.aspect);
       return drawn;
-    }));
+    })).then(result => { keepSmall(doc.id, pageNumber, size, result); return result; });
     job.catch(() => renders.delete(key));
     renders.set(key, job);
     if (renders.size > RENDERS_KEPT) renders.delete(renders.keys().next().value!);

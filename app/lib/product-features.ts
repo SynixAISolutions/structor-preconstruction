@@ -133,6 +133,7 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
       { name: "Item areas", detail: "Click a scope line and Structor fills the rooms it covers on the sheet, found from the tags the line names and the sheet's own linework.", screen: "drawing-flip" },
       { name: "Tag search and counts", detail: "Every wall type, door and window code found on every sheet with the symbol around it, counted and offered as takeoff quantities.", screen: "drawing-flip" },
       { name: "Structor Check & RFIs", detail: "One register of document issues and questions from the team and subcontractors, and the RFIs sent to the design team to settle them.", screen: "checks" },
+      { name: "Document check", detail: "Structor looks through the drawings and project manual by itself for sheets cited but missing, sheets the index leaves out, repeated sheet numbers and sections the manual lacks, and raises each for review.", screen: "checks" },
       { name: "Revision comparison", detail: "What changed between two issues of the drawings and its effect on each trade's scope, reviewed change by change. Shown on the sample project.", screen: "revisions" },
       { name: "Lists of drawings and specifications", detail: "Registers of the sheets and specification sections with their revisions and dates, for the contract exhibits. Shown on the sample project.", screen: "drawings", also: ["specifications"] },
     ],

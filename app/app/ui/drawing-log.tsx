@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, FileWarning, GitCompareArrows, GitBranchPlus, LayoutGrid, Layers, List, ScanSearch, ZoomIn, ZoomOut } from "lucide-react";
 import { drawingLog, sheetKey, unnamedMatches, unreadFile, unreadSheets, withSheetNumbers, type DrawingLog, type LogSet, type LogSheet, type SheetVersion, type StoredDocument, type StoredSheet, type UnnamedPage } from "../../lib/project-files";
-import { updateProjectDocument } from "../../lib/project-files-client";
+import { coolStoredPage, updateProjectDocument, warmStoredPage } from "../../lib/project-files-client";
 import { displayDate } from "../../lib/format";
 import { Button, Empty, SearchBox } from "./shared";
 import { StoredDocumentViewer, StoredPage } from "./project-file-viewer";
@@ -128,7 +128,8 @@ function CheckCard({ doc, page, open, onToggle, name, detail, badge, wholeFile =
   return <article ref={ref} className={open ? "is-open" : undefined}>
     {open
       ? <div className="dl-check-large"><StoredDocumentViewer doc={doc} page={shown} onPageChange={setShown} range={wholeFile ? null : { first: page, last: page }}/></div>
-      : <button type="button" className="dl-thumbnail-open" onClick={onToggle} aria-label={`Enlarge page ${page}`} title="Click to see it large"><SheetThumbnail doc={doc} page={page}/><span className="dl-thumbnail-zoom"><ZoomIn size={13}/>Enlarge</span></button>}
+      : <button type="button" className="dl-thumbnail-open" onClick={onToggle} aria-label={`Enlarge page ${page}`} title="Click to see it large"
+          onPointerEnter={() => warmStoredPage(doc, page, 2000)} onPointerLeave={() => coolStoredPage(doc, page, 2000)} onFocus={() => warmStoredPage(doc, page, 2000)}><SheetThumbnail doc={doc} page={page}/><span className="dl-thumbnail-zoom"><ZoomIn size={13}/>Enlarge</span></button>}
     <div><strong>{name}</strong><small>{detail}</small><span className="dl-change-badge">{badge}</span>{children}
       {open && <button type="button" className="ui-btn secondary dl-check-smaller" onClick={onToggle}><ZoomOut size={14}/>Show smaller</button>}</div>
   </article>;
